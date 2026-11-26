@@ -4,7 +4,7 @@ This file is for agents that read `AGENTS.md`, such as ChatGPT Codex. Claude ses
 
 ## Session Work Summary
 
-**Date:** 2026-11-23  
+**Date:** 2026-11-25  
 **Session completed tasks:** 1, 2, 3, 4, 5 of original AGENTS.md checklist
 
 ### Completed in this session
@@ -37,19 +37,19 @@ For all development tasks in this repository:
 Follow these rules unless the owner explicitly instructs otherwise.
 
 1. Read [CLAUDE.md](CLAUDE.md). Its rules are standing requirements from the project owner and apply to every agent, and to every subagent you start (pass them on when you delegate):
-   - credit all third-party software in `THIRD_PARTY_NOTICES.md` in the same PR that adds, upgrades, or removes it;
-   - work protocol first;
-   - open one PR per change and merge only after green CI;
-   - follow the code-health limits for new and changed code;
-   - never link to an agent session.
+  - credit all third-party software in `THIRD_PARTY_NOTICES.md` in the same PR that adds, upgrades, or removes it;
+  - work protocol first;
+  - open one PR per change and merge only after green CI;
+  - follow the code-health limits for new and changed code;
+  - never link to an agent session.
 2. Read [docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md) for the current work, branches in progress, and what to do next.
 3. Before pushing, run the pre-push checks:
-   - `gofmt -l .` (it must print nothing; run `gofmt -w .` if it does),
-   - `go vet ./...`,
-   - `go test ./...`,
-   - `go run ./cmd/protocol-check`,
-   - `go run ./cmd/complexity-check -base origin/main` (must report nothing for your changed functions; see the exception rule in CLAUDE.md),
-   - `go run ./cmd/config-check validate configs/controller.example.yaml`.
+  - `gofmt -l .` (it must print nothing; run `gofmt -w .` if it does),
+  - `go vet ./...`,
+  - `go test ./...`,
+  - `go run ./cmd/protocol-check`,
+  - `go run ./cmd/complexity-check -base origin/main` (must report nothing for your changed functions; see the exception rule in CLAUDE.md),
+  - `go run ./cmd/config-check validate configs/controller.example.yaml`.
 4. If the repowise MCP tools are available, run `get_health` on the files you changed and report the scores in the PR; each changed production file should score 7 or more and no change may lower a file's score.
 5. Pull request checklist: what you changed and why, which components are affected (including compatibility changes and side effects), which tests you added or ran (or why testing does not apply), which docs and examples changed, and the purpose and license of any new dependency. Follow the rules in [CONTRIBUTING.md](CONTRIBUTING.md): security-sensitive changes get extra detail, tests must not touch production systems or data, and credentials, private keys, tokens, and private data never go into commits, issues, PRs, logs, or test fixtures.
 6. Update the protocol manifest when schemas, examples, or conformance vectors change: `go run ./cmd/protocol-check --manifest > protocol/conformance/package-manifest.json`.
