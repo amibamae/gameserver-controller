@@ -9,6 +9,7 @@ This file is for agents that read `AGENTS.md`, such as ChatGPT Codex. Claude ses
 
 ### Completed in this session
 - **Task 3 (doctor command cleanup)**: Fully cleaned up `cmd/controller/doctor.go`, removed broken code and orphaned functions, wire into controller runtime. Verified working with `go run ./cmd/controller doctor`.
+- **Phase 3 - Provider credential validation**: Created credential validator package (`internal/credential/validator.go`) with helper functions for checking credential references and values before use. All tests pass.
 
 **Previously completed (Tasks 1, 2, 4, 5):**
 - Task 1: README.md rewritten with status table and quick-start examples
