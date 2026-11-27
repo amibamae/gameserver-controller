@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gameserver-controller:0.21.0-draft:paper:release-describe-input",
+  "title": "Paper game release describe input",
+  "description": "Resolve one exact, immutable Paper release identifier.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["release_id"],
+  "properties": {
+    "release_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  }
+}

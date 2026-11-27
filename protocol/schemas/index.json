@@ -539,6 +539,30 @@
       "id": "urn:gameserver-controller:0.21.0-draft:operations:stop-parameters"
     },
     {
+      "path": "paper/health-check-output.schema.json",
+      "id": "urn:gameserver-controller:0.21.0-draft:paper:health-check-output"
+    },
+    {
+      "path": "paper/install-input.schema.json",
+      "id": "urn:gameserver-controller:0.21.0-draft:paper:install-input"
+    },
+    {
+      "path": "paper/readiness-check-output.schema.json",
+      "id": "urn:gameserver-controller:0.21.0-draft:paper:readiness-check-output"
+    },
+    {
+      "path": "paper/release-describe-input.schema.json",
+      "id": "urn:gameserver-controller:0.21.0-draft:paper:release-describe-input"
+    },
+    {
+      "path": "paper/release-describe-output.schema.json",
+      "id": "urn:gameserver-controller:0.21.0-draft:paper:release-describe-output"
+    },
+    {
+      "path": "paper/validate-installation-output.schema.json",
+      "id": "urn:gameserver-controller:0.21.0-draft:paper:validate-installation-output"
+    },
+    {
       "path": "rpc/adapter-describe-result.schema.json",
       "id": "urn:gameserver-controller:0.21.0-draft:rpc:adapter-describe-result"
     },

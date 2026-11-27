@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gameserver-controller:0.21.0-draft:paper:readiness-check-output",
+  "title": "Paper readiness check output",
+  "description": "Result of checking if a Paper server is ready to accept connections.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status"],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["ready", "not-ready"]
+    },
+    "reason": {
+      "type": "string"
+    }
+  }
+}
