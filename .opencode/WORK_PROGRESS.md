@@ -23,6 +23,18 @@
 - All rules added without weakening existing project rules
 - Verified policy presence in AGENTS.md with git status check
 
+## Session 18b81c0e-23d7dd47: Task 8 Completed ✅
+
+### Summary
+- Git Branch Isolation and Subagent Delegation Policy successfully added to AGENTS.md (commit 18b81c0e)
+- WORK_PROGRESS.md updated with policy addition details (commit 23d7dd47)
+- Both changes committed on branch `opencode/vultrhosting/complete-adapter-implementation`
+
+### Verification
+- Policy section present at line 90 in AGENTS.md: "## Git Branch Isolation and Subagent Delegation Policy"
+- All project rules preserved; no weakening of existing guidelines
+- Changes properly committed with descriptive messages
+
 ## Completed in this session: backup manifest package ✅
 
 ### Task 7: Implement immutable backup manifest support (NEW)
