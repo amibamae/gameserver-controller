@@ -23,8 +23,7 @@ func installFakeSSH(t *testing.T, failPreflight, failStart bool, sameInvocation 
 
 	bin := t.TempDir()
 	logPath := filepath.Join(t.TempDir(), "ssh.log")
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := isolateHome(t)
 	t.Setenv("SSH_LOG", logPath)
 	t.Setenv("FAIL_PREFLIGHT", map[bool]string{true: "1", false: "0"}[failPreflight])
 	t.Setenv("FAIL_START", map[bool]string{true: "1", false: "0"}[failStart])
@@ -176,7 +175,7 @@ func TestCapacityStatePathIgnoresHomeEnvironmentOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", t.TempDir())
+	isolateHome(t)
 	path, err := (runtimeSettings{}).capacityStatePath()
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +217,7 @@ func TestResolveCapacityStatePathRefusesUndiscoveredLegacyDatabase(t *testing.T)
 
 func TestVultrProvisionUsesSystemdCredentialDirectory(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state", "pilot.db")
-	t.Setenv("HOME", t.TempDir())
+	isolateHome(t)
 	t.Setenv("CREDENTIALS_DIRECTORY", "")
 	args := append(provisionArgs(), "--execute", "--confirm-create", "pilot-test@staging")
 	output, err := runPilotWithState(t, statePath, args...)
@@ -399,7 +398,7 @@ func TestBootStatusUsesLocalBootSamplesForCappedProgress(t *testing.T) {
 }
 
 func TestHistoryShowsBackupAndProvisionAuditEvents(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	isolateHome(t)
 	auditPath, err := defaultAuditPath()
 	if err != nil {
 		t.Fatal(err)

@@ -169,10 +169,7 @@ func pilotR3Equal(t *testing.T, name string, got, want []string) {
 
 func pilotR3Home(t *testing.T) string {
 	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	return home
+	return isolateHome(t)
 }
 
 // pilotR3BrokenAuditHome makes HOME/.local a regular file so that creating
