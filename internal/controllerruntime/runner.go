@@ -12,7 +12,7 @@ import (
 // runnerWorkers bounds how many operations run at once.
 const runnerWorkers = 4
 
-// runnerScanInterval bounds how frequently the durable store is rescanned.
+// runnerScanInterval is the production pause between durable store scans.
 // The workflow engine retains responsibility for safe retries and reconciliation.
 const runnerScanInterval = 5 * time.Second
 
@@ -26,6 +26,11 @@ type runner struct {
 	wg     sync.WaitGroup
 	mu     sync.Mutex
 	queued map[string]bool
+	// interval is the pause between scans; newRunner sets runnerScanInterval
+	// and tests shorten it before startScan.
+	interval time.Duration
+	// log receives dropped hints and scan failures. Workers never read it.
+	log func(string, map[string]any)
 }
 
 // StartRunner starts workers and rediscovers recoverable work from the durable
@@ -48,11 +53,14 @@ func (r *Runtime) StartRunner(ctx context.Context, log func(string, map[string]a
 		log("operation run finished", fields)
 	}
 	r.runner = newRunner(ctx, cancel, run)
-	r.runner.startScan(ctx, r.Store.ListRecoverableOperations, log)
+	// Set before the runner is published to Accept or the scan starts.
+	r.runner.log = log
+	r.runner.startScan(ctx, r.Store.ListRecoverableOperations)
 }
 
 func newRunner(ctx context.Context, cancel context.CancelFunc, run func(context.Context, string)) *runner {
-	w := &runner{run: run, queue: make(chan string, 1024), cancel: cancel, queued: map[string]bool{}}
+	w := &runner{run: run, queue: make(chan string, 1024), cancel: cancel, queued: map[string]bool{},
+		interval: runnerScanInterval, log: func(string, map[string]any) {}}
 	for range runnerWorkers {
 		w.wg.Add(1)
 		go w.work(ctx)
@@ -92,7 +100,9 @@ func (w *runner) release(operationID string) {
 }
 
 // submit is a non-blocking hint from acceptance. If the queue is full, the
-// durable scan will rediscover the operation without requiring a restart.
+// durable scan will rediscover the operation without requiring a restart; the
+// dropped hint is logged because it delays the operation by up to one scan.
+// A hint for an operation already queued or running is redundant and silent.
 func (w *runner) submit(operationID string) {
 	if !w.reserve(operationID) {
 		return
@@ -101,26 +111,27 @@ func (w *runner) submit(operationID string) {
 	case w.queue <- operationID:
 	default:
 		w.release(operationID)
+		w.log("operation scheduling hint dropped", map[string]any{"operation_id": operationID, "reason": "runner queue full"})
 	}
 }
 
-func (w *runner) startScan(ctx context.Context, list func() ([]store.StoredOperation, error), log func(string, map[string]any)) {
+func (w *runner) startScan(ctx context.Context, list func() ([]store.StoredOperation, error)) {
 	w.wg.Add(1)
 	go func() {
 		defer w.wg.Done()
 		for ctx.Err() == nil {
 			if err := w.scan(ctx, list); err != nil && ctx.Err() == nil {
-				log("durable operation scan failed", map[string]any{"error": err.Error()})
+				w.log("durable operation scan failed", map[string]any{"error": err.Error()})
 			}
-			if !waitForScan(ctx) {
+			if !w.waitForScan(ctx) {
 				return
 			}
 		}
 	}()
 }
 
-func waitForScan(ctx context.Context) bool {
-	timer := time.NewTimer(runnerScanInterval)
+func (w *runner) waitForScan(ctx context.Context) bool {
+	timer := time.NewTimer(w.interval)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
