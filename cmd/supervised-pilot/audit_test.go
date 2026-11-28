@@ -8,7 +8,7 @@ import (
 )
 
 func TestHistoryPreservesRowsBeforeInvalidTimestamp(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	isolateHome(t)
 	path, err := defaultAuditPath()
 	if err != nil {
 		t.Fatal(err)
