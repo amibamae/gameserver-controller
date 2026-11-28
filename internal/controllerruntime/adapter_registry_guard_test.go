@@ -22,6 +22,7 @@ var reviewedProductionAdapters = []string{
 	"process",
 	"smtp",
 	"velocity",
+	"vultr",
 	"wasabi",
 	"webhook",
 }
