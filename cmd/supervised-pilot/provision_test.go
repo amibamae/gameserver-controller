@@ -20,7 +20,7 @@ func TestProvisionValidationPrecedesExecution(t *testing.T) {
 		{"execution confirmation precedes operation ID", []string{"--execute", "--confirm-create", "wrong", "--operation-id", "bad"}, "Vultr create not started: --confirm-create must exactly match \"pilot-test@staging\""},
 		{"invalid operation ID precedes audit", []string{"--execute", "--confirm-create", "pilot-test@staging", "--operation-id", "bad"}, "--operation-id must be 32 lowercase hexadecimal characters"},
 	}
-	t.Setenv("HOME", t.TempDir())
+	isolateHome(t)
 	t.Setenv("CREDENTIALS_DIRECTORY", "")
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
