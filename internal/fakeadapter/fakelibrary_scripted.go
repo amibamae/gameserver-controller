@@ -14,8 +14,6 @@ type scriptImplementation struct {
 	id string
 }
 
-
-
 // Descriptor advertises the fake adapter's capabilities.
 func (i *scriptImplementation) Descriptor() adapter.Descriptor {
 	schema := func(name, prefix string) string {
@@ -24,21 +22,21 @@ func (i *scriptImplementation) Descriptor() adapter.Descriptor {
 
 	capability := func(name, inputSchema, outputSchema string, mutating bool) adapter.Capability {
 		return adapter.Capability{
-			Name:               name,
-			Version:            "1",
-			Mutating:           mutating,
-			InputSchemaURI:     schema("input", ""),
-			OutputSchemaURI:    schema("output", ""),
+			Name:                name,
+			Version:             "1",
+			Mutating:            mutating,
+			InputSchemaURI:      schema("input", ""),
+			OutputSchemaURI:     schema("output", ""),
 			RequiredPermissions: []string{"scripted.execute"},
 		}
 	}
 
 	return adapter.Descriptor{
-		AdapterID:          "scripted",
-		Category:           adapter.CategoryGame,
-		DisplayName:        "Scripted game server (fake)",
+		AdapterID:             "scripted",
+		Category:              adapter.CategoryGame,
+		DisplayName:           "Scripted game server (fake)",
 		ImplementationVersion: scriptImplVersion,
-		ContractVersions:   []string{scriptContractVersion},
+		ContractVersions:      []string{scriptContractVersion},
 		Capabilities: []adapter.Capability{
 			capability("game.install", "", "", true),
 			capability("game.readiness-check", "", "", false),
@@ -52,10 +50,10 @@ func (i *scriptImplementation) Descriptor() adapter.Descriptor {
 // Invoke executes a capability call with scripted behavior.
 func (i *scriptImplementation) Invoke(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
 	var result struct {
-		Outcome       adapter.Outcome    `json:"outcome"`
-		Output        json.RawMessage    `json:"output"`
-		ObservedAt    time.Time          `json:"observed_at"`
-		ExternalRef   json.RawMessage    `json:"external_operation_ref"`
+		Outcome     adapter.Outcome `json:"outcome"`
+		Output      json.RawMessage `json:"output"`
+		ObservedAt  time.Time       `json:"observed_at"`
+		ExternalRef json.RawMessage `json:"external_operation_ref"`
 	}
 	if err := json.Unmarshal(request.Params.Input, &result); err != nil {
 		return adapter.InvokeResponse{}, errors.New("unmarshal response failed")
