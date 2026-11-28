@@ -52,7 +52,7 @@ The schema index lists every schema in a protocol package. Implementations valid
 
 Schema IDs are unique within a package. A schema reference resolves through the package's local registry or an explicitly declared in-package reference. Validators MUST NOT make arbitrary network requests to resolve protocol schema IDs.
 
-Once a package is tagged, its normative text, schema content and IDs, API bindings, examples and fixtures are immutable. The schema and fixture digests in the current manifest do not cover all of those files: pin the exact source commit as well as both digests when identifying a conformance target. A correction creates a new package revision and, if validation meaning changes, a new version-scoped schema ID. To reproduce an earlier operation, retain the package version or digest used when it was accepted.
+Once a package is tagged, its normative text, schema content and IDs, API bindings, examples and fixtures are immutable. The schema and fixture digests in the current manifest do not cover all of those files: pin the exact source commit as well as both digests when identifying a conformance target. A correction creates a new package revision and, if validation meaning changes, a new version-scoped schema ID. To reproduce an earlier operation, retain the package version, source commit or tag, and both digests used when it was accepted.
 
 Generated bindings MAY come from schemas, but the schemas and protocol text remain authoritative. Generated code cannot add semantics absent from them.
 

@@ -7,8 +7,8 @@ acceptance evidence; it does not add product features or relax existing gates.
 ## Reviewed baseline
 
 Source commit: `737e8b6f77c82b4951857de2790d659720befee4`.
-The committed [package manifest](../protocol/conformance/package-manifest.json)
-reports 166 schemas and 185 fixtures, with these digests:
+At that commit, the [package manifest](../protocol/conformance/package-manifest.json)
+reported 166 schemas and 185 fixtures, with these digests:
 
 - Schema registry: `sha256:4016be0077ddc37e2e54311a5b5b4e6970428aaff1966f2c66caffa59f0b45a9`
 - Fixture suite: `sha256:1431b40cb1e18b0ca74059303843e346a582886b7ff564a787a5f55ea9f46e43`
@@ -18,6 +18,10 @@ reported success on that commit. The
 [Velocity plugin run](https://github.com/amibamae/gameserver-controller/actions/runs/46047272994)
 reported failure. No new local execution is claimed by this assessment.
 Recheck the exact release candidate rather than relying on this historical run.
+Later merges have partly superseded this baseline: the manifest now differs,
+and the Velocity plugin run passes again. Recheck every row of the checklist
+below at the release candidate; the findings record the baseline, not the
+current state.
 The manifest covers the indexed schemas and JSON fixtures, not the entire
 normative package; retain the exact source commit or immutable release tag.
 
@@ -43,7 +47,7 @@ which optional capabilities are not claimed.
 |---|---|---|
 | Normative contract review | Phase 1 draft review complete; management recovery and expiry wording needed clarification | Review every required contract for contradictions, undefined defaults, failure outcomes and implicit Go-only assumptions. Resolve or explicitly scope out open decisions. |
 | Package validation | Committed manifest; Go validation passed on baseline | Exact candidate passes protocol-check, schemas, local references, examples, OpenAPI and all applicable fixtures; regenerate and verify manifest. |
-| Behavioral suite | 185 fixture files and registered reference evaluators | Map every mandatory requirement to executable evidence or a justified non-applicability; distinguish reference evaluator results from tests of actual implementation. |
+| Behavioral suite | 185 fixture files at baseline and registered reference evaluators | Map every mandatory requirement to executable evidence or a justified non-applicability; distinguish reference evaluator results from tests of actual implementation. |
 | Minimal controller | Workflow definitions and fake tests exist; normal runtime registers only server.define | Prove a minimal composed controller can accept and execute the required lifecycle with scripted adapters; verify all seven standard operations, and record any approved scope decision explicitly. Do not substitute schema validation or individual workflow tests for this evidence. |
 | Recovery and liveness | Durable engine exists; runner drops submissions at queue saturation until next restart | Prove accepted work is rediscovered without silent loss, and waiting, uncertain, interrupted and conflicting work is reconciled under recorded contracts. |
 | Management client interoperability | Initial authenticated routes; cancellation/events return not implemented | Verify authorization, exact errors, idempotent replay, expiry and ambiguous acceptance recovery; document optional/unsupported routes and capability discovery. |

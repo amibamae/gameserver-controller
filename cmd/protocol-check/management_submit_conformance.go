@@ -9,10 +9,10 @@ import (
 // and submit decision order in management-api/authorization.md section 2.1.
 func evaluateManagementSubmitDecision(_ *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
-	context := newManagementDecisionContext(input)
+	decisions := newManagementDecisionContext(input)
 	evaluations := []any{}
 	for _, raw := range arrayValue(input, "evaluations") {
-		evaluations = append(evaluations, context.evaluate(asObject(raw)))
+		evaluations = append(evaluations, decisions.evaluate(asObject(raw)))
 	}
 	return map[string]any{"evaluations": evaluations}, nil
 }
@@ -24,21 +24,21 @@ type managementDecisionContext struct {
 }
 
 func newManagementDecisionContext(input map[string]any) managementDecisionContext {
-	context := managementDecisionContext{
+	decisions := managementDecisionContext{
 		serverEnvironment: map[string]string{},
 		registered:        map[string]bool{},
 		network:           asObject(input["network_profile_satisfied"]),
 	}
 	for _, raw := range arrayValue(input, "servers") {
 		server := asObject(raw)
-		context.serverEnvironment[stringValue(server, "server_id")] = stringValue(server, "environment_id")
+		decisions.serverEnvironment[stringValue(server, "server_id")] = stringValue(server, "environment_id")
 	}
 	for _, raw := range arrayValue(input, "registered_operation_types") {
 		if name, ok := raw.(string); ok {
-			context.registered[name] = true
+			decisions.registered[name] = true
 		}
 	}
-	return context
+	return decisions
 }
 
 type managementDecisionRequest struct {

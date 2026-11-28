@@ -32,7 +32,11 @@ func TestManagementSubmitExpiredKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rawResult := range arrayValue(result, "evaluations") {
+	results := arrayValue(result, "evaluations")
+	if len(results) != len(cases) {
+		t.Fatalf("evaluations = %d, want %d", len(results), len(cases))
+	}
+	for _, rawResult := range results {
 		c := asObject(rawResult)
 		expected := map[string]any{
 			"status":     jsonInt(409),
