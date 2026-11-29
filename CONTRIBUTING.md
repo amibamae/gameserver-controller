@@ -21,6 +21,16 @@ Submit all changes through a pull request. Do not merge your own pull request in
 
 Never include credentials, private keys, access tokens, production data, player data, or private infrastructure details in commits, issues, pull requests, logs, or test fixtures.
 
+## Engineering quality and delivery
+
+All contributions, whether written by humans or assisted by AI, must be understandable, maintainable and supported by evidence appropriate to their risk. Follow the existing [scope discipline](docs/ROADMAP.md#competitive-review-and-scope-discipline). AI agents and subagents must also follow the detailed [engineering quality and delivery guardrails](CLAUDE.md#engineering-quality-and-delivery-guardrails).
+
+For code changes, explain the simplest safe design, affected runtime entry points and acceptance evidence. Prefer completing existing work and removing unnecessary complexity over speculative expansion. Track material integration gaps or technical debt in the existing issue or coordination workflow; incomplete components must not be presented as operational features. An incremental PR may be accepted with an explicitly bounded scope and safe unsupported behavior.
+
+Tests must assert requirements and observable results, including applicable failure cases. Do not manipulate metrics, weaken meaningful tests or hide failures. For high-risk changes, require independent review of the actual diff, relevant invariants and counterexamples; author self-review and green CI alone are insufficient. Record findings and remaining risks, and re-review material corrections. Report exact-revision test evidence, limitations and unrun checks. Preserve existing maintainer approval, required checks, branch isolation and production safety rules.
+
+Use risk-proportionate evidence and the existing development process, not additional mandatory infrastructure. No new release gate is established by this section.
+
 ## Security-sensitive changes
 
 Give extra detail when your change touches:
