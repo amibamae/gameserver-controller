@@ -90,6 +90,8 @@ production readiness unless evidence establishes a real dependency. Preserve
 the existing long-term reliability objectives as optional tiers or research,
 not as promises or mandatory infrastructure.
 
+**Future workload portability:** Preserve the existing separation of infrastructure and workload-specific behavior so that additional games and, if justified much later, non-game services can be evaluated without an unnecessary rewrite. This is design intent only; see [long-term workload portability](ARCHITECTURE.md#long-term-workload-portability-design-intent-only). The Minecraft reference lifecycle and second-game validation remain the priorities. Do not add speculative generic interfaces, dependencies, phases, milestones, release gates or implementation tasks on this basis. Any broader scope requires a concrete use case, evidence and separate approval under the existing scope discipline.
+
 ### Parallel delivery and evidence
 
 Use the existing [coordination workflow](../GSC_COORDINATION.md) and [CLI](COORDINATION_CLI.md), active task claims, file reservations, isolated branches/worktrees and handoffs. Check current ownership before editing, coordinate shared interface changes and reuse work already underway. This prioritization applies to remediation work; it does not revoke other agents' authorization, block unrelated changes, or permit overwriting their work. Continue independent tasks when a dependency is occupied or blocked.
