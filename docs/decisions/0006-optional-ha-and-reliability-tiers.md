@@ -67,6 +67,7 @@ Operator / management CLI or API
 ~~~
 
 - Local controller process supervision and monitored API availability.
+- Pursue zero-user-visible-downtime **compatible planned controller upgrades** on the standalone host using bounded request queuing (evaluate systemd socket activation), graceful draining, exclusive bbolt ownership handover and durable recovery. An open listening socket is not availability evidence. Preserve existing gameplay and accepted operations; incompatible migrations, failed upgrades and OS/host outages may still require downtime. Implement and verify the manual update path before optional automatic promotion of authenticated, immutable, reviewed repository release artifacts; never update by blindly executing mutable main. See the [roadmap](../ROADMAP.md#controller-resilience-and-self-maintenance-future).
 - Durable accepted operations and resource locks; periodic recovery scan in addition to bounded in-memory work notifications.
 - Versioned bbolt snapshots, tested restore, credential/keyring backup and conservative corrupt-state handling.
 - An interruption to the one VM can make management unavailable; **this is not equivalent to multi-host HA**.
@@ -585,7 +586,8 @@ Every profile requires a documented, repeatable acceptance suite, plus longer-ru
 | Controller fails while players are in game | Existing Velocity/Paper gameplay continues independently |
 | Notifications/telemetry unavailable | Core operations continue where safe; bounded durable retry/reporting |
 | Regional network partition or attempted takeover | No split-brain resource ownership; fail closed absent verified fencing |
-| Deployment/rollback/migration | Safe rolling changes or explicit maintenance window; no untested schema rollback |
+| Deployment/rollback/migration | Safe standalone handover or HA rolling changes within measured request latency/success objectives, or explicit maintenance window; no untested schema rollback or acknowledged-state rewind |
+| Automatic controller update fails verification, download, activation or readiness | Keep the installed version running where safe, or use a verified compatible rollback; no mutable-branch execution, concurrent bbolt writers, lost acceptance or unsafe duplicate dispatch |
 
 Complement unit and conformance tests with repeatable process-kill, network partition, lost/reordered response, database promotion, and isolated restore drills. Consider formal specifications (e.g., TLA+) for claim ownership, epoch fencing, resource locks and multi-region transfer; history/linearizability tests for the transactional store. Do not simulate destructive production actions.
 
@@ -596,7 +598,7 @@ The original Phases 0–7 are the product delivery roadmap and remain necessary:
 Reliability work is an optional, partly parallel track:
 
 - **R0:** define SLIs, fault domains, RPO/RTO, current gaps, ownership proof and ADRs; verify report claims against actual code.
-- **R1:** harden standalone Go+bbolt: restart, durable rescheduling, safe reconciliation, backup and restoration tests, independent monitoring. Require final stopped-world backup and exact-generation verification before any separately approved destructive workflow.
+- **R1:** harden standalone Go+bbolt: restart, durable rescheduling, safe reconciliation, backup and restoration tests, independent monitoring. After the complete reference lifecycle and stable protocol implementation gate, prioritize compatible planned upgrade continuity and optional verified release auto-updates before advanced HA implementation; measure the actual scoped availability SLI. Require final stopped-world backup and exact-generation verification before any separately approved destructive workflow.
 - **R2:** design and implement optional transactional PostgreSQL backend, **one controller primary plus two standbys**, claims, quorum election and fencing, three-controller/three-DB/three-etcd single-VM QA; preserve standalone. Independently evaluate Durable Objects as an optional managed authority or hybrid enhancement only when a measurable benefit justifies the additional maintenance and conformance burden; PostgreSQL-only HA remains the reference.
 - **R3:** distribute optional HA services across independent production failure domains; test primary-controller loss, standby promotion, stale-primary rejection, separate DB failover, multi-region old-owner fencing, failback, rolling upgrades and rollback; target four-nines-capable architecture.
 - **R4:** eliminate avoidable shared dependencies; improve critical five-nines availability and operational evidence.
