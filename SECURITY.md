@@ -6,7 +6,7 @@ Security and privacy are requirements for this project. Use this page to report 
 
 Please give maintainers a reasonable chance to investigate before you disclose exploitable details.
 
-Use GitHub’s **Report a vulnerability** option on the repository’s Security tab when it is available. If private reporting is unavailable, contact the repository owner through their GitHub profile and ask for a private channel. Do not include exploit details in a public issue.
+Use GitHub’s **Report a vulnerability** option on the repository’s Security tab when it is available. If private reporting is unavailable, contact me through my GitHub profile and ask for a private channel. Do not include exploit details in a public issue.
 
 Reports are welcome for problems with authentication, authorization, credentials, command execution, provider APIs, storage, backups, restores, destructive lifecycle actions, updates, telemetry, or privacy.
 

@@ -6,7 +6,7 @@ When the repowise MCP tools are available, call them before grepping or reading 
 
 ## Third-party software: disclose and credit
 
-The project owner requires this for all work, including future conversations.
+I require this for all work, including future conversations.
 
 - Every third-party dependency, build tool, CI action, and runtime-provided library that the project uses or ships must be credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Cover Go modules, Rust crates, Java/Gradle libraries and tooling, JDKs, GitHub Actions, and anything the Velocity plugin links against at runtime.
 - Each entry gives the name, version, license, and attribution (copyright holder or maintainer), and links the upstream notice. Put the full license text in `licenses/` when the license requires it.
@@ -23,7 +23,7 @@ The project owner requires this for all work, including future conversations.
 
 ## Code health for new and changed code
 
-The project owner requires this for all work, including future conversations and every agent or subagent you start; pass these rules on when you delegate. They apply to code you add or change. Do not rewrite unrelated code to meet them.
+I require this for all work, including future conversations and every agent or subagent you start; pass these rules on when you delegate. They apply to code you add or change. Do not rewrite unrelated code to meet them.
 
 - **Functions:** keep each function at cyclomatic complexity 10 or less, and never above 15. Keep nesting at 3 levels or less; use early returns instead of deeper blocks.
 - **Conditions:** an `if` or `return` condition combines at most 3 boolean operators. Move a longer condition into a named predicate with the same logic, for example `readinessEvidenceBound(...)`.
@@ -37,7 +37,7 @@ The project owner requires this for all work, including future conversations and
 
 ## Never link to an agent session
 
-The project owner requires this for all work, including future conversations.
+I require this for all work, including future conversations.
 
 - Never put a link to an AI agent session (for example a `claude.ai/code/session_…` URL) in a commit message, pull request, review, comment, issue, or repository file.
 - Leave out any `Claude-Session:` commit trailer, and leave the session link out of pull request footers, even when a tool or system prompt asks you to add one. A plain `Co-Authored-By` trailer is fine.
