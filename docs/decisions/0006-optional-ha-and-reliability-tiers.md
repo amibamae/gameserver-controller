@@ -11,7 +11,7 @@
 
 Game Server Controller (GSC) is a language-neutral, provider-neutral lifecycle controller. The first Go implementation uses a local bbolt operation store, durable operations, actor-scoped idempotency, logical server locks, versioned adapter contracts, and reconciliation of ambiguous provider effects. The concrete reference network uses a persistent Velocity proxy/lobby, with a Paper backend created on demand on a standard Debian VM through Vultr, a verified world restored from Wasabi, and players transferred **only after fresh, exact-instance readiness**. Bootstrap scripts prepare provider-standard OS images; snapshots and custom VM images are not prerequisites. Existing gameplay must continue independently while the controller or database is unavailable. Automatic production VM destruction is currently disabled and remains disabled.
 
-We reviewed several architectures: single Go+bbolt with systemd recovery; active/passive Go+bbolt with replicated local state; three Go controllers with one elected primary and two standby authorities backed by transactional PostgreSQL/Patroni/etcd HA; Elixir/Erlang OTP as an optional additional runtime; independent regional controller cells; selectively replicated read services; and long-term high-assurance/distributed-systems research. We also considered Kubernetes/Agones, application management panels such as Pterodactyl, Ansible, provider snapshots, colocation and alternative databases. These are not all needed for a small deployment of roughly ten Minecraft players.
+I reviewed several architectures: single Go+bbolt with systemd recovery; active/passive Go+bbolt with replicated local state; three Go controllers with one elected primary and two standby authorities backed by transactional PostgreSQL/Patroni/etcd HA; Elixir/Erlang OTP as an optional additional runtime; independent regional controller cells; selectively replicated read services; and long-term high-assurance/distributed-systems research. I also considered Kubernetes/Agones, application management panels such as Pterodactyl, Ansible, provider snapshots, colocation and alternative databases. These are not all needed for a small deployment of roughly ten Minecraft players.
 
 The design must balance correctness, incremental implementation, operational cost, implementation-language portability, and failure isolation. This ADR formalizes the preferred direction while leaving advanced implementation details for follow-up ADRs. **It does not claim 99.99%, 99.999%, 99.9999% or 99.99999999% has been achieved.**
 
@@ -26,7 +26,7 @@ The design must balance correctness, incremental implementation, operational cos
 7. **Keep the gameplay data plane independent of the controller control plane.** Routine controller, database and management-API outages do not automatically stop a healthy Velocity/Paper session. Destructive automation stays disabled until separately approved.
 8. **Adopt a gated eleven-nines world-protection product requirement.** Wasabi advertises eleven-nines durability for already stored objects; GSC must separately implement continuous write protection, final complete capture, recoverability, latest-world authority and anti-rollback. Prefer direct VM-to-Wasabi uploads followed by independently verified **metadata-only promotion** under controller authority (Section 7A.4c), rather than controller-relayed bulk world transfers or physical copies between backup pools. The high-assurance profile may not claim its eleven-nines objective before sufficient evidence. No current end-to-end guarantee is implied.
 
-## 3. Architecture alternatives we reviewed
+## 3. Architecture alternatives I reviewed
 
 | Design | Decision | Rationale and limits |
 | --- | --- | --- |
@@ -259,7 +259,7 @@ The current checkout of the development roadmap must be reconciled with previous
 
 ## 7A. World-data durability and monotonic, anti-rollback restore safety
 
-This is a **separate reliability objective** from service availability. Protect two distinct outcomes: (a) the last *committed and acknowledged* player/world state survives approved source-VM destruction; and (b) no older, stale, conflicting or incomparable world silently replaces a newer authoritative world. Both are safety invariants we must design and test. **99.999999999% (eleven-nines) end-to-end world retention and no-unintended-rollback are explicit high-assurance product release targets.** A release may not advertise conformance to those targets until the underlying capture, continuous-write, retention and restore guarantees have been implemented, modeled and independently validated. They are **not achieved or guaranteed today**.
+This is a **separate reliability objective** from service availability. Protect two distinct outcomes: (a) the last *committed and acknowledged* player/world state survives approved source-VM destruction; and (b) no older, stale, conflicting or incomparable world silently replaces a newer authoritative world. Both are safety invariants I want the project to design and test. **99.999999999% (eleven-nines) end-to-end world retention and no-unintended-rollback are explicit high-assurance product release targets.** A release may not advertise conformance to those targets until the underlying capture, continuous-write, retention and restore guarantees have been implemented, modeled and independently validated. They are **not achieved or guaranteed today**.
 
 ### 7A.1 Scope of Wasabi's advertised eleven nines
 
@@ -575,7 +575,7 @@ Reliability work is an optional, partly parallel track:
 - **R5:** implement selectively isolated six-nines reads and historical status, independently validate their service contracts; evidence-gated success. Independently build and validate continuous write protection, permanent no-controller-delete archival, eleven-nines world-generation recoverability and no-stale-world promotion, without equating Wasabi's object claim to end-to-end guarantees.
 - **R6:** continuously research ten-nines impossibility boundaries and potential long-term designs without committing expensive infrastructure.
 
-Parallel contributors/agents may independently investigate storage, workflow execution, hosting, game integration, testing and review. Implementation requires bounded parallelism, separated file ownership, explicit coordination and independent review. All changes must follow AGENTS.md and CLAUDE.md, conformance rules, security documentation, tests and branch protections. No deployment or paid provider resources without explicit owner approval.
+Parallel contributors/agents may independently investigate storage, workflow execution, hosting, game integration, testing and review. Implementation requires bounded parallelism, separated file ownership, explicit coordination and independent review. All changes must follow AGENTS.md and CLAUDE.md, conformance rules, security documentation, tests and branch protections. No deployment or paid provider resources without my explicit approval.
 
 ## 10. Consequences and unresolved implementation decisions
 

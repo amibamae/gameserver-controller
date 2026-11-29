@@ -85,7 +85,7 @@ The controller may eventually operate real servers and valuable player worlds. K
 
 ## Report a vulnerability privately
 
-Do not post an exploitable vulnerability in a public issue before maintainers can investigate. Use GitHub’s private vulnerability reporting feature when available. If it is unavailable, contact the repository owner privately. See [SECURITY.md](SECURITY.md).
+Do not post an exploitable vulnerability in a public issue before maintainers can investigate. Use GitHub’s private vulnerability reporting feature when available. If it is unavailable, contact me privately. See [SECURITY.md](SECURITY.md).
 
 Only test systems you own or have clear permission to test.
 
@@ -97,4 +97,4 @@ If you are unsure whether a source’s license is compatible, disclose its origi
 
 ## Maintainer responsibility
 
-Maintainers decide what to merge, release, and support. They may revert work that creates security, reliability, licensing, or compatibility problems. We want a welcoming project, and we will protect the integrity of its official code.
+Maintainers decide what to merge, release, and support. They may revert work that creates security, reliability, licensing, or compatibility problems. I want a welcoming project, and I will protect the integrity of its official code.

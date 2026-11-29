@@ -52,7 +52,7 @@ which optional capabilities are not claimed.
 | Recovery and liveness | Durable engine exists; runner drops submissions at queue saturation until next restart | Prove accepted work is rediscovered without silent loss, and waiting, uncertain, interrupted and conflicting work is reconciled under recorded contracts. |
 | Management client interoperability | Initial authenticated routes; cancellation/events return not implemented | Verify authorization, exact errors, idempotent replay, expiry and ambiguous acceptance recovery; document optional/unsupported routes and capability discovery. |
 | Independent implementability | Rust consumer described in the interoperability plan; limited profile, not full controller | Ensure a human can implement the contract from the pinned package without consulting Go or AI; review examples, public fixtures, error semantics and transport bindings. Independent implementation is welcome but not mandatory. |
-| Compatibility and release | No stable release authorized by this assessment | Verify exact-version negotiation and recovery, review breaking changes and migrate or safely suspend old operations, prepare immutable package, review release notes and obtain owner approval. |
+| Compatibility and release | No stable release authorized by this assessment | Verify exact-version negotiation and recovery, review breaking changes and migrate or safely suspend old operations, prepare immutable package, review release notes and obtain my approval. |
 
 ## Concrete follow-up work
 
@@ -80,7 +80,7 @@ which optional capabilities are not claimed.
    implementation constants. Check the entire package for stale draft-version
    references, preserving intentional historical examples. Regenerate the
    manifest and run the full checks on the exact candidate. Publish an
-   immutable tag/package only with owner approval.
+   immutable tag/package only with my approval.
 
 Use the existing coordination registry and separate worktrees for follow-up
 changes. Keep the basic standalone implementation simple; optional
