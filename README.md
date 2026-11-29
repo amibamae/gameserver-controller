@@ -1,14 +1,14 @@
 # Game Server Controller
 
-Game Server Controller (GSC) is an open-source, self-hosted orchestration project designed to run game servers on demand across cloud and local infrastructure. The goal is to reduce hosting costs, unnecessary electricity consumption and administrative work while protecting valuable player worlds.
+I’m building Game Server Controller (GSC), an open-source, self-hosted orchestration project designed to run game servers on demand across cloud and local infrastructure. My goal is to reduce hosting costs, unnecessary electricity consumption and administrative work while protecting valuable player worlds.
 
-The first priority is safe, routine operation of the owner's production Minecraft network. The initial reference stack is Debian, Vultr, Paper, Velocity and Wasabi, with a lightweight Go controller and embedded bbolt state store.
+My first priority is safe, routine operation of my production Minecraft network. The initial reference stack is Debian, Vultr, Paper, Velocity and Wasabi, with a lightweight Go controller and embedded bbolt state store.
 
 ## Design philosophy
 
 **Simple by default, sophisticated when necessary.**
 
-GSC should solve real user problems without making ordinary deployments unnecessarily complicated. A small server community should benefit from robust world protection and recovery without needing a distributed database, orchestration cluster or external monitoring stack.
+I want GSC to solve real user problems without making ordinary deployments unnecessarily complicated. A small server community should benefit from robust world protection and recovery without needing a distributed database, orchestration cluster or external monitoring stack.
 
 - Prefer the simplest maintainable implementation that meets demonstrated user needs and safety requirements. Reuse mature components where appropriate; avoid speculative abstractions and features built solely for competitive parity.
 - Keep advanced capabilities for power users opt-in, independently configurable and isolated behind clear interfaces. High availability, external databases, multi-region orchestration, Kubernetes, advanced scaling and external observability must not become prerequisites for a standalone deployment.
@@ -25,7 +25,7 @@ See the [roadmap's scope discipline](docs/ROADMAP.md#competitive-review-and-scop
 | Self-hosted | Start and stop game workloads on Proxmox VE; optionally power down dedicated idle hosts when a safe independent wake path exists. |
 | Hybrid | Use local and cloud capacity together, subject to resource limits, cost policies and verified recovery. |
 
-Vultr remains a first-class hosting option. Proxmox and hybrid orchestration are planned, not currently supported end to end. The owner intends to migrate compute locally only if capacity, networking and recovery tests justify it. Wasabi remains the primary persistent object store for world data, backups and versioned artifacts, independent of the compute provider.
+Vultr remains a first-class hosting option. Proxmox and hybrid orchestration are planned, not currently supported end to end. I intend to migrate compute locally only if capacity, networking and recovery tests justify it. Wasabi remains the primary persistent object store for world data, backups and versioned artifacts, independent of the compute provider.
 
 ## Intended workloads
 
@@ -33,7 +33,7 @@ Vultr remains a first-class hosting option. Proxmox and hybrid orchestration are
 - **On-demand minigames:** Start sessions from reviewed, versioned map and release templates, route waiting players after readiness, and return them to the lobby when matches finish. Dispose of arena state only under an approved policy after required persistent results are saved and verified.
 - **Energy- and cost-aware operation:** Reclaim idle cloud resources and stop unused local guests. Whole-host shutdown is a separate opt-in feature for dedicated hardware, not a requirement for running GSC.
 
-The design aims to preserve Java and Bedrock connectivity and configured voice chat through the existing Minecraft network. These are deployment goals, not claims of complete controller-managed support.
+I aim to preserve Java and Bedrock connectivity and configured voice chat through the existing Minecraft network. These are deployment goals, not claims of complete controller-managed support.
 
 > **Development status:** Not yet a production-ready end-to-end controller. The Phase 1 protocol is reviewed at draft version `0.21.0-draft`. The runtime currently executes `server.define`; other standard lifecycle definitions exist and have fake-adapter tests, but are not fully connected to real production workflows. A supervised Vultr pilot and initial real storage/integration components exist. Proxmox, on-demand minigame orchestration and the complete reference lifecycle remain planned or incomplete. See the [roadmap](docs/ROADMAP.md) for priorities and verification gates before using the controller with irreplaceable worlds.
 
@@ -43,7 +43,7 @@ I want routine server work to happen without me logging in to build a VM by hand
 
 The awkward cases deserve more attention than the happy path. What if Vultr times out after creating an instance? What proves a stored backup matches the world on disk? Who can approve a destructive action, and what does the controller do when the provider never returns a final answer? I want those rules clear before a controller can make a mistake that loses a world.
 
-If you work on game-server automation, cloud adapters, storage tooling, or operator clients, please challenge the design. Point out unsafe assumptions, vague protocol behavior, and parts we can make simpler. These are drafts, so I expect corrections.
+If you work on game-server automation, cloud adapters, storage tooling, or operator clients, please challenge the design. Point out unsafe assumptions, vague protocol behavior, and parts I can make simpler. These are drafts, so I expect corrections.
 
 ## What exists now
 
@@ -126,7 +126,7 @@ Player worlds and credentials are valuable data. The design requires verified ba
 
 Optional telemetry is disabled by default. If it identifies a player, the design requires separate informed consent from the server owner and each affected player. See the full [security and privacy policy](SECURITY.md).
 
-AI coding agents (OpenAI Codex and Anthropic Claude Code) write most of this repository under the owner's direction: 165 of 166 merged pull requests so far came from AI agent branches. The controller itself must never depend on an AI service to build, run, or operate. You do not need to use AI to contribute. See the [AI-use disclosure](docs/AI_DISCLOSURE.md).
+AI coding agents (OpenAI Codex and Anthropic Claude Code) write most of this repository under my direction: as of November 12, 2026, 165 of 166 merged pull requests came from AI agent branches. The controller itself must never depend on an AI service to build, run, or operate. You do not need to use AI to contribute. See the [AI-use disclosure](docs/AI_DISCLOSURE.md).
 
 ## License
 

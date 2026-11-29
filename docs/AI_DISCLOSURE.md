@@ -61,7 +61,7 @@ The controller must work as ordinary software. Its core must not depend on an AI
 
 Provisioning, backup, restore, health checks, updates, staging, routing, and rollback must use deterministic, testable software, documented interfaces, and explicit operator policy. They must continue to work when AI services are unavailable.
 
-I may use AI as a development aid. It will not become a required development tool, build dependency, runtime dependency, or operations service. Any future AI experiment, if we consider one, must remain optional, separately documented, and removable without affecting core behavior.
+I may use AI as a development aid. It will not become a required development tool, build dependency, runtime dependency, or operations service. Any future AI experiment, if I consider one, must remain optional, separately documented, and removable without affecting core behavior.
 
 ## Challenge AI-assisted work
 
