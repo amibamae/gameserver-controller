@@ -6,6 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -13,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 const (
@@ -75,47 +79,10 @@ type Adapter struct {
 	credentials     CredentialResolver
 	tokenKey        [32]byte
 	s3Client        *s3.Client
-	uploader        *manager.Uploader
-}
-
-// clientFactory is a type alias for S3 client creation.
-type clientFactory func(*Config) (*s3.Client, error)
-
-// newS3Client creates an S3 client with proper AWS SDK v2 configuration.
-func newS3Client(cfg Config) (*s3.Client, error) {
-	region := cfg.Region
-	if region == "" {
-		region = "us-east-1"
-	}
-	endpoint := cfg.EndpointURL
-	if endpoint == "" {
-		return nil, errors.New("endpoint_url is required for adapter creation")
-	}
-
-	cfg aws.Config = aws.Config{
-		Region:      region,
-		BaseEndpoint: &endpoint,
-		Credentials: credentials.NewStaticCredentialsFromProvider(&aws.StaticCredentialsProvider{}),
-		Retryer:     aws.NewRetryer(),
-	}
-
-	client := s3.NewFromConfig(cfg)
-	return client, nil
-}
-
-// ManagerUploader is the manager uploader from AWS SDK v2.
-type managerUploader struct {
-	uploader *manager.Uploader
-}
-
-func (m *managerUploader) UploadAPIClient() any { return "stub" }
-
-type manager struct {
-	UploadClient *manager.Uploader
 }
 
 // newAdapter constructs an adapter using the systemd credential resolver.
-func newAdapter(config Config, protocolVersion string, resolver CredentialResolver, factory clientFactory) (*Adapter, error) {
+func newAdapter(config Config, protocolVersion string, resolver CredentialResolver, factory func(Config) (*s3.Client, error)) (*Adapter, error) {
 	if err := validateConfig(config); err != nil {
 		return nil, err
 	}
@@ -132,14 +99,22 @@ func newAdapter(config Config, protocolVersion string, resolver CredentialResolv
 
 // New constructs an adapter using the systemd credential resolver.
 func New(config Config, protocolVersion string, resolver CredentialResolver) (*Adapter, error) {
-	return newAdapter(config, protocolVersion, resolver, func(cfg *Config) (*s3.Client, error) {
-		if cfg == nil {
-			return nil, errors.New("config is required for S3 client creation")
+	return newAdapter(config, protocolVersion, resolver, func(cfg Config) (*s3.Client, error) {
+		if cfg.EndpointURL == "" || cfg.Region == "" {
+			return nil, errors.New("endpoint_url and region are required")
 		}
+
+		endpoint, err := url.Parse(cfg.EndpointURL)
+		if err != nil {
+			return nil, fmt.Errorf("invalid endpoint URL: %w", err)
+		}
+
 		cfg aws.Config = aws.Config{
-			BaseEndpoint: &cfg.EndpointURL,
+			BaseEndpoint: endpoint,
 			Credentials: credentials.NewStaticCredentialsFromProvider(&aws.StaticCredentialsProvider{}),
+			Retryer:     aws.NewRetryer(),
 		}
+
 		client := s3.NewFromConfig(cfg)
 		return client, nil
 	})
@@ -276,4 +251,42 @@ type Object struct {
 	ETag        string `json:"etag,omitempty"`
 	Size        int64  `json:"size,omitempty"`
 	ContentType string `json:"content_type,omitempty"`
+}
+
+// validateSHA256 checks that a checksum is properly formatted.
+func validSHA256(expected checksum) bool {
+	if len(expected.Algorithm) == 0 || expected.Algorithm != "sha256" {
+		return false
+	}
+	if len(expected.Digest) != hex.EncodedLen(32) {
+		return false
+	}
+	_, err := hex.DecodeString(expected.Digest)
+	return err == nil
+}
+
+// checksum holds the expected SHA-256 for verification on upload.
+type checksum struct {
+	Algorithm string `json:"algorithm"`
+	Digest    string `json:"digest"`
+}
+
+// parseETag extracts the content hash from an S3 ETag (may be MD5 or SHA256)
+func parseETag(etag string) (string, error) {
+	if strings.HasPrefix(etag, `"`) && strings.HasSuffix(etag, `"`) {
+		etag = etag[1 : len(etag)-1]
+	}
+	return etag, nil
+}
+
+// objectReference holds metadata for a single S3 object.
+type ObjectReference struct {
+	Key           string `json:"key"`
+	Name          string `json:"name,omitempty"`
+	LastModified  *time.Time `json:"last_modified,omitempty"`
+	Size          int64   `json:"size,omitempty"`
+	ContentType   string  `json:"content_type,omitempty"`
+	ETag          string  `json:"etag,omitempty"`
+	VersionID     *string `json:"version_id,omitempty"`
+	DeleteMarker  bool    `json:"delete_marker,omitempty"`
 }
