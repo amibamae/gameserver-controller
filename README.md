@@ -27,6 +27,10 @@ See the [roadmap's scope discipline](docs/ROADMAP.md#competitive-review-and-scop
 
 Vultr remains a first-class hosting option. Proxmox and hybrid orchestration are planned, not currently supported end to end. I intend to migrate compute locally only if capacity, networking and recovery tests justify it. Wasabi remains the primary persistent object store for world data, backups and versioned artifacts, independent of the compute provider.
 
+### Controller platform targets
+
+I intend to support 64-bit Linux on both AMD64 (`linux/amd64`) and ARM64 (`linux/arm64`), including low-power ARM64 hosts such as Raspberry Pi 4 or 5 running a 64-bit Linux distribution. The same Go source, protocol and safety rules apply on both architectures. Native build and test coverage belongs in the existing [Go validation workflow](.github/workflows/go-validation.yml); cross-compilation alone is not runtime validation. ARM64 is a development and validation target, not a claim of a qualified production release. No Pi, cluster, emulation layer or separate controller implementation is required to develop or deploy GSC. The standalone Go/bbolt profile remains the default.
+
 ## Intended workloads
 
 - **Persistent worlds:** Bring survival or other durable game worlds online when needed; save, verify and restore authoritative data safely.

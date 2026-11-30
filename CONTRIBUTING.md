@@ -74,6 +74,16 @@ but does not change files. CI runs these checks on pull requests. Protocol and
 pilot-specific workflows also run when their schemas, fixtures, policy, or
 commands change.
 
+### Architecture portability
+
+Keep Linux AMD64 and ARM64 compatible using the same Go source. CI runs the existing Go validation on AMD64 and a native ARM64 build/test job; review failures on either architecture before proposing a merge. Local development on either architecture is fine and contributors do not need a Raspberry Pi. Avoid architecture assumptions in executable selection, native dependencies, integer sizes, storage formats and test fixtures. When adding architecture-specific dependencies or code, document the need and verify both targets. ARM64 cross-build smoke check from the repository root (not a substitute for native tests):
+
+```sh
+GOOS=linux GOARCH=arm64 go build -o /tmp/gsc-linux-arm64 ./cmd/controller
+```
+
+For a self-contained CGO-disabled artifact, additionally verify `CGO_ENABLED=0` builds and runtime behavior before promising that packaging option. Run tests on native ARM64 Linux for runtime evidence; use isolated credentials and data. Physical Pi and HA tests are deployment-specific, not universal contributor requirements.
+
 ## Privacy and telemetry
 
 Follow the telemetry rules in [SECURITY.md](SECURITY.md). Optional telemetry must be off by default and requires explicit server-owner opt-in. If it identifies a player, that player must opt in separately. The owner’s choice does not enroll players.
