@@ -86,6 +86,10 @@ Follow these rules unless I explicitly instruct otherwise.
 - Keep one focused task per session and update [docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md) when work stops mid-stream, so the next agent can resume.
 - Keep the local, untracked `.opencode/WORK_PROGRESS.md` current (completed work, current task, blockers, next steps) and never commit it.
 
+### Qwen / OpenCode: resume after compaction
+
+Follow the [context recovery rules in CLAUDE.md](CLAUDE.md#context-recovery-and-compaction) in every session and pass them to subagents. After compaction, truncation, a model switch or restart, verify repository/worktree identity, read the local progress checkpoint and current coordination claim, and reconcile them with Git before resuming the next unfinished step. Do not restart completed work or treat a compacted summary as evidence. Keep prompts, tool output and handoffs focused on changes since the last verified checkpoint; checkpoint before large operations and after meaningful progress. Existing approval and safety boundaries remain in force.
+
 ## Git Branch Isolation and Subagent Delegation Policy
 
 ### Subagent Branch Policy
