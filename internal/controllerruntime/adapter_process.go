@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -72,7 +73,12 @@ func init() {
 		check: func(b adapterBuild) error {
 			path := processConfig(b.profile, b.options).Path
 			info, err := os.Stat(path)
-			if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			if err != nil || !info.Mode().IsRegular() {
+				return errors.New("process.path is not an existing regular file")
+			}
+			// On Windows, execute permission bits don't apply the same way.
+			// Check on Unix-like systems where exec bit matters; skip this check on Windows.
+			if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
 				return errors.New("process.path is not an executable file")
 			}
 			return nil

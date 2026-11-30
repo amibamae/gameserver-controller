@@ -11,8 +11,6 @@ controller:
     audience: controller-instance-1
     tls_certificate_file: /etc/gameserver-controller/tls.crt
     tls_private_key_file: /etc/gameserver-controller/tls.key
-  # Required when the management API is enabled. Create the key with
-  # controller-setup credentials generate; never type it in by hand.
   idempotency_keys:
     active: v1
     versions:
@@ -25,27 +23,60 @@ controller:
     destination: local
 
 adapters:
-  - id: hosting.example
-    category: hosting
-    secret_refs:
-      api_token:
-        secret_ref: systemd-credential://example-vultr-api-token
-        purpose: example Vultr provisioning credential
-        permission_scope:
-          - hosting.instance.create
-          - hosting.instance.inspect
-  - id: storage.example
-    category: storage
-    secret_refs:
-      backup_writer:
-        secret_ref: systemd-credential://example-wasabi-staging-writer
-        purpose: example staging backup storage access
-        permission_scope:
-          - storage.backup.write
-  - id: execution.example
-    category: execution
-  - id: game.paper
-    category: game
+# Vultr hosting adapter for staging environment
+- id: hosting.vultr-staging
+  category: hosting
+  implementation: vultr
+  secret_refs:
+    api_token:
+      secret_ref: systemd-credential://vultr-staging-api-token
+      purpose: isolated Vultr VM provisioning credential
+      permission_scope:
+        - hosting.instance.create
+  vultr:
+    environment_id: staging
+
+# Wasabi storage adapter for staging environment
+- id: storage.wasabi-test
+  category: storage
+  implementation: wasabi
+  secret_refs:
+    access_key_id:
+      secret_ref: systemd-credential://wasabi-test-access-key-id
+      purpose: test Wasabi access key ID
+    secret_access_key:
+      secret_ref: systemd-credential://wasabi-test-secret-access-key
+      purpose: test Wasabi secret access key
+  wasabi:
+    storage_profile_id: test
+    environment_id: staging
+    container: gsc-test
+    key_prefix: /
+    region: us-east-1
+    endpoint_url: https://s3.wasabisys.com
+    max_object_bytes: 52428800
+
+# Execution adapter using the process implementation with cmd.exe as a simple placeholder
+- id: execution.process-test
+  category: execution
+  implementation: process
+  secret_refs: {}
+  process:
+    path: C:/Development/gsc-worktrees/recovery-integration/var/test-execution.exe
+
+# Game adapter for Paper Minecraft servers
+- id: game.paper-test
+  category: game
+  implementation: paper
+  secret_refs: {}
+  paper:
+    environment_id: staging
+
+# Velocity integration adapter placeholder (needs to be added or configured)
+# For now, omit integration from server config to keep it simple
+# - id: integration.velocity-test
+#   category: integration
+#   implementation: velocity
 
 environments:
   - id: production
@@ -56,30 +87,15 @@ environments:
     production_backup_access: read_only
 
 servers:
-  # Production may remain live outside controller-managed inventory.
+  # Staging server for lifecycle validation and testing
   - id: pilot-test-server
     environment_id: staging
     adapters:
-      hosting: hosting.example
-      storage: storage.example
-      execution: execution.example
-      game: game.paper
+      hosting: hosting.vultr-staging
+      storage: storage.wasabi-test
+      execution: execution.process-test
+      game: game.paper-test
     lifecycle:
       idle_shutdown: 30m
       require_verified_backup_before_destroy: true
       require_approval_for_destroy: true
-      backups:
-        schedule:
-          every: 9
-          unit: hours
-        retention:
-          keep_last: 5
-    # Optional network profile; see docs/CONFIGURATION.md. Requires the
-    # referenced integration adapter profiles above.
-    # network:
-    #   join_mode: proxy
-    #   proxy: integration.velocity
-    #   backends:
-    #     - id: paper-main
-    #       address_mode: instance_ip
-    #       port: 25565
