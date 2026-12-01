@@ -33,13 +33,19 @@ func (s *State) requireTask(id string) (*Task, error) {
 }
 
 func (s *State) requireAgent(id string) (*Agent, error) {
-	if a := s.Agent(id); a != nil {
-		if a.Status == AgentRetired {
-			return nil, fmt.Errorf("agent %q is retired and cannot act", id)
-		}
-		return a, nil
+	a := s.Agent(id)
+	if a == nil {
+		return nil, fmt.Errorf("agent %q is not registered; run register first", id)
 	}
-	return nil, fmt.Errorf("agent %q is not registered; run register first", id)
+	if deref(&a.Status) == AgentRetired {
+		return nil, fmt.Errorf("agent %q is retired and cannot act", id)
+	}
+	return a, nil
+}
+
+func (s *State) isRetired(id string) bool {
+	a := s.Agent(id)
+	return a != nil && deref(&a.Status) == AgentRetired
 }
 
 // isHeld reports whether t is claimed or blocked, the two owned statuses.

@@ -74,11 +74,16 @@ type Registration struct {
 	Capabilities []string
 }
 
-// Register adds or refreshes an agent. Its note names the agent's ID.
+// Register adds or refreshes an agent. Its note names the agent's ID. Retired agents cannot re-register.
 func Register(r Registration) Mutation {
 	return func(st *State, now time.Time) (Outcome, error) {
 		if strings.TrimSpace(r.Name) == "" {
 			return Outcome{}, fmt.Errorf("agent name must not be empty")
+		}
+		// Prevent retired agents from re-registering with a new name
+		a := st.Agent(r.ID)
+		if a != nil && deref(&a.Status) == AgentRetired {
+			return Outcome{}, fmt.Errorf("agent %q is retired and cannot re-register", r.ID)
 		}
 		a, action := st.registrationTarget(r, now)
 		r.apply(a)
@@ -88,6 +93,36 @@ func Register(r Registration) Mutation {
 		}
 		detail := fmt.Sprintf("%s (session %s, version %s)", a.Name, orDash(a.SessionID), orDash(a.Version))
 		return Outcome{Events: []Event{{a.ID, action, a.ID, detail}}, Notes: []string{"agent id: " + a.ID}}, nil
+	}
+}
+
+// markRetired changes an agent's status to retired. Only the agent ID must be registered.
+func MarkRetired(agentID string) Mutation {
+	return func(st *State, now time.Time) (Outcome, error) {
+		a, err := st.requireAgent(agentID)
+		if err != nil {
+			return Outcome{}, err
+		}
+		st.releaseReservations(a.ID)
+		touchAgent(a, now)
+		a.Status = AgentRetired
+		return Outcome{Events: []Event{{a.ID, "retired", a.ID, a.Name}}}, nil
+	}
+}
+
+// releaseReservations clears all reservations an agent holds.
+func (s *State) releaseReservations(agent string) {
+	keys := make([]string, 0, len(s.Files.CurrentOwners))
+	for key, r := range s.Files.CurrentOwners {
+		if r.Agent == agent {
+			delete(s.Files.CurrentOwners, key)
+		} else {
+			keys = append(keys, key)
+		}
+	}
+	s.Files.CurrentOwners = make(map[string]Reservation, len(keys))
+	for _, key := range keys {
+		s.Files.CurrentOwners[key] = s.Files.CurrentOwners[key]
 	}
 }
 

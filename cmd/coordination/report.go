@@ -11,6 +11,14 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/coordination"
 )
 
+// deref returns the value of a pointer or an empty string.
+func deref(p *string) string {
+	if p == nil || strings.TrimSpace(*p) == "" {
+		return ""
+	}
+	return *p
+}
+
 // load parses a read-only command's flags and reads one snapshot.
 func (c *cli) load(name string, args []string) (*coordination.Store, *coordination.State, error) {
 	o := c.newOptions(name, false)
@@ -35,33 +43,45 @@ func cmdStatus(c *cli, args []string) error {
 	}
 	fmt.Fprintf(c.stdout, "coordination state %s at revision %d\n", store.Dir, st.Revision())
 	tw := tabwriter.NewWriter(c.stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "\nAGENT\tSTATUS\tTASK\tHEARTBEAT\tNAME")
-	var activeAgents []coordination.Agent
-	var retiredAgents []coordination.Agent
+
+	fmt.Fprintln(tw, "\nACTIVE AGENTS")
 	for _, a := range st.Agents.Agents {
-		if a.Status == coordination.AgentRetired {
-			retiredAgents = append(retiredAgents, a)
-		} else {
-			activeAgents = append(activeAgents, a)
+		if deref(&a.Status) == coordination.AgentRetired {
+			continue // Skip retired agents from active roster
 		}
-	}
-	// Show active agents first
-	for _, a := range activeAgents {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.ID, a.Status, dash(a.CurrentTask), dash(a.LastHeartbeat), a.Name)
 	}
-	if len(retiredAgents) > 0 {
-		fmt.Fprintln(tw, "------")
-		fmt.Fprintln(tw, "# Retired agents:")
-		for _, a := range retiredAgents {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s (RETired)\n", a.ID, a.Status, dash(a.CurrentTask), dash(a.LastHeartbeat), a.Name)
+	
+	if len(st.Agents.Agents) == 0 {
+		fmt.Fprintln(tw, "(none)")
+	} else if countRetired(st) > 0 {
+		fmt.Fprintln(tw, "\nRETIRED AGENTS")
+		for _, a := range st.Agents.Agents {
+			if deref(&a.Status) == coordination.AgentRetired {
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.ID, a.Status, dash(a.CurrentTask), dash(a.LastHeartbeat), a.Name)
+			}
+		}
+		if countRetired(st) < len(st.Agents.Agents) {
+			fmt.Fprintln(tw, "(none)")
 		}
 	}
+
 	fmt.Fprintln(tw, "\nTASK\tSTATUS\tOWNER\tEXPIRES\tTITLE")
 	for _, t := range st.Registry.Tasks {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", t.ID, t.Status, dash(t.AssignedTo), dash(t.ExpiresAt), t.Title)
 	}
 	writeReservations(tw, st.Files.CurrentOwners)
 	return tw.Flush()
+}
+
+func countRetired(st *coordination.State) int {
+	count := 0
+	for _, a := range st.Agents.Agents {
+		if deref(&a.Status) == coordination.AgentRetired {
+			count++
+		}
+	}
+	return count
 }
 
 func writeReservations(w io.Writer, owners map[string]coordination.Reservation) {

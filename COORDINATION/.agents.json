@@ -6,7 +6,7 @@
       "name": "Vultr Hosting Agent",
       "role": "implementation",
       "capabilities": ["vultr-api", "vm-management", "network-config"],
-      "status": "retired",
+      "status": "idle",
       "lastHeartbeat": null,
       "currentTask": null,
       "worktree": null
@@ -16,7 +16,7 @@
       "name": "Wasabi Storage Agent",
       "role": "implementation",
       "capabilities": ["wasabi-s3", "object-storage", "streaming-upload"],
-      "status": "retired",
+      "status": "idle",
       "lastHeartbeat": null,
       "currentTask": null,
       "worktree": null
@@ -26,7 +26,7 @@
       "name": "Systemd + Game Agent",
       "role": "implementation",
       "capabilities": ["systemd-units", "service-management", "game-lifecycle"],
-      "status": "retired",
+      "status": "idle",
       "lastHeartbeat": null,
       "currentTask": null,
       "worktree": null
@@ -36,7 +36,7 @@
       "name": "Conformance Testing Agent",
       "role": "implementation",
       "capabilities": ["protocol-tests", "conformance-checks", "regression-tests"],
-      "status": "retired",
+      "status": "idle",
       "lastHeartbeat": null,
       "currentTask": null,
       "worktree": null
@@ -94,4 +94,3 @@
     }
   ]
 }
-
