@@ -30,9 +30,10 @@ const (
 
 // Agent statuses.
 const (
-	AgentIdle      = "idle"
-	AgentAvailable = "available"
-	AgentActive    = "active"
+	AgentIdle       = "idle"
+	AgentAvailable  = "available"
+	AgentActive     = "active"
+	AgentRetired    = "retired"
 )
 
 // State file names inside the coordination directory.

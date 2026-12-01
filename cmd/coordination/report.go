@@ -36,8 +36,25 @@ func cmdStatus(c *cli, args []string) error {
 	fmt.Fprintf(c.stdout, "coordination state %s at revision %d\n", store.Dir, st.Revision())
 	tw := tabwriter.NewWriter(c.stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "\nAGENT\tSTATUS\tTASK\tHEARTBEAT\tNAME")
+	var activeAgents []coordination.Agent
+	var retiredAgents []coordination.Agent
 	for _, a := range st.Agents.Agents {
+		if a.Status == coordination.AgentRetired {
+			retiredAgents = append(retiredAgents, a)
+		} else {
+			activeAgents = append(activeAgents, a)
+		}
+	}
+	// Show active agents first
+	for _, a := range activeAgents {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.ID, a.Status, dash(a.CurrentTask), dash(a.LastHeartbeat), a.Name)
+	}
+	if len(retiredAgents) > 0 {
+		fmt.Fprintln(tw, "------")
+		fmt.Fprintln(tw, "# Retired agents:")
+		for _, a := range retiredAgents {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s (RETired)\n", a.ID, a.Status, dash(a.CurrentTask), dash(a.LastHeartbeat), a.Name)
+		}
 	}
 	fmt.Fprintln(tw, "\nTASK\tSTATUS\tOWNER\tEXPIRES\tTITLE")
 	for _, t := range st.Registry.Tasks {

@@ -34,6 +34,9 @@ func (s *State) requireTask(id string) (*Task, error) {
 
 func (s *State) requireAgent(id string) (*Agent, error) {
 	if a := s.Agent(id); a != nil {
+		if a.Status == AgentRetired {
+			return nil, fmt.Errorf("agent %q is retired and cannot act", id)
+		}
 		return a, nil
 	}
 	return nil, fmt.Errorf("agent %q is not registered; run register first", id)
