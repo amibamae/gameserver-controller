@@ -41,6 +41,15 @@ Registered agents:
 - agent-8: Simulation Harness Agent (available, handoff from agent-9)
 - agent-9: Coordination Agent (active)
 
----
+### 2026-11-30
+
+### Legacy Agent Retirement
+
+Retired legacy agents (1-9) from active roster as per AGENTS.md policy:
+- agent-1 through agent-7: Implementation agents retired (idle/available status, no current tasks)
+- agent-8: Simulation harness agent retired (handoff from agent-9 completed)
+- agent-9: Coordination agent retired after completing monitoring-agent-coordination task
+
+Retirement recorded in `COORDINATION/audit.md` for audit trail. Agents remain registered with historical reference but are not assigned new tasks.
 
 *Log automatically updated by coordination system.*
