@@ -313,6 +313,42 @@
             "resource_id": "paper-staging"
           }
         ]
+      },
+      {
+        "case_id": "define-expired-key-authorised-routes",
+        "route": "define",
+        "operation_type": "server.define",
+        "environment_id": "staging",
+        "server_id": "paper-new",
+        "idempotency_key": "expired-define-key",
+        "prior_use": "expired_key",
+        "actor_scopes": [
+          {
+            "permission": "server.define",
+            "environment_id": "staging",
+            "resource_id": "paper-new"
+          }
+        ]
+      },
+      {
+        "case_id": "submit-expired-key-authorised-routes",
+        "route": "submit",
+        "operation_type": "server.start",
+        "server_id": "paper-staging",
+        "idempotency_key": "expired-submit-key",
+        "prior_use": "expired_key",
+        "actor_scopes": [
+          {
+            "permission": "server.inspect",
+            "environment_id": "staging",
+            "resource_id": "paper-staging"
+          },
+          {
+            "permission": "server.start",
+            "environment_id": "staging",
+            "resource_id": "paper-staging"
+          }
+        ]
       }
     ]
   },
@@ -434,6 +470,20 @@
         "case_id": "submit-reused-key-different-request",
         "status": 409,
         "error_code": "core.operation.idempotency_conflict",
+        "accepted": false,
+        "replayed": false
+      },
+      {
+        "case_id": "define-expired-key-authorised-routes",
+        "status": 409,
+        "error_code": "core.operation.idempotency_key_expired",
+        "accepted": false,
+        "replayed": false
+      },
+      {
+        "case_id": "submit-expired-key-authorised-routes",
+        "status": 409,
+        "error_code": "core.operation.idempotency_key_expired",
         "accepted": false,
         "replayed": false
       }
