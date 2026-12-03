@@ -11,7 +11,9 @@ func init() {
 	registerEvaluator(evaluateReadinessBeforeTransfer,
 		"readiness-required-before-transfer",
 		"readiness-target-mismatch-before-transfer",
-		"readiness-server-mismatch-before-transfer")
+		"readiness-server-mismatch-before-transfer",
+		"readiness-not-yet-valid-before-transfer",
+		"readiness-invalid-window-before-transfer")
 	registerEvaluator(evaluateVelocityTransferResults,
 		"velocity-transfer-partial-results",
 		"velocity-transfer-count-mismatch",
@@ -23,7 +25,8 @@ func init() {
 
 // evaluateReadinessBeforeTransfer evaluates the conformance fixtures
 // readiness-required-before-transfer, readiness-target-mismatch-before-transfer,
-// readiness-server-mismatch-before-transfer.
+// readiness-server-mismatch-before-transfer, readiness-not-yet-valid-before-transfer,
+// readiness-invalid-window-before-transfer.
 func evaluateReadinessBeforeTransfer(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	request := asObject(input["transfer_request"])
@@ -45,14 +48,11 @@ func evaluateReadinessBeforeTransfer(pkg *protocolPackage, fixture map[string]an
 	if err != nil {
 		return nil, err
 	}
-	readinessCurrent := bound && !current.Before(observedAt) && current.Before(expiresAt)
+	reason := transferReadinessProblem(bound, current, observedAt, expiresAt)
+	readinessCurrent := reason == ""
 	outcome, code := "accepted", any(nil)
-	if !bound {
-		outcome, code = "rejected", "readiness_assertion_target_mismatch"
-	} else if current.Before(observedAt) {
-		outcome, code = "rejected", "readiness_assertion_not_current"
-	} else if !current.Before(expiresAt) {
-		outcome, code = "rejected", "readiness_assertion_expired"
+	if !readinessCurrent {
+		outcome, code = "rejected", reason
 	}
 	calls := len(arrayValue(request, "player_session_ids"))
 	if !readinessCurrent {
@@ -66,6 +66,26 @@ func evaluateReadinessBeforeTransfer(pkg *protocolPackage, fixture map[string]an
 		"error_code":           code,
 		"proxy_transfer_calls": calls,
 	}, nil
+}
+
+// transferReadinessProblem returns the reason code that rejects a transfer
+// whose readiness assertion cannot authorize it at the validation time, or ""
+// when the assertion is bound and current. The codes and their order are the
+// ones the integration adapters report: a target mismatch first, then an
+// empty or inverted validity window, then an assertion observed after the
+// validation time, then one that has expired.
+func transferReadinessProblem(bound bool, current, observedAt, expiresAt time.Time) string {
+	switch {
+	case !bound:
+		return "readiness_assertion_mismatch"
+	case !expiresAt.After(observedAt):
+		return "readiness_assertion_invalid"
+	case current.Before(observedAt):
+		return "readiness_assertion_not_yet_valid"
+	case !current.Before(expiresAt):
+		return "readiness_assertion_expired"
+	}
+	return ""
 }
 
 // evaluateVelocityTransferResults evaluates the conformance fixtures
