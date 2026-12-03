@@ -51,7 +51,7 @@ func cmdStatus(c *cli, args []string) error {
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.ID, a.Status, dash(a.CurrentTask), dash(a.LastHeartbeat), a.Name)
 	}
-	
+
 	if len(st.Agents.Agents) == 0 {
 		fmt.Fprintln(tw, "(none)")
 	} else if countRetired(st) > 0 {

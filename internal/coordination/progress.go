@@ -136,19 +136,22 @@ func MarkRetired(agentID string) Mutation {
 	}
 }
 
-// releaseReservations clears all reservations an agent holds.
+// releaseReservations removes all reservations held by agent while preserving
+// other agents' reservations. We collect keys to delete first, then rebuild the
+// map from remaining entries to avoid modifying a map during iteration.
 func (s *State) releaseReservations(agent string) {
+	// Collect all current reservation keys
 	keys := make([]string, 0, len(s.Files.CurrentOwners))
-	for key, r := range s.Files.CurrentOwners {
+	for key := range s.Files.CurrentOwners {
+		keys = append(keys, key)
+	}
+
+	// Delete only the retiring agent's reservations
+	for _, key := range keys {
+		r := s.Files.CurrentOwners[key]
 		if r.Agent == agent {
 			delete(s.Files.CurrentOwners, key)
-		} else {
-			keys = append(keys, key)
 		}
-	}
-	s.Files.CurrentOwners = make(map[string]Reservation, len(keys))
-	for _, key := range keys {
-		s.Files.CurrentOwners[key] = s.Files.CurrentOwners[key]
 	}
 }
 
