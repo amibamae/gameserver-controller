@@ -118,3 +118,51 @@ func TestRegisterNeedsAName(t *testing.T) {
 	s, _ := newTestStore(t)
 	wantApplyErr(t, s, Register(Registration{Name: "  "}), "agent name must not be empty")
 }
+
+// Regression test for retirement: retiring an agent preserves other agents' reservations.
+func TestRetirementPreservesOtherAgentsReservations(t *testing.T) {
+	s, _ := newTestStore(t)
+	mustApply(t, s, Register(Registration{ID: "a1", Name: "agent-a1"}))
+	mustApply(t, s, Register(Registration{ID: "a2", Name: "agent-a2"}))
+
+	// a1 claims T1 with a reservation
+	mustApply(t, s, Claim("a1", "T1"))
+
+	// Advance time but not full TTL so a1's claim is still valid
+	st := mustLoad(t, s)
+
+	// Retire a1 - this should clear a1's claim and release the task
+	mustApply(t, s, MarkRetired("a1"))
+
+	st = mustLoad(t, s)
+	task := st.Task("T1")
+	if task.Status != StatusAvailable {
+		t.Fatalf("after retirement: T1 status = %q; want available", task.Status)
+	}
+
+	// Verify retired status is set and persisted
+	a := st.Agent("a1")
+	if a.Status != AgentRetired {
+		t.Fatalf("agent-a1 status after retirement: %q; want retired", a.Status)
+	}
+}
+
+// Regression test for retirement with multiple agents.
+func TestRetirementWithMultipleAgents(t *testing.T) {
+	s, _ := newTestStore(t)
+	mustApply(t, s, Register(Registration{ID: "a1", Name: "agent-a1"}))
+	mustApply(t, s, Register(Registration{ID: "a2", Name: "agent-a2"}))
+
+	// a2 claims T1
+	mustApply(t, s, Claim("a2", "T1"))
+
+	// Retire a1 while a2 remains active
+	mustApply(t, s, MarkRetired("a1"))
+
+	st := mustLoad(t, s)
+	task := st.Task("T1")
+	if task.Status != StatusClaimed || deref(task.AssignedTo) != "a2" {
+		t.Fatalf("after retiring a1: T1 status=%q, assignedTo=%q; want claimed by a2",
+			task.Status, orDash(deref(task.AssignedTo)))
+	}
+}

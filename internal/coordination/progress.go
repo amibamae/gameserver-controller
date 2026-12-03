@@ -97,12 +97,38 @@ func Register(r Registration) Mutation {
 }
 
 // markRetired changes an agent's status to retired. Only the agent ID must be registered.
+// It clears the agent's current task claim and releases their reservations before setting retired status.
 func MarkRetired(agentID string) Mutation {
 	return func(st *State, now time.Time) (Outcome, error) {
 		a, err := st.requireAgent(agentID)
 		if err != nil {
 			return Outcome{}, err
 		}
+
+		// Check if the agent has a live claim and release it (skip completed tasks).
+		// We use index-based iteration to modify slice elements in place. Using range over
+		// a slice gives copies, not pointers, so we need index-based iteration with &[]
+		for i := range st.Registry.Tasks {
+			t := &st.Registry.Tasks[i] // Pointer to actual element, not copy
+			if t.Status == StatusCompleted || deref(t.AssignedTo) != agentID {
+				continue
+			}
+
+			// Agent has a live claim - clear it by setting task to available
+			t.Status = StatusAvailable
+			t.AssignedTo = strPtr("")
+			t.Progress = ""
+			t.ProgressAt = ""
+			t.ExpiresAt = strPtr("")
+
+			// Release this agent's reservations for any files in this task
+			for pattern, r := range st.Files.CurrentOwners {
+				if r.Task == t.ID && r.Agent == a.ID {
+					delete(st.Files.CurrentOwners, pattern)
+				}
+			}
+		}
+
 		st.releaseReservations(a.ID)
 		touchAgent(a, now)
 		a.Status = AgentRetired
