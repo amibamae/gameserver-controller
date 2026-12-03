@@ -63,11 +63,11 @@ transfer manager, credential provider, and event-stream modules.
 
 ### Direct Dependencies (from go.mod)
 
-- Modules and versions: `github.com/aws/aws-sdk-go-v2 v1.48.0`,
-  `github.com/aws/aws-sdk-go-v2/credentials v1.21.3`,
-  `github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.23.28`,
-  `github.com/aws/aws-sdk-go-v2/service/s3 v1.116.0`, and
-  `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.27` (indirect), pinned in
+- Modules and versions: `github.com/aws/aws-sdk-go-v2 v1.48.1`,
+  `github.com/aws/aws-sdk-go-v2/credentials v1.21.4`,
+  `github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.23.29`,
+  `github.com/aws/aws-sdk-go-v2/service/s3 v1.116.1`, and
+  `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.28` (indirect), pinned in
   [go.mod](go.mod)
 
 ### Transitive Dependencies
@@ -76,14 +76,14 @@ These AWS SDK modules are linked into the builds (`go list -deps ./...`). Other
 modules in the module graph, such as `config`, `service/sso`, `service/ssooidc`
 and `service/sts`, are not linked into any package and are not shipped.
 
-- `github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.12`
-- `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.12`
-- `github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.12`
-- `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.25`
-- `github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.13`
-- `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.12`
-- `github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.12`
-- `github.com/aws/smithy-go v1.28.9`
+- `github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.13`
+- `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.13`
+- `github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.13`
+- `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.26`
+- `github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.14`
+- `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.13`
+- `github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.13`
+- `github.com/aws/smithy-go v1.28.10`
 
 All AWS SDK for Go v2 components are licensed under **Apache License 2.0**.
 
@@ -290,9 +290,9 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 | RustCrypto Developers | [source](https://github.com/RustCrypto/hybrid-array) |  |
 | `itoa` | 1.0.19 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/itoa) |  |
 | `js-sys` | 0.3.107 | MIT OR Apache-2.0 | The wasm-bindgen Developers | [source](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) | non-Linux targets only; not built in CI |
-| `jsonschema` | 0.61.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
-| `jsonschema-regex` | 0.61.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
-| `jsonschema-value` | 0.61.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
+| `jsonschema` | 0.63.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
+| `jsonschema-regex` | 0.63.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
+| `jsonschema-value` | 0.63.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 | see repository | [source](https://github.com/rust-lang/libc) |  |
 | `lock_api` | 0.4.14 | MIT OR Apache-2.0 | Amanieu d'Antras | [source](https://github.com/Amanieu/parking_lot) |  |
 | `memchr` | 2.8.3 | Unlicense OR MIT | Andrew Gallant, bluss | [source](https://github.com/BurntSushi/memchr) |  |
@@ -316,12 +316,12 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 | `redox_syscall` | 0.5.18 | MIT | Jeremy Soller | [source](https://gitlab.redox-os.org/redox-os/syscall) | non-Linux targets only; not built in CI |
 | `ref-cast` | 1.0.27 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/ref-cast) |  |
 | `ref-cast-impl` | 1.0.27 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/ref-cast) |  |
-| `referencing` | 0.61.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
-| `regex` | 1.13.1 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
-| `regex-automata` | 0.4.18 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
-| `regex-syntax` | 0.8.11 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
+| `referencing` | 0.63.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
+| `regex` | 1.13.2 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
+| `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
+| `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
 | `rustversion` | 1.0.23 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/rustversion) |  |
-| `ryu-js` | 1.0.3 | Apache-2.0 OR BSL-1.0 (used under Apache-2.0) | David Tolnay, boa-dev | [source](https://github.com/boa-dev/ryu-js) | ECMAScript number formatting for RFC 8785 JCS in `conformance-rs`. License checked in the crate's `Cargo.toml` and `LICENSE-APACHE`. |
+| `ryu-js` | 1.0.4 | Apache-2.0 OR BSL-1.0 (used under Apache-2.0) | David Tolnay, boa-dev | [source](https://github.com/boa-dev/ryu-js) | ECMAScript number formatting for RFC 8785 JCS in `conformance-rs`. License checked in the crate's `Cargo.toml` and `LICENSE-APACHE`. |
 | `scopeguard` | 1.2.0 | MIT OR Apache-2.0 | bluss | [source](https://github.com/bluss/scopeguard) |  |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | Erick Tryzelaar, David Tolnay | [source](https://github.com/serde-rs/serde) |  |
 | `serde_core` | 1.0.229 | MIT OR Apache-2.0 | Erick Tryzelaar, David Tolnay | [source](https://github.com/serde-rs/serde) |  |
