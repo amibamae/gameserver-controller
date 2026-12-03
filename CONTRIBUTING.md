@@ -21,6 +21,16 @@ Submit all changes through a pull request. Do not merge your own pull request in
 
 Never include credentials, private keys, access tokens, production data, player data, or private infrastructure details in commits, issues, pull requests, logs, or test fixtures.
 
+## Engineering quality and delivery
+
+All contributions, whether written by humans or assisted by AI, must be understandable, maintainable and supported by evidence appropriate to their risk. Follow the existing [scope discipline](docs/ROADMAP.md#competitive-review-and-scope-discipline). AI agents and subagents must also follow the detailed [engineering quality and delivery guardrails](CLAUDE.md#engineering-quality-and-delivery-guardrails).
+
+For code changes, explain the simplest safe design, affected runtime entry points and acceptance evidence. Prefer completing existing work and removing unnecessary complexity over speculative expansion. Track material integration gaps or technical debt in the existing issue or coordination workflow; incomplete components must not be presented as operational features. An incremental PR may be accepted with an explicitly bounded scope and safe unsupported behavior.
+
+Tests must assert requirements and observable results, including applicable failure cases. Do not manipulate metrics, weaken meaningful tests or hide failures. For high-risk changes, require independent review of the actual diff, relevant invariants and counterexamples; author self-review and green CI alone are insufficient. Record findings and remaining risks, and re-review material corrections. Report exact-revision test evidence, limitations and unrun checks. Preserve existing maintainer approval, required checks, branch isolation and production safety rules.
+
+Use risk-proportionate evidence and the existing development process, not additional mandatory infrastructure. No new release gate is established by this section.
+
 ## Security-sensitive changes
 
 Give extra detail when your change touches:
@@ -64,6 +74,16 @@ but does not change files. CI runs these checks on pull requests. Protocol and
 pilot-specific workflows also run when their schemas, fixtures, policy, or
 commands change.
 
+### Architecture portability
+
+Keep Linux AMD64 and ARM64 compatible using the same Go source. CI runs the existing Go validation on AMD64 and a native ARM64 build/test job; review failures on either architecture before proposing a merge. Local development on either architecture is fine and contributors do not need a Raspberry Pi. Avoid architecture assumptions in executable selection, native dependencies, integer sizes, storage formats and test fixtures. When adding architecture-specific dependencies or code, document the need and verify both targets. ARM64 cross-build smoke check from the repository root (not a substitute for native tests):
+
+```sh
+GOOS=linux GOARCH=arm64 go build -o /tmp/gsc-linux-arm64 ./cmd/controller
+```
+
+For a self-contained CGO-disabled artifact, additionally verify `CGO_ENABLED=0` builds and runtime behavior before promising that packaging option. Run tests on native ARM64 Linux for runtime evidence; use isolated credentials and data. Physical Pi and HA tests are deployment-specific, not universal contributor requirements.
+
 ## Privacy and telemetry
 
 Follow the telemetry rules in [SECURITY.md](SECURITY.md). Optional telemetry must be off by default and requires explicit server-owner opt-in. If it identifies a player, that player must opt in separately. The owner’s choice does not enroll players.
@@ -85,7 +105,7 @@ The controller may eventually operate real servers and valuable player worlds. K
 
 ## Report a vulnerability privately
 
-Do not post an exploitable vulnerability in a public issue before maintainers can investigate. Use GitHub’s private vulnerability reporting feature when available. If it is unavailable, contact the repository owner privately. See [SECURITY.md](SECURITY.md).
+Do not post an exploitable vulnerability in a public issue before maintainers can investigate. Use GitHub’s private vulnerability reporting feature when available. If it is unavailable, contact me privately. See [SECURITY.md](SECURITY.md).
 
 Only test systems you own or have clear permission to test.
 
@@ -97,4 +117,4 @@ If you are unsure whether a source’s license is compatible, disclose its origi
 
 ## Maintainer responsibility
 
-Maintainers decide what to merge, release, and support. They may revert work that creates security, reliability, licensing, or compatibility problems. We want a welcoming project, and we will protect the integrity of its official code.
+Maintainers decide what to merge, release, and support. They may revert work that creates security, reliability, licensing, or compatibility problems. I want a welcoming project, and I will protect the integrity of its official code.

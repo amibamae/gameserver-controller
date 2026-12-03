@@ -30,13 +30,13 @@ For all development tasks in this repository:
 - Run appropriate tests before committing.
 - Create small, descriptive local Git commits after completing and validating each task.
 - Never commit secrets, credentials, or local progress files (`.opencode/` is ignored; keep it that way).
-- Do not push to GitHub, create pull requests, or merge changes without the owner's explicit approval.
+- Do not push to GitHub, create pull requests, or merge changes without my explicit approval.
 - Update `.opencode/WORK_PROGRESS.md` after each task.
 - Report the branch name, commit hash, test results, and next steps.
 
-Follow these rules unless the owner explicitly instructs otherwise.
+Follow these rules unless I explicitly instruct otherwise.
 
-1. Read [CLAUDE.md](CLAUDE.md). Its rules are standing requirements from the project owner and apply to every agent, and to every subagent you start (pass them on when you delegate):
+1. Read [CLAUDE.md](CLAUDE.md). Its rules are my standing requirements and apply to every agent, and to every subagent you start (pass them on when you delegate):
    - credit all third-party software in `THIRD_PARTY_NOTICES.md` in the same PR that adds, upgrades, or removes it;
    - work protocol first;
    - open one PR per change and merge only after green CI;
@@ -85,6 +85,10 @@ Follow these rules unless the owner explicitly instructs otherwise.
 
 - Keep one focused task per session and update [docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md) when work stops mid-stream, so the next agent can resume.
 - Keep the local, untracked `.opencode/WORK_PROGRESS.md` current (completed work, current task, blockers, next steps) and never commit it.
+
+### Qwen / OpenCode: resume after compaction
+
+Follow the [context recovery rules in CLAUDE.md](CLAUDE.md#context-recovery-and-compaction) in every session and pass them to subagents. After compaction, truncation, a model switch or restart, verify repository/worktree identity, read the local progress checkpoint and current coordination claim, and reconcile them with Git before resuming the next unfinished step. Do not restart completed work or treat a compacted summary as evidence. Keep prompts, tool output and handoffs focused on changes since the last verified checkpoint; checkpoint before large operations and after meaningful progress. Existing approval and safety boundaries remain in force.
 
 ## Git Branch Isolation and Subagent Delegation Policy
 

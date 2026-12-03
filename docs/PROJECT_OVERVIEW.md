@@ -17,7 +17,7 @@ disagrees with the linked document, the linked document wins.
 Game Server Controller (GSC) is an open-source, self-hosted lifecycle
 controller for running game servers on demand. It aims to reduce cloud costs,
 local electricity consumption and operator workload while protecting persistent
-game data. The first measure of success is safe operation of the owner's
+game data. My first measure of success is safe operation of my
 production Minecraft network, before broader competitive expansion.
 
 The initial reference stack is:
@@ -53,7 +53,7 @@ and [optional reliability tiers](decisions/0006-optional-ha-and-reliability-tier
 | Hybrid | Local hosting plus optional cloud fallback or additional capacity within configured limits. |
 
 Vultr is a first-class option for all users, not merely a fallback. Proxmox
-support is planned. The owner's eventual preference is local consolidation if
+support is planned. My eventual preference is local consolidation if
 measured workload capacity, connectivity, cost and recovery justify it. Wasabi
 remains the reference off-site store so a local host failure does not also
 remove the only backup.
@@ -614,7 +614,7 @@ Passing CI and fake-adapter tests does not establish live production readiness.
   - `go run ./cmd/protocol-check`
   - `go run ./cmd/complexity-check -base origin/main`
   - `go run ./cmd/config-check validate configs/controller.example.yaml`
-- Never push, merge, or delete branches you do not own without owner approval.
+- Never push, merge, or delete branches you do not own without my approval.
 
 **Deep link:** [CONTRIBUTING.md](../CONTRIBUTING.md) – the full contribution
 guide, including the PR checklist and the security-change disclosure

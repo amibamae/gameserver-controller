@@ -38,6 +38,6 @@ Do not change controller or infrastructure code as part of the protocol design s
 
 ## Selected policy
 
-The project owner selected explicit resume from degraded under current policy and fresh readiness checks. Omitted or false resume leaves a degraded server stopped. Carry this decision into the catalog, parameter schema description, and conformance matrix before claiming complete backup resume coverage.
+I selected explicit resume from degraded under current policy and fresh readiness checks. Omitted or false resume leaves a degraded server stopped. Carry this decision into the catalog, parameter schema description, and conformance matrix before claiming complete backup resume coverage.
 
 Related contracts: [operation catalog](../protocol/operation-catalog.md), [lifecycle](../protocol/lifecycle.md), [durable operations](../protocol/operations.md), and [backup parameters](../protocol/schemas/operations/backup-parameters.schema.json).
