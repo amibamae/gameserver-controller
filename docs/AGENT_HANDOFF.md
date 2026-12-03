@@ -4,6 +4,39 @@ Written 2026-11-11, last updated 2026-11-15. It is for another AI agent (Claude,
 
 Read [CLAUDE.md](../CLAUDE.md) first. Its rules are standing requirements from the project owner and apply to every agent, whatever tool runs it. [AGENTS.md](../AGENTS.md) points here for tools that read that file instead.
 
+## Protocol 1.0 evidence — retained idempotency key
+
+Reviewed main at `967b8d3` against [the stabilization gate](PROTOCOL_STABILIZATION.md)
+and [mandatory conformance groups](../protocol/conformance/requirements.md#4-mandatory-test-groups).
+The draft package has 186 fixtures. Package validation checks examples, schemas and
+reference outcomes. A pass for a fixture alone leaves controller behavior unknown.
+
+| Published behavior | Executable evidence (path and Go test) | Boundary |
+|---|---|---|
+| Local schemas and references | `internal/schemaregistry/registry_test.go` — `TestLoadEmbeddedSchemasAndValidateInputs`, `TestLoadRejectsExternalSchemaReferences` | Registry |
+| Lifecycle transitions and define | `internal/protocolstate/transition_test.go` — `TestServerTransitionsMatchDraftTable`; `internal/controllerruntime/api_test.go` — `TestAcceptRunsServerDefineToSucceeded` | Transition rules; runtime acceptance, runner, durable server and replay |
+| Protocol negotiation | `internal/adapterprocess/adapterprocess_test.go` — `TestServeNegotiatesVersionAndRejectsStreamsAndMismatchedVersions` | Process transport |
+| Crash around a mutating dispatch, reconciliation before retry | `internal/workflow/fault_crash_test.go` — `TestFaultControllerCrashAroundDispatch`, `TestFaultUnclearProviderAnswerIsReconciledBeforeRetry` | Engine and simulated provider |
+| Network capability prerequisites and SSH handoff | `internal/controllerruntime/adapter_integrations_test.go` — `TestNetworkRequirementsMatchConformanceVector`; `internal/hosthandoff/hosthandoff_test.go` — `TestMatchesTheHandoffVector` | Controller planning and handoff component |
+| Routing readiness and transfer outcomes | `internal/velocityproxy/adapter_test.go` — `TestRegisterRejectsStaleOrMismatchedReadinessWithoutSideEffects`, `TestTransferReportsOneOutcomePerSession` | Adapter |
+| Backup proof and destructive gates | `internal/workflow/fault_backup_test.go` — `TestFaultUploadAcknowledgmentIsNotBackupProof`; `internal/workflow/fault_destroy_test.go` — `TestFaultBackupThatIsNotVerifiedBlocksDestruction` | Workflow with simulated effects |
+| Staging isolation | `internal/wasabistorage/staging_write_conformance_test.go` — `TestStagingWriteConformanceDeniesProductionTarget`; `internal/wasabistorage/staging_delete_conformance_test.go` — `TestStagingDeleteConformanceDeniesProductionTarget` | Storage adapter |
+| HTTP submission, ambiguous acceptance, scope changes | `internal/managementapi/servers_test.go` — `TestSubmitDecisionsMatchThePublishedVector`; `internal/managementapi/acceptance_recovery_test.go` — `TestLostDefineResponseReplaysWithoutNewOperation`, `TestLostDefineResponseDoesNotBypassRevokedScope` | HTTP handler and durable acceptance |
+| Retained key after define record expiry | `internal/managementapi/operation_expiry_test.go` — `TestDefineRetryAfterOperationExpiry` | Reopen temporary bbolt store after simulated retention; two identical POST retries return 409 `core.operation.idempotency_key_expired`, no Location, no recoverable operation |
+
+**Next gap:** exercise a retained key through `POST /v1/servers/{server_id}/operations`
+with a supported test workflow, including inaccessible-target and unsupported-workflow precedence.
+`TestManagementSubmitExpiredKey` in `cmd/protocol-check/management_submit_conformance_test.go`
+exercises a reference evaluator for both routes. The published submit-decision JSON
+still lacks those expired-key cases.
+
+Runtime registration in `internal/controllerruntime/runtime_build.go` includes
+only define. Composed provision, start, stop, backup, restore and destroy remain
+unproven. Controller evidence for other requirements or fixture cases outside
+the mappings above is unknown in this review, including cross-version recovery,
+full event/client behavior, and end-to-end privacy. The supervised reference-stack
+backup and independent artifact readback still require an isolated deployment.
+
 ## Code health requirement (applies to all new and changed code)
 
 The owner requires this for all work. The full text is in CLAUDE.md, "Code health for new and changed code". In short:
