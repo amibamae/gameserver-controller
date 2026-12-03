@@ -78,7 +78,7 @@ func wantRun(t *testing.T, r result, code int, stdout, stderr string) {
 	}
 }
 
-const usageLine = "usage: coordination <command> [flags]; commands: available, block, claim, complete, handoff, reconcile, register, release, reserve, status, update, validate\n"
+const usageLine = "usage: coordination <command> [flags]; commands: available, block, claim, complete, create-task, handoff, reconcile, register, release, reserve, status, update, validate\n"
 
 func TestUsageErrors(t *testing.T) {
 	dir := writeState(t, cleanState)
