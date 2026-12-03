@@ -139,7 +139,7 @@ func (a *Adapter) verifyCopy(ctx context.Context, client s3Client, ref objectRef
 	hasher := sha256.New()
 	count, err := io.Copy(hasher, io.LimitReader(body.Body, input.ExpectedSizeBytes+1))
 	if err != nil || !copiedAsExpected(count, hasher.Sum(nil), input) {
-		return 0, sideEffectError("Wasabi copy does not match the expected size and Checksum")
+		return 0, sideEffectError("Wasabi copy does not match the expected size and checksum")
 	}
 	return count, nil
 }
