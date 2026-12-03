@@ -17,25 +17,30 @@ func runnerRecord(id string, status protocolstate.OperationStatus) store.StoredO
 	return store.StoredOperation{Record: store.OperationRecord{OperationID: id, Status: status}}
 }
 
-func TestRunnerScanRediscoversDroppedHint(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	started := make(chan struct{}, runnerWorkers)
-	gate := make(chan struct{})
-	target := make(chan struct{}, 1)
-	w := newRunner(ctx, cancel, func(ctx context.Context, id string) {
-		if id == "target" {
+// runnerScanWorker holds the initial workers until the test fills the queue.
+// It reports the rediscovered target separately from those initial workers.
+func runnerScanWorker(started chan<- struct{}, gate <-chan struct{}, target chan<- struct{}) func(context.Context, string) {
+	return func(ctx context.Context, id string) {
+		switch {
+		case id == "target":
 			target <- struct{}{}
-			return
-		}
-		if strings.HasPrefix(id, "worker-") {
+		case strings.HasPrefix(id, "worker-"):
 			started <- struct{}{}
 			select {
 			case <-gate:
 			case <-ctx.Done():
 			}
 		}
-	})
+	}
+}
+
+func TestRunnerScanRediscoversDroppedHint(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	started := make(chan struct{}, runnerWorkers)
+	gate := make(chan struct{})
+	target := make(chan struct{}, 1)
+	w := newRunner(ctx, cancel, runnerScanWorker(started, gate, target))
 	defer w.stop()
 	for i := range runnerWorkers {
 		w.submit(fmt.Sprintf("worker-%d", i))
