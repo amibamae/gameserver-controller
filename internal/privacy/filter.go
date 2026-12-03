@@ -1,4 +1,6 @@
-// Package privacy provides log filtering for sensitive data.
+// Package privacy provides best-effort redaction of common identifiers in log
+// text. It is a denylist filter: it removes the patterns below and nothing
+// else, so it is not a guarantee that filtered text holds no personal data.
 package privacy
 
 import (
@@ -6,25 +8,11 @@ import (
 	"strings"
 )
 
-// FilterLog filters a log entry by removing or redacting sensitive information.
-func FilterLog(log []byte) []byte {
-	var result strings.Builder
+// redacted replaces every matched value.
+const redacted = "[REDACTED]"
 
-	for _, line := range strings.Split(string(log), "\n") {
-		line = redactIP(line)
-		line = redactUUID(line)
-		line = redactSHAHashes(line)
-		line = redactBase64Strings(line)
-
-		result.WriteString(line)
-	}
-
-	return []byte(result.String())
-}
-
-// redactIP replaces IPv4 and IPv6 addresses with [REDACTED].
-func redactIP(line string) string {
-	ipRegex := regexp.MustCompile(`\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b|` +
+var (
+	ipPattern = regexp.MustCompile(`\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b|` +
 		`\b(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\b|` +
 		`\b(?:[0-9a-fA-F]{1,4}:){1,7}:\b|` +
 		`\b(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}\b|` +
@@ -34,23 +22,23 @@ func redactIP(line string) string {
 		`\b(?:[0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,3}\b|` +
 		`\b[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4}){1,4}\b|` +
 		`\b([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}\b`)
-	return ipRegex.ReplaceAllString(line, "[REDACTED]")
-}
+	uuidPattern = regexp.MustCompile(`\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`)
+	shaPattern  = regexp.MustCompile(`\b([a-fA-F0-9]{64,96})\b`)
+	// base64Pattern matches a padded base64 run of at least 20 characters
+	// that ends at a space or the end of the line. The second group keeps
+	// the delimiter so the surrounding text is unchanged.
+	base64Pattern = regexp.MustCompile(`\b([A-Za-z0-9+/]{20,}={1,2})( |$)`)
+)
 
-// redactUUID replaces UUIDs with the pattern xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx with [REDACTED].
-func redactUUID(line string) string {
-	uuidRegex := regexp.MustCompile(`\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`)
-	return uuidRegex.ReplaceAllString(line, "[REDACTED]")
-}
-
-// redactSHAHashes replaces SHA-256/384 hashes (64-96 hex chars) with [REDACTED].
-func redactSHAHashes(line string) string {
-	shaRegex := regexp.MustCompile(`\b([a-fA-F0-9]{64,96})\b`)
-	return shaRegex.ReplaceAllString(line, "[REDACTED]")
-}
-
-// redactBase64Strings replaces base64-encoded strings (minimum 20 chars) with [REDACTED].
-func redactBase64Strings(line string) string {
-	base64Regex := regexp.MustCompile(`\b([A-Za-z0-9+/]{20,})=\??( |\n|$)`)
-	return base64Regex.ReplaceAllString(line, "[REDACTED]")
+// FilterLog redacts IP addresses, UUIDs, 64 to 96 character hex strings and
+// padded base64 strings in each line of log. Line breaks are preserved.
+func FilterLog(log []byte) []byte {
+	lines := strings.Split(string(log), "\n")
+	for i, line := range lines {
+		line = ipPattern.ReplaceAllString(line, redacted)
+		line = uuidPattern.ReplaceAllString(line, redacted)
+		line = shaPattern.ReplaceAllString(line, redacted)
+		lines[i] = base64Pattern.ReplaceAllString(line, redacted+"${2}")
+	}
+	return []byte(strings.Join(lines, "\n"))
 }
