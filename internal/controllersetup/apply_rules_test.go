@@ -23,14 +23,28 @@ type scriptedInstallerHost struct {
 	reloadErr   error
 	ensureCalls int
 	chowned     []string
+	// accountCreated makes EnsureServiceAccount report a new account.
+	accountCreated bool
+	removeErr      error
+	removed        []string
 }
 
-func (h *scriptedInstallerHost) EnsureServiceAccount(_ context.Context, name, home string) error {
+func (h *scriptedInstallerHost) EnsureServiceAccount(_ context.Context, name, home string) (bool, error) {
 	h.ensureCalls++
 	if name != serviceAccount || !filepath.IsAbs(home) {
-		return errors.New("unexpected account configuration")
+		return false, errors.New("unexpected account configuration")
 	}
-	return h.ensureErr
+	return h.accountCreated, h.ensureErr
+}
+
+func (h *scriptedInstallerHost) RemoveServiceAccount(_ context.Context, name string) error {
+	h.removed = append(h.removed, name)
+	return h.removeErr
+}
+
+// Ownership reports root:root for every existing path.
+func (h *scriptedInstallerHost) Ownership(context.Context, string) (string, string, error) {
+	return "root", "root", nil
 }
 
 func (h *scriptedInstallerHost) Chown(_ context.Context, path, owner, group string) error {
@@ -241,8 +255,10 @@ func TestApplyInstallBundleHostFailures(t *testing.T) {
 			want: "set installation directory ownership failed"},
 		{name: "file ownership fails", host: scriptedInstallerHost{chownErr: errors.New("chown failed"), chownFailOn: ".gsc-install-"},
 			want: "install controller file failed"},
+		// systemd stays unavailable, so the reload after the rollback fails too
+		// and is reported instead of discarded.
 		{name: "reload fails after an identical file was kept", host: scriptedInstallerHost{reloadErr: errors.New("systemd unavailable")}, existing: true,
-			want: "systemd daemon reload failed; newly installed files were removed", remaining: []string{"/etc/gsc/config.yaml"}},
+			want: "systemd daemon reload failed; rollback incomplete: reload systemd after removing installed files failed", remaining: []string{"/etc/gsc/config.yaml"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

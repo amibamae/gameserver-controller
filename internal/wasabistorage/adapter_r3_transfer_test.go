@@ -80,7 +80,7 @@ func (c storageR3PutCase) run(t *testing.T) {
 func TestStorageR3PutPaths(t *testing.T) {
 	invalid := "invalid object upload request"
 	transfer := "storage stream handle does not match the bounded transfer"
-	staging := "upload stream did not match its declared size and Checksum"
+	staging := "upload stream did not match its declared size and checksum"
 	unauthorized := "Wasabi credential references are not authorized for this invocation"
 	required := func(c *Config) { c.RequireVersionIDs = true }
 	tests := []storageR3PutCase{
@@ -257,7 +257,7 @@ func TestStorageR3GetPaths(t *testing.T) {
 		{name: "object short", client: func(c *storageR3Client) { c.getBody = storageR3Content[:4] }, want: size, sinkOpened: true, bodyOpened: true},
 		{name: "object long", client: func(c *storageR3Client) { c.getBody = append(append([]byte(nil), storageR3Content...), '!') }, want: size, sinkOpened: true, bodyOpened: true},
 		{name: "object altered", client: func(c *storageR3Client) { c.getBody = bytes.Repeat([]byte("x"), len(storageR3Content)) },
-			want: "Wasabi object Checksum does not match the backup manifest", sinkOpened: true, bodyOpened: true},
+			want: "Wasabi object checksum does not match the backup manifest", sinkOpened: true, bodyOpened: true},
 		{name: "requested version not confirmed", input: func(i *GetInput) { i.ObjectRef.VersionID = "version-9" }, want: unconfirmed, sinkOpened: true, bodyOpened: true},
 		{name: "requested version unreported", input: func(i *GetInput) { i.ObjectRef.VersionID = "version-1" }, client: func(c *storageR3Client) { c.getVersion = nil },
 			want: unconfirmed, sinkOpened: true, bodyOpened: true},

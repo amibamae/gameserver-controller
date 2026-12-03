@@ -20,12 +20,20 @@ type fakeInstallerHost struct {
 	reloadErr   error
 }
 
-func (f *fakeInstallerHost) EnsureServiceAccount(_ context.Context, name, home string) error {
+func (f *fakeInstallerHost) EnsureServiceAccount(_ context.Context, name, home string) (bool, error) {
 	f.ensureCalls++
 	if name != serviceAccount || !filepath.IsAbs(home) {
-		return errors.New("unexpected account configuration")
+		return false, errors.New("unexpected account configuration")
 	}
-	return nil
+	return false, nil
+}
+
+func (f *fakeInstallerHost) RemoveServiceAccount(context.Context, string) error {
+	return errors.New("no service account was created")
+}
+
+func (f *fakeInstallerHost) Ownership(context.Context, string) (string, string, error) {
+	return "root", "root", nil
 }
 
 func (f *fakeInstallerHost) Chown(_ context.Context, path, owner, group string) error {

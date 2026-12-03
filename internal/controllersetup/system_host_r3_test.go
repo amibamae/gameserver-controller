@@ -19,6 +19,7 @@ echo "$name $*" >> "$R3_LOG"
 case "$name $1" in
 "getent passwd") [ -n "$R3_PASSWD" ] || exit 2; printf '%s\n' "$R3_PASSWD"; exit 0;;
 "getent group") [ -n "$R3_GROUP" ] || exit 2; printf '%s\n' "$R3_GROUP"; exit 0;;
+"stat --format=%U:%G") printf '%s\n' "$R3_STAT"; exit "${R3_RC:-0}";;
 esac
 printf 'noise on stdout\n'
 printf 'noise on stderr\n' >&2
@@ -29,7 +30,7 @@ exit "${R3_RC:-0}"
 func setupR3FakeTools(t *testing.T, passwd, group, rc string) string {
 	t.Helper()
 	bin := t.TempDir()
-	for _, name := range []string{"getent", "useradd", "chown", "systemctl"} {
+	for _, name := range []string{"getent", "useradd", "userdel", "stat", "chown", "systemctl"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(setupR3FakeTool), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -75,6 +76,7 @@ func TestSetupR3SystemEnsureServiceAccount(t *testing.T) {
 	tests := []struct {
 		name, passwd, group, rc string
 		want, log               string
+		created                 bool
 	}{
 		{name: "matching account", passwd: good, group: group, log: both},
 		{name: "matching account with surrounding space", passwd: "  " + good + "  ", group: group + " ", log: both},
@@ -89,15 +91,15 @@ func TestSetupR3SystemEnsureServiceAccount(t *testing.T) {
 		{name: "group with another name", passwd: good, group: "other:x:997:", want: "existing service account group does not match", log: both},
 		{name: "group with another GID", passwd: good, group: name + ":x:996:", want: "existing service account group does not match", log: both},
 		{name: "group with too few fields", passwd: good, group: name + ":x", want: "existing service account group does not match", log: both},
-		{name: "new account", log: create},
+		{name: "new account", log: create, created: true},
 		{name: "new account fails", rc: "9", want: "create controller service account", log: create},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			log := setupR3FakeTools(t, test.passwd, test.group, test.rc)
-			err := SystemInstallerHost{}.EnsureServiceAccount(context.Background(), name, home)
-			if got := setupR3ErrorText(err); got != test.want {
-				t.Fatalf("EnsureServiceAccount = %q, want %q", got, test.want)
+			created, err := SystemInstallerHost{}.EnsureServiceAccount(context.Background(), name, home)
+			if got := setupR3ErrorText(err); got != test.want || created != test.created {
+				t.Fatalf("EnsureServiceAccount = %t, %q, want %t, %q", created, got, test.created, test.want)
 			}
 			if got := setupR3ReadLog(t, log); got != test.log {
 				t.Fatalf("commands = %q, want %q", got, test.log)
@@ -108,9 +110,9 @@ func TestSetupR3SystemEnsureServiceAccount(t *testing.T) {
 		log := setupR3FakeTools(t, good, group, "")
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		err := SystemInstallerHost{}.EnsureServiceAccount(ctx, name, home)
-		if got := setupR3ErrorText(err); got != "create controller service account" {
-			t.Fatalf("EnsureServiceAccount = %q", got)
+		created, err := SystemInstallerHost{}.EnsureServiceAccount(ctx, name, home)
+		if got := setupR3ErrorText(err); created || got != "create controller service account" {
+			t.Fatalf("EnsureServiceAccount = %t, %q", created, got)
 		}
 		if got := setupR3ReadLog(t, log); got != "" {
 			t.Fatalf("commands ran with a canceled context: %q", got)
@@ -153,5 +155,58 @@ func TestSetupR3SystemDaemonReload(t *testing.T) {
 		if got := setupR3ReadLog(t, log); got != "systemctl daemon-reload\n" {
 			t.Fatalf("commands = %q", got)
 		}
+	}
+}
+
+func TestSystemRemoveServiceAccount(t *testing.T) {
+	tests := []struct {
+		name, account, rc string
+		want, log         string
+	}{
+		{name: "success", account: "gameserver-controller", log: "userdel -- gameserver-controller\n"},
+		{name: "failure", account: "gameserver-controller", rc: "6", want: "remove controller service account", log: "userdel -- gameserver-controller\n"},
+		{name: "invalid name", account: "-r", want: "invalid service account name"},
+		{name: "empty name", account: "", want: "invalid service account name"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			log := setupR3FakeTools(t, "", "", test.rc)
+			err := SystemInstallerHost{}.RemoveServiceAccount(context.Background(), test.account)
+			if got := setupR3ErrorText(err); got != test.want {
+				t.Fatalf("RemoveServiceAccount = %q, want %q", got, test.want)
+			}
+			if got := setupR3ReadLog(t, log); got != test.log {
+				t.Fatalf("commands = %q, want %q", got, test.log)
+			}
+		})
+	}
+}
+
+func TestSystemOwnership(t *testing.T) {
+	const statCall = "stat --format=%U:%G -- /etc/x\n"
+	tests := []struct {
+		name, output, rc   string
+		owner, group, want string
+	}{
+		{name: "named owner and group", output: "root:gameserver-controller", owner: "root", group: "gameserver-controller"},
+		{name: "surrounding space", output: " operator:staff ", owner: "operator", group: "staff"},
+		{name: "stat fails", output: "root:root", rc: "1", want: "read installation path ownership"},
+		{name: "unknown owner", output: "UNKNOWN:root", want: "installation path owner or group has no valid account name"},
+		{name: "unknown group", output: "root:UNKNOWN", want: "installation path owner or group has no valid account name"},
+		{name: "no separator", output: "root", want: "installation path owner or group has no valid account name"},
+		{name: "empty output", output: "", want: "installation path owner or group has no valid account name"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			log := setupR3FakeTools(t, "", "", test.rc)
+			t.Setenv("R3_STAT", test.output)
+			owner, group, err := SystemInstallerHost{}.Ownership(context.Background(), "/etc/x")
+			if got := setupR3ErrorText(err); got != test.want || owner != test.owner || group != test.group {
+				t.Fatalf("Ownership = %q, %q, %q, want %q, %q, %q", owner, group, got, test.owner, test.group, test.want)
+			}
+			if got := setupR3ReadLog(t, log); got != statCall {
+				t.Fatalf("commands = %q, want %q", got, statCall)
+			}
+		})
 	}
 }
