@@ -1,6 +1,8 @@
 package controllerruntime
 
 import (
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -93,9 +95,10 @@ environments:
 }
 
 // implementedConfig turns storage.staging into a Wasabi profile and
-// execution.local into a process adapter.
-var implementedConfig = strings.NewReplacer(
-	`  - id: storage.staging
+// execution.local into a process adapter with a path native to the test host.
+func implementedConfig(processPath string) string {
+	return strings.NewReplacer(
+		`  - id: storage.staging
     category: storage
     secret_refs:
       production_reader:
@@ -124,23 +127,26 @@ var implementedConfig = strings.NewReplacer(
       max_object_bytes: 1073741824
       require_version_ids: true
 `,
-	`  - id: execution.local
+		`  - id: execution.local
     category: execution
 `, `  - id: execution.local
     category: execution
     implementation: process
     process:
-      path: /usr/lib/gameserver-controller/execution-adapter
+      path: `+strconv.Quote(processPath)+`
       args: [--profile, local]
       env: [LANG=C.UTF-8]
       start_timeout: 10s
 `).Replace(configFixture)
+}
 
 func TestParseImplementedAdapterProfiles(t *testing.T) {
-	if !strings.Contains(implementedConfig, "implementation: wasabi") || !strings.Contains(implementedConfig, "implementation: process") {
+	processPath := filepath.Join(t.TempDir(), "execution-adapter")
+	input := implementedConfig(processPath)
+	if !strings.Contains(input, "implementation: wasabi") || !strings.Contains(input, "implementation: process") {
 		t.Fatal("test fixture replacement did not apply")
 	}
-	value, err := config.Parse(strings.NewReader(implementedConfig))
+	value, err := config.Parse(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,17 +159,27 @@ func TestParseImplementedAdapterProfiles(t *testing.T) {
 			process = &value.Adapters[i]
 		}
 	}
+	assertImplementedAdapterSettings(t, wasabi, process, processPath)
+}
+
+func assertImplementedAdapterSettings(t *testing.T, wasabi, process *config.AdapterProfile, processPath string) {
+	t.Helper()
+	if wasabi == nil || process == nil {
+		t.Fatal("parsed configuration is missing the Wasabi or process adapter")
+	}
 	w, okW := config.SettingsOf[*WasabiSettings](*wasabi)
 	if !okW || w.Container != "example-staging-backups" || !w.RequireVersionIDs {
 		t.Fatalf("wasabi profile not decoded: %+v", wasabi)
 	}
 	p, okP := config.SettingsOf[*ProcessSettings](*process)
-	if !okP || p.Path != "/usr/lib/gameserver-controller/execution-adapter" || len(p.Args) != 2 {
+	if !okP || p.Path != processPath || len(p.Args) != 2 {
 		t.Fatalf("process profile not decoded: %+v", process)
 	}
 }
 
 func TestValidateRejectsInvalidImplementedAdapterProfiles(t *testing.T) {
+	processPath := filepath.Join(t.TempDir(), "execution-adapter")
+	base := implementedConfig(processPath)
 	tests := []struct {
 		name, before, after, want string
 	}{
@@ -175,15 +191,15 @@ func TestValidateRejectsInvalidImplementedAdapterProfiles(t *testing.T) {
 		{"cross-environment storage", "      environment_id: staging\n", "      environment_id: production\n", "same environment as the server"},
 		{"key prefix", "key_prefix: server/", "key_prefix: server", "key_prefix must end with /"},
 		{"plain http endpoint", "https://s3.us-west-1", "http://s3.us-west-1", "endpoint_url must be an HTTPS URL"},
-		{"relative process path", "path: /usr/lib/gameserver-controller/execution-adapter", "path: execution-adapter", "process.path must be an absolute"},
+		{"relative process path", "path: " + strconv.Quote(processPath), "path: execution-adapter", "process.path must be an absolute"},
 		{"env without equals", "env: [LANG=C.UTF-8]", "env: [LANG]", "process.env entries must be NAME=value"},
 		{"lower-case env name", "env: [LANG=C.UTF-8]", "env: [lang=C]", "process.env entries must be NAME=value"},
 		{"long start timeout", "start_timeout: 10s", "start_timeout: 1h", "start_timeout must be"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			input := strings.Replace(implementedConfig, test.before, test.after, 1)
-			if input == implementedConfig {
+			input := strings.Replace(base, test.before, test.after, 1)
+			if input == base {
 				t.Fatalf("replacement %q did not apply", test.before)
 			}
 			_, err := config.Parse(strings.NewReader(input))
