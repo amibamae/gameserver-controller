@@ -491,51 +491,70 @@ func preflightInstallDirectory(path string, mode fs.FileMode) error {
 // ensureInstallParents creates the missing directories between root and
 // path, and passes each one it creates to created.
 func ensureInstallParents(root, path string, created func(string)) error {
-	relative, err := filepath.Rel(root, path)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return errors.New("installation path escaped root")
+	parents, err := installParents(root, path)
+	if err != nil {
+		return err
 	}
-	current := root
-	for _, part := range strings.Split(relative, string(filepath.Separator)) {
-		if part == "." || part == "" {
+	for _, parent := range parents {
+		exists, err := lstatInstallParent(parent)
+		if err != nil {
+			return err
+		}
+		if exists {
 			continue
 		}
-		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if errors.Is(err, os.ErrNotExist) {
-			if err := os.Mkdir(current, 0o755); err != nil {
-				return err
-			}
-			created(current)
-			continue
+		if err := os.Mkdir(parent, 0o755); err != nil {
+			return err
 		}
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("installation path contains a non-directory or symlink")
-		}
+		created(parent)
 	}
 	return nil
 }
 
 func checkInstallParents(root, path string) error {
+	parents, err := installParents(root, path)
+	if err != nil {
+		return err
+	}
+	for _, parent := range parents {
+		exists, err := lstatInstallParent(parent)
+		if err != nil || !exists {
+			return err
+		}
+	}
+	return nil
+}
+
+// installParents lists the directories from below root down to path, which
+// must stay inside root.
+func installParents(root, path string) ([]string, error) {
 	relative, err := filepath.Rel(root, path)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return errors.New("installation path escaped root")
+		return nil, errors.New("installation path escaped root")
 	}
+	var parents []string
 	current := root
 	for _, part := range strings.Split(relative, string(filepath.Separator)) {
 		if part == "." || part == "" {
 			continue
 		}
 		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("installation path contains a non-directory or symlink")
-		}
+		parents = append(parents, current)
 	}
-	return nil
+	return parents, nil
+}
+
+// lstatInstallParent reports whether path exists, and refuses an existing
+// path that is not a real directory.
+func lstatInstallParent(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return true, errors.New("installation path contains a non-directory or symlink")
+	}
+	return true, nil
 }
 
 // systemdSafeRune reports whether r is an ASCII letter, a digit, or one of

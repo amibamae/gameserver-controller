@@ -29,23 +29,33 @@ func (SystemInstallerHost) EnsureServiceAccount(ctx context.Context, name, home 
 }
 
 func checkExistingServiceAccount(ctx context.Context, name, home, passwd string) error {
-	fields := strings.Split(strings.TrimSpace(passwd), ":")
-	if len(fields) != 7 || fields[0] != name || fields[5] != home || fields[6] != "/usr/sbin/nologin" {
-		return errors.New("existing service account has unexpected identity")
-	}
-	uid, err := strconv.Atoi(fields[2])
-	if err != nil || uid == 0 {
-		return errors.New("existing service account has invalid UID")
+	gid, err := serviceAccountGroupID(name, home, passwd)
+	if err != nil {
+		return err
 	}
 	groupOutput, err := exec.CommandContext(ctx, "getent", "group", name).Output()
 	if err != nil {
 		return errors.New("existing service account group is unavailable")
 	}
 	groupFields := strings.Split(strings.TrimSpace(string(groupOutput)), ":")
-	if len(groupFields) < 3 || groupFields[0] != name || groupFields[2] != fields[3] {
+	if len(groupFields) < 3 || groupFields[0] != name || groupFields[2] != gid {
 		return errors.New("existing service account group does not match")
 	}
 	return nil
+}
+
+// serviceAccountGroupID checks a passwd entry for the controller's
+// non-root, no-login service account and returns its primary group ID.
+func serviceAccountGroupID(name, home, passwd string) (string, error) {
+	fields := strings.Split(strings.TrimSpace(passwd), ":")
+	if len(fields) != 7 || fields[0] != name || fields[5] != home || fields[6] != "/usr/sbin/nologin" {
+		return "", errors.New("existing service account has unexpected identity")
+	}
+	uid, err := strconv.Atoi(fields[2])
+	if err != nil || uid == 0 {
+		return "", errors.New("existing service account has invalid UID")
+	}
+	return fields[3], nil
 }
 
 // RemoveServiceAccount deletes a service account that a failed apply
