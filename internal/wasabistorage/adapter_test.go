@@ -103,7 +103,7 @@ func TestPutRejectsWrongChecksumBeforeProviderWrite(t *testing.T) {
 	request.Params.RequestContext.SetStreamSources(map[string]io.ReadCloser{testTransferID(): io.NopCloser(bytes.NewReader(content))})
 	_, err = impl.Invoke(context.Background(), request)
 	if err == nil {
-		t.Fatal("accepted an upload with the wrong Checksum")
+		t.Fatal("accepted an upload with the wrong checksum")
 	}
 	if len(provider.objects) != 0 {
 		t.Fatalf("invalid stream reached the provider; stored %d objects", len(provider.objects))

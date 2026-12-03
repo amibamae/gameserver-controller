@@ -20,7 +20,7 @@ const (
 	wasabiR5CopyInvalid  = "invalid object copy request"
 	wasabiR5CopyVersion  = "an exact source object version is required by this storage profile"
 	wasabiR5CopySize     = "Wasabi copy source size does not match the expected size"
-	wasabiR5CopyMismatch = "Wasabi copy does not match the expected size and Checksum"
+	wasabiR5CopyMismatch = "Wasabi copy does not match the expected size and checksum"
 	wasabiR5CopyCalls    = "HeadObject HeadObject CopyObject GetObject"
 )
 

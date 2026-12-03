@@ -54,3 +54,23 @@ func TestFilterLogMultipleSensitiveFields(t *testing.T) {
 		t.Errorf("FilterLog() = %q, want %q", result, expected)
 	}
 }
+
+func TestFilterLogLinesAndBase64(t *testing.T) {
+	cases := []struct {
+		name, input, want string
+	}{
+		{"keeps line breaks", "ip=10.0.0.1 a=1\nstatus=ok\n", "ip=[REDACTED] a=1\nstatus=ok\n"},
+		{"single padding keeps delimiter", "token=QUJDREVGR0hJSktMTU5PUFFSU1RVVlc= next", "token=[REDACTED] next"},
+		{"double padding keeps delimiter", "token=QUJDREVGR0hJSktMTU5PUFFSU1RVVg== next", "token=[REDACTED] next"},
+		{"padding at end of line", "token=QUJDREVGR0hJSktMTU5PUFFSU1RVVg==\nnext", "token=[REDACTED]\nnext"},
+		{"short base64 kept", "id=QUJDRA== next", "id=QUJDRA== next"},
+		{"unpadded run kept", "path=/usr/local/share/gameserver next", "path=/usr/local/share/gameserver next"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := string(FilterLog([]byte(tc.input))); got != tc.want {
+				t.Errorf("FilterLog(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
