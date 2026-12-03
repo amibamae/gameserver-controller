@@ -115,7 +115,12 @@ func (refuseResume) AuthorizeResume(context.Context, string, store.OperationReco
 
 func newAPIFixture(t *testing.T) *apiFixture {
 	t.Helper()
-	database, err := store.OpenBolt(filepath.Join(t.TempDir(), "controller.db"))
+	return newAPIFixtureAt(t, filepath.Join(t.TempDir(), "controller.db"))
+}
+
+func newAPIFixtureAt(t *testing.T, path string) *apiFixture {
+	t.Helper()
+	database, err := store.OpenBolt(path)
 	if err != nil {
 		t.Fatal(err)
 	}
