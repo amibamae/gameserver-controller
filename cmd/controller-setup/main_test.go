@@ -96,12 +96,21 @@ type fakeApplyHost struct {
 	t           *testing.T
 }
 
-func (f *fakeApplyHost) EnsureServiceAccount(_ context.Context, name, home string) error {
+func (f *fakeApplyHost) EnsureServiceAccount(_ context.Context, name, home string) (bool, error) {
 	f.ensureCalls++
 	if name != "gameserver-controller" || !filepath.IsAbs(home) {
 		f.t.Fatalf("unexpected service account request: %q %q", name, home)
 	}
+	return false, nil
+}
+
+func (f *fakeApplyHost) RemoveServiceAccount(_ context.Context, name string) error {
+	f.t.Fatalf("unexpected service account removal: %q", name)
 	return nil
+}
+
+func (f *fakeApplyHost) Ownership(context.Context, string) (string, string, error) {
+	return "root", "root", nil
 }
 
 func (f *fakeApplyHost) Chown(_ context.Context, path, owner, group string) error {

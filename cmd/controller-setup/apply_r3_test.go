@@ -99,9 +99,19 @@ func setupR3Err(err error) string {
 // setupR3CmdHost records installer host operations.
 type setupR3CmdHost struct{ calls []string }
 
-func (h *setupR3CmdHost) EnsureServiceAccount(_ context.Context, name, home string) error {
+func (h *setupR3CmdHost) EnsureServiceAccount(_ context.Context, name, home string) (bool, error) {
 	h.calls = append(h.calls, "ensure "+name+" "+home)
+	return false, nil
+}
+
+func (h *setupR3CmdHost) RemoveServiceAccount(_ context.Context, name string) error {
+	h.calls = append(h.calls, "remove account "+name)
 	return nil
+}
+
+func (h *setupR3CmdHost) Ownership(_ context.Context, path string) (string, string, error) {
+	h.calls = append(h.calls, "ownership "+filepath.Base(path))
+	return "root", "root", nil
 }
 
 func (h *setupR3CmdHost) Chown(_ context.Context, path, owner, group string) error {

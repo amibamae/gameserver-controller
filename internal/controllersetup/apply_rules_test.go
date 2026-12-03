@@ -23,14 +23,28 @@ type scriptedInstallerHost struct {
 	reloadErr   error
 	ensureCalls int
 	chowned     []string
+	// accountCreated makes EnsureServiceAccount report a new account.
+	accountCreated bool
+	removeErr      error
+	removed        []string
 }
 
-func (h *scriptedInstallerHost) EnsureServiceAccount(_ context.Context, name, home string) error {
+func (h *scriptedInstallerHost) EnsureServiceAccount(_ context.Context, name, home string) (bool, error) {
 	h.ensureCalls++
 	if name != serviceAccount || !filepath.IsAbs(home) {
-		return errors.New("unexpected account configuration")
+		return false, errors.New("unexpected account configuration")
 	}
-	return h.ensureErr
+	return h.accountCreated, h.ensureErr
+}
+
+func (h *scriptedInstallerHost) RemoveServiceAccount(_ context.Context, name string) error {
+	h.removed = append(h.removed, name)
+	return h.removeErr
+}
+
+// Ownership reports root:root for every existing path.
+func (h *scriptedInstallerHost) Ownership(context.Context, string) (string, string, error) {
+	return "root", "root", nil
 }
 
 func (h *scriptedInstallerHost) Chown(_ context.Context, path, owner, group string) error {
