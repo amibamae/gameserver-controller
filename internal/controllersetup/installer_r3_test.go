@@ -26,6 +26,8 @@ type setupR3RecordingHost struct {
 	ensureErr error
 	chownErr  func(path string) error
 	reloadErr error
+	// reloadErrOnce fails only the first DaemonReload with reloadErr.
+	reloadErrOnce bool
 	// previousOwner is the "owner:group" Ownership reports.
 	previousOwner string
 }
@@ -60,7 +62,11 @@ func (h *setupR3RecordingHost) Chown(_ context.Context, path, owner, group strin
 
 func (h *setupR3RecordingHost) DaemonReload(context.Context) error {
 	h.calls = append(h.calls, "reload")
-	return h.reloadErr
+	err := h.reloadErr
+	if h.reloadErrOnce {
+		h.reloadErr = nil
+	}
+	return err
 }
 
 // setupR3MatchCalls compares recorded calls with expected lines, where each
@@ -330,7 +336,7 @@ func TestSetupR3ApplyReloadFailureRollsBackEveryNewPath(t *testing.T) {
 	root := t.TempDir()
 	bundle := setupR3Bundle()
 	writeAt(t, root, bundle.Files[1].Path, bundle.Files[1].Mode, string(bundle.Files[1].Content))
-	operations := &setupR3RecordingHost{reloadErr: errors.New("systemd unavailable"), previousOwner: "operator:staff"}
+	operations := &setupR3RecordingHost{reloadErr: errors.New("systemd unavailable"), reloadErrOnce: true, previousOwner: "operator:staff"}
 	setupR3Apply(t, root, bundle, operations, "systemd daemon reload failed; newly installed files were removed")
 	q := regexp.QuoteMeta
 	setupR3MatchCalls(t, operations.calls,

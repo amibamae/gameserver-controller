@@ -255,8 +255,10 @@ func TestApplyInstallBundleHostFailures(t *testing.T) {
 			want: "set installation directory ownership failed"},
 		{name: "file ownership fails", host: scriptedInstallerHost{chownErr: errors.New("chown failed"), chownFailOn: ".gsc-install-"},
 			want: "install controller file failed"},
+		// systemd stays unavailable, so the reload after the rollback fails too
+		// and is reported instead of discarded.
 		{name: "reload fails after an identical file was kept", host: scriptedInstallerHost{reloadErr: errors.New("systemd unavailable")}, existing: true,
-			want: "systemd daemon reload failed; newly installed files were removed", remaining: []string{"/etc/gsc/config.yaml"}},
+			want: "systemd daemon reload failed; rollback incomplete: reload systemd after removing installed files failed", remaining: []string{"/etc/gsc/config.yaml"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
