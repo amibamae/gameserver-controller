@@ -6,7 +6,7 @@
 
 **Priority set on 2026-11-27.** The primary product is a self-hosted, provider-independent controller for persistent game worlds on cost-aware, disposable infrastructure. Its value must be demonstrated by a working reference deployment, recoverable world data, measurable operational benefits and understandable code, rather than the number of schemas, adapters, tests or merged pull requests.
 
-This section sets priorities across the existing phases; it does not replace their checklists, declare unfinished work complete, change protocol contracts or freeze other authorized development. The first reference deployment remains Go + bbolt + systemd, Vultr, Wasabi, Paper and Velocity. Advanced reliability and portability work remains on the roadmap, with optional integrations and independent clients rather than mandatory infrastructure.
+This section sets priorities across the existing phases; it does not replace their checklists, declare unfinished work complete, change protocol contracts or freeze other authorized development. The cloud reference deployment remains Go + bbolt + systemd, Vultr, Wasabi, Paper and Velocity. My [first Minecraft rehearsal](MINECRAFT_STAGING.md) uses existing Proxmox compute and Wasabi storage instead of billable cloud compute. Advanced reliability and portability work remains on the roadmap, with optional integrations and independent clients rather than mandatory infrastructure.
 
 ### My use cases and personal production readiness
 
@@ -110,7 +110,7 @@ These are deliberately conservative elapsed-calendar-time planning ranges measur
 
 | Milestone | Estimated calendar time from November 2026 | What needs to be proven |
 | --- | --- | --- |
-| Remediation foundation and supervised staging pilot | 3–6 months | Address critical runtime and maintainability defects; use the lower-cost isolated Vultr VM to verify Debian bootstrap, Paper readiness, and backup and restore of a synthetic disposable world through Wasabi. |
+| Remediation foundation and supervised staging pilot | 3–6 months | Address critical runtime and maintainability defects; use a manually created isolated Proxmox VM and staging-only Wasabi storage to verify Paper readiness and backup and restore of a disposable world. Validate Vultr bootstrap separately before using the cloud path. |
 | End-to-end reference lifecycle and alpha candidate | 6–12 months | Connect the real adapters and durable workflows; demonstrate routing, same-instance recovery, safe drain, verified backup, authorized staging-only destruction and successful redeployment with preserved world state; provide reproducible installation and independent review. |
 | First approved production deployment | 12–18 months | Complete sustained staging and fault-injection verification, demonstrate safe recovery and rollback, and independently verify a fresh backup of the live world before an explicitly approved production cutover. Production destruction remains disabled unless separately authorized by me. |
 | Operator usability and measured economic value | 18–24 months | Complete prioritized management and diagnostic functionality; validate operating costs, startup and recovery performance, backup efficiency and justified optional improvements. |
