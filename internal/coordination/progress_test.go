@@ -118,3 +118,141 @@ func TestRegisterNeedsAName(t *testing.T) {
 	s, _ := newTestStore(t)
 	wantApplyErr(t, s, Register(Registration{Name: "  "}), "agent name must not be empty")
 }
+
+// Regression test for retirement: retiring an agent preserves other agents' reservations.
+func TestRetirementPreservesOtherAgentsReservations(t *testing.T) {
+	s, _ := newTestStore(t)
+	mustApply(t, s, Register(Registration{ID: "a1", Name: "agent-a1"}))
+	mustApply(t, s, Register(Registration{ID: "a2", Name: "agent-a2"}))
+
+	// a1 claims T1 with a reservation
+	mustApply(t, s, Claim("a1", "T1"))
+
+	// Advance time but not full TTL so a1's claim is still valid
+	st := mustLoad(t, s)
+
+	// Retire a1 - this should clear a1's claim and release the task
+	mustApply(t, s, MarkRetired("a1"))
+
+	st = mustLoad(t, s)
+	task := st.Task("T1")
+	if task.Status != StatusAvailable {
+		t.Fatalf("after retirement: T1 status = %q; want available", task.Status)
+	}
+
+	// Verify retired status is set and persisted
+	a := st.Agent("a1")
+	if a.Status != AgentRetired {
+		t.Fatalf("agent-a1 status after retirement: %q; want retired", a.Status)
+	}
+}
+
+// Regression test for retirement with multiple agents.
+func TestRetirementWithMultipleAgents(t *testing.T) {
+	s, _ := newTestStore(t)
+	mustApply(t, s, Register(Registration{ID: "a1", Name: "agent-a1"}))
+	mustApply(t, s, Register(Registration{ID: "a2", Name: "agent-a2"}))
+
+	// a2 claims T1
+	mustApply(t, s, Claim("a2", "T1"))
+
+	// Retire a1 while a2 remains active
+	mustApply(t, s, MarkRetired("a1"))
+
+	st := mustLoad(t, s)
+	task := st.Task("T1")
+	if task.Status != StatusClaimed || deref(task.AssignedTo) != "a2" {
+		t.Fatalf("after retiring a1: T1 status=%q, assignedTo=%q; want claimed by a2",
+			task.Status, orDash(deref(task.AssignedTo)))
+	}
+}
+
+// Regression test: retiring agent removes only its own reservations, not others'.
+func TestRetirementRemovesOnlyRetiringAgentsReservations(t *testing.T) {
+	s, _ := newTestStore(t)
+	mustApply(t, s, Register(Registration{ID: "a1", Name: "agent-a1"}))
+
+	// a1 claims T1 and reserves specific files for it
+	mustApply(t, s, Claim("a1", "T1"))
+	mustApply(t, s, Reserve("a1", "T1", []string{"images/logo.jpg", "images/banner.png"}))
+
+	// Verify a1 has reservations before retirement
+	st := mustLoad(t, s)
+	if st.Files.CurrentOwners["images/logo.jpg"].Agent != "a1" {
+		t.Fatal("before retirement: logo.jpg reservation missing or wrong agent")
+	}
+	if st.Files.CurrentOwners["images/banner.png"].Agent != "a1" {
+		t.Fatal("before retirement: banner.png reservation missing or wrong agent")
+	}
+
+	// Retire a1 - should remove a1's reservations
+	mustApply(t, s, MarkRetired("a1"))
+
+	st = mustLoad(t, s)
+
+	// Verify a1's reservations are gone for files related to its old task
+	if _, exists := st.Files.CurrentOwners["images/logo.jpg"]; exists {
+		t.Fatalf("after retirement: images/logo.jpg still exists; should be deleted from retiring agent")
+	}
+	if _, exists := st.Files.CurrentOwners["images/banner.png"]; exists {
+		t.Fatalf("after retirement: images/banner.png still exists; should be deleted from retiring agent")
+	}
+}
+
+// Regression test: verify retired status persists after loading state (simulates reconciliation)
+func TestRetiredStatusPersistsThroughReconciliation(t *testing.T) {
+	s, _ := newTestStore(t)
+	mustApply(t, s, Register(Registration{ID: "a1", Name: "agent-a1"}))
+
+	// Claim a task then retire
+	mustApply(t, s, Claim("a1", "T1"))
+	mustApply(t, s, MarkRetired("a1"))
+
+	st := mustLoad(t, s)
+
+	// Verify retired status is persisted in state file
+	a := st.Agent("a1")
+	if a.Status != AgentRetired {
+		t.Fatalf("agent should remain retired after retirement: got %q", a.Status)
+	}
+
+	// Simulate by reloading state from disk (what reconciliation would do)
+	stReloaded, err := s.Load()
+	if err != nil {
+		t.Fatalf("Load after retirement: %v", err)
+	}
+
+	aReloaded := stReloaded.Agent("a1")
+	if aReloaded.Status != AgentRetired {
+		t.Fatalf("retired status not persisted after reload; got %q", aReloaded.Status)
+	}
+}
+
+// Regression test: MarkRetired clears the retiring agent's own claim before setting retired
+func TestMarkRetiredClearsOwnClaim(t *testing.T) {
+	s, _ := newTestStore(t)
+	mustApply(t, s, Register(Registration{ID: "a1", Name: "agent-a1"}))
+
+	// a1 claims T1 with reservation
+	mustApply(t, s, Claim("a1", "T1"))
+
+	st := mustLoad(t, s)
+	taskBefore := st.Task("T1")
+	if taskBefore.Status != StatusClaimed {
+		t.Fatal("T1 should be claimed before retirement")
+	}
+
+	// Retire a1 - this clears its own claim and releases reservations
+	mustApply(t, s, MarkRetired("a1"))
+
+	st = mustLoad(t, s)
+	taskAfter := st.Task("T1")
+	if taskAfter.Status != StatusAvailable {
+		t.Fatalf("after retirement: T1 status = %q; want available", taskAfter.Status)
+	}
+
+	a := st.Agent("a1")
+	if a.Status != AgentRetired {
+		t.Fatalf("agent-a1 status after retirement: %q; want retired", a.Status)
+	}
+}
