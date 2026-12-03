@@ -52,9 +52,19 @@ Apply validates that the binary is a Go build of this project for Linux and
 the current machine architecture. It requires Debian/systemd and local
 administrator privileges. It creates the dedicated service account and private
 directories, installs files without replacing differing files, then reloads
-systemd. It does not enable, start, or stop the service. If installation fails,
-new files are rolled back when possible; the service account or directories
-created earlier in the attempt may remain. Review the host before retrying.
+systemd. It does not enable, start, or stop the service.
+
+If any step of apply fails, apply undoes every host change it made, newest
+first. It restores the previous owner and group of each existing path whose
+ownership it changed, removes the files and directories it created, reloads
+systemd again if it had already reloaded it, and finally removes the service
+account if this attempt created it. It never removes a path or an account that
+existed before. A directory it created that has since gained other content is
+kept, not deleted with that content. Before it changes the ownership of an
+existing path, apply reads the path's owner and group names; it stops if they
+are not valid account names, because it could not restore them. If an undo
+step fails, the error ends with `rollback incomplete:` and names each change
+that is still on the host. Review those paths before retrying.
 
 Before any host change, apply checks that each credential the configuration
 references is a non-empty, owner-only regular file in `/etc/credstore.encrypted`,
@@ -147,8 +157,8 @@ The implemented local setup flow currently covers:
 3. Enter configured provider credentials separately through hidden prompts and
    store them as encrypted systemd credentials.
 
-Provider credential checks, local audit integration, and a complete controller
-runtime remain future work. Setup uses local OS authorization; it does not
+End-to-end validation on a live host and a complete controller runtime remain
+future work. Setup uses local OS authorization; it does not
 expose an anonymous remote setup or administrator-registration endpoint.
 
 Keep Wasabi access-key IDs and secret-access keys out of source, generated

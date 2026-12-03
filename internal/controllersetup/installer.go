@@ -5,14 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -50,9 +47,15 @@ type InstallBundle struct {
 // InstallerHost contains the few host operations that cannot be performed by
 // writing files. Tests inject a fake; production calls the Debian tools.
 type InstallerHost interface {
-	EnsureServiceAccount(context.Context, string, string) error
-	Chown(context.Context, string, string, string) error
-	DaemonReload(context.Context) error
+	// EnsureServiceAccount validates or creates the service account and
+	// reports whether it created it.
+	EnsureServiceAccount(ctx context.Context, name, home string) (bool, error)
+	// RemoveServiceAccount deletes an account that a failed apply created.
+	RemoveServiceAccount(ctx context.Context, name string) error
+	// Ownership reports the owner and group names of an existing path.
+	Ownership(ctx context.Context, path string) (string, string, error)
+	Chown(ctx context.Context, path, owner, group string) error
+	DaemonReload(ctx context.Context) error
 }
 
 // BuildInstallBundle renders the configuration, service unit, and controller
@@ -172,7 +175,8 @@ func renderServiceUnit(value config.Config, layout Layout) string {
 
 // ApplyInstallBundle installs only absent files. Exact existing files are
 // accepted for idempotency; differing files are preserved and cause failure.
-// It reloads systemd but never enables or starts the service.
+// It reloads systemd but never enables or starts the service. If any host
+// change fails, it undoes every change it made (see installJournal).
 func ApplyInstallBundle(ctx context.Context, root string, host Host, bundle InstallBundle, operations InstallerHost) error {
 	if err := checkInstallerInputs(ctx, host, root, bundle, operations); err != nil {
 		return err
@@ -187,20 +191,29 @@ func ApplyInstallBundle(ctx context.Context, root string, host Host, bundle Inst
 	if err := preflightInstallBundle(root, bundle); err != nil {
 		return err
 	}
-	if err := operations.EnsureServiceAccount(ctx, serviceAccount, mapRootPath(root, bundle.StateDir)); err != nil {
+	journal := &installJournal{operations: operations}
+	if err := journal.install(ctx, root, bundle); err != nil {
+		return journal.rollback(ctx, err)
+	}
+	return nil
+}
+
+// install makes the host changes in order and records each one.
+func (j *installJournal) install(ctx context.Context, root string, bundle InstallBundle) error {
+	created, err := j.operations.EnsureServiceAccount(ctx, serviceAccount, mapRootPath(root, bundle.StateDir))
+	j.accountCreated = created
+	if err != nil {
 		return errors.New("create or validate controller service account failed")
 	}
-	if err := installDirectories(ctx, root, bundle.Directories, operations); err != nil {
+	if err := j.installDirectories(ctx, root, bundle.Directories); err != nil {
 		return err
 	}
-	created, err := installFiles(ctx, root, bundle.Files, operations)
-	if err != nil {
+	if err := j.installFiles(ctx, root, bundle.Files); err != nil {
 		return err
 	}
-	if err := operations.DaemonReload(ctx); err != nil {
-		rollbackFiles(created)
-		_ = operations.DaemonReload(ctx)
-		return errors.New("systemd daemon reload failed; newly installed files were removed")
+	j.reloaded = true
+	if err := j.operations.DaemonReload(ctx); err != nil {
+		return errDaemonReload
 	}
 	return nil
 }
@@ -264,40 +277,51 @@ func preflightInstallBundle(root string, bundle InstallBundle) error {
 	return nil
 }
 
-func installDirectories(ctx context.Context, root string, directories []InstallDirectory, operations InstallerHost) error {
+func (j *installJournal) installDirectories(ctx context.Context, root string, directories []InstallDirectory) error {
 	for _, dir := range directories {
+		// preflightInstallBundle already mapped every path without error.
 		path, _ := mapInstallPath(root, dir.Path)
-		if err := ensureInstallParents(root, filepath.Dir(path)); err != nil {
+		if err := ensureInstallParents(root, filepath.Dir(path), j.createdDirectory); err != nil {
 			return errors.New("prepare installation directory failed")
 		}
-		if err := ensureDirectory(path, dir.Mode); err != nil {
-			return errors.New("prepare private installation directory failed")
-		}
-		if err := operations.Chown(ctx, path, dir.Owner, dir.Group); err != nil {
-			return errors.New("set installation directory ownership failed")
+		if err := j.installDirectory(ctx, path, dir); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func installFiles(ctx context.Context, root string, files []InstallFile, operations InstallerHost) ([]string, error) {
-	created := make([]string, 0, len(files))
+func (j *installJournal) installDirectory(ctx context.Context, path string, dir InstallDirectory) error {
+	created, err := ensureDirectory(path, dir.Mode)
+	if created {
+		j.createdDirectory(path)
+	}
+	if err != nil {
+		return errors.New("prepare private installation directory failed")
+	}
+	if created {
+		err = j.operations.Chown(ctx, path, dir.Owner, dir.Group)
+	} else {
+		err = j.chownExisting(ctx, path, dir.Owner, dir.Group)
+	}
+	if err != nil {
+		return errors.New("set installation directory ownership failed")
+	}
+	return nil
+}
+
+func (j *installJournal) installFiles(ctx context.Context, root string, files []InstallFile) error {
 	for _, file := range files {
+		// preflightInstallBundle already mapped every path without error.
 		path, _ := mapInstallPath(root, file.Path)
-		if err := ensureInstallParents(root, filepath.Dir(path)); err != nil {
-			rollbackFiles(created)
-			return nil, errors.New("prepare installation file directory failed")
+		if err := ensureInstallParents(root, filepath.Dir(path), j.createdDirectory); err != nil {
+			return errors.New("prepare installation file directory failed")
 		}
-		wasCreated, err := installFile(ctx, path, file, operations)
-		if err != nil {
-			rollbackFiles(created)
-			return nil, errors.New("install controller file failed")
-		}
-		if wasCreated {
-			created = append(created, path)
+		if err := j.installFile(ctx, path, file); err != nil {
+			return errors.New("install controller file failed")
 		}
 	}
-	return created, nil
+	return nil
 }
 
 // checkNilContextAndOperations returns an error if context or operations are nil.
@@ -364,71 +388,93 @@ func preflightInstallFile(path string, file InstallFile) error {
 	return nil
 }
 
-func installFile(ctx context.Context, path string, file InstallFile, operations InstallerHost) (bool, error) {
+// installFile keeps an identical existing file, re-asserting its ownership,
+// or writes the file new and records it in the journal once it exists.
+func (j *installJournal) installFile(ctx context.Context, path string, file InstallFile) error {
 	if err := preflightInstallFile(path, file); err != nil {
-		return false, err
+		return err
 	}
 	if _, err := os.Lstat(path); err == nil {
-		if err := operations.Chown(ctx, path, file.Owner, file.Group); err != nil {
-			return false, err
-		}
-		return false, nil
+		return j.chownExisting(ctx, path, file.Owner, file.Group)
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".gsc-install-*")
+	temporaryPath, err := writeTemporaryInstallFile(ctx, path, file, j.operations)
+	if temporaryPath != "" {
+		// The temporary name is either linked into place or abandoned; a
+		// removal failure leaves only an unused hidden file and cannot
+		// change the outcome, so its error is not reported.
+		defer os.Remove(temporaryPath)
+	}
 	if err != nil {
-		return false, err
-	}
-	temporaryPath := temporary.Name()
-	defer os.Remove(temporaryPath)
-	if err := temporary.Chmod(file.Mode); err != nil {
-		_ = temporary.Close()
-		return false, err
-	}
-	if _, err := temporary.Write(file.Content); err != nil {
-		_ = temporary.Close()
-		return false, err
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return false, err
-	}
-	if err := temporary.Close(); err != nil {
-		return false, err
-	}
-	if err := operations.Chown(ctx, temporaryPath, file.Owner, file.Group); err != nil {
-		return false, err
+		return err
 	}
 	if err := os.Link(temporaryPath, path); err != nil {
-		return false, err
+		return err
 	}
-	directory, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		_ = os.Remove(path)
-		return false, err
-	}
-	defer directory.Close()
-	if err := directory.Sync(); err != nil {
-		_ = os.Remove(path)
-		return false, err
-	}
-	return true, nil
+	j.createdFile(path)
+	return syncDirectory(filepath.Dir(path))
 }
 
-func ensureDirectory(path string, mode fs.FileMode) error {
+// writeTemporaryInstallFile writes the content, mode and ownership to a
+// temporary file next to path. It returns the temporary path whenever the
+// file was created, so the caller can remove it.
+func writeTemporaryInstallFile(ctx context.Context, path string, file InstallFile, operations InstallerHost) (string, error) {
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".gsc-install-*")
+	if err != nil {
+		return "", err
+	}
+	if err := writeAndClose(temporary, file); err != nil {
+		return temporary.Name(), err
+	}
+	return temporary.Name(), operations.Chown(ctx, temporary.Name(), file.Owner, file.Group)
+}
+
+// writeAndClose sets the mode, writes and syncs the content, and always
+// closes the file. The first error wins; a Close error after an earlier
+// failure adds nothing, because the caller removes the file either way.
+func writeAndClose(temporary *os.File, file InstallFile) error {
+	err := temporary.Chmod(file.Mode)
+	if err == nil {
+		_, err = temporary.Write(file.Content)
+	}
+	if err == nil {
+		err = temporary.Sync()
+	}
+	if closeErr := temporary.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+func syncDirectory(path string) error {
+	directory, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	syncErr := directory.Sync()
+	if closeErr := directory.Close(); syncErr == nil {
+		syncErr = closeErr
+	}
+	return syncErr
+}
+
+// ensureDirectory creates a missing directory with mode, or accepts an
+// existing one with exactly that mode. It reports whether it created the
+// directory, also when setting the mode afterwards failed.
+func ensureDirectory(path string, mode fs.FileMode) (bool, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := os.Mkdir(path, mode); err != nil {
-			return err
+			return false, err
 		}
-		return os.Chmod(path, mode)
+		return true, os.Chmod(path, mode)
 	}
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("directory path is unavailable")
+		return false, errors.New("directory path is unavailable")
 	}
 	if info.Mode().Perm() != mode.Perm() {
-		return errors.New("existing directory has unexpected permissions")
+		return false, errors.New("existing directory has unexpected permissions")
 	}
-	return nil
+	return false, nil
 }
 
 func preflightInstallDirectory(path string, mode fs.FileMode) error {
@@ -442,51 +488,73 @@ func preflightInstallDirectory(path string, mode fs.FileMode) error {
 	return nil
 }
 
-func ensureInstallParents(root, path string) error {
-	relative, err := filepath.Rel(root, path)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return errors.New("installation path escaped root")
+// ensureInstallParents creates the missing directories between root and
+// path, and passes each one it creates to created.
+func ensureInstallParents(root, path string, created func(string)) error {
+	parents, err := installParents(root, path)
+	if err != nil {
+		return err
 	}
-	current := root
-	for _, part := range strings.Split(relative, string(filepath.Separator)) {
-		if part == "." || part == "" {
+	for _, parent := range parents {
+		exists, err := lstatInstallParent(parent)
+		if err != nil {
+			return err
+		}
+		if exists {
 			continue
 		}
-		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if errors.Is(err, os.ErrNotExist) {
-			if err := os.Mkdir(current, 0o755); err != nil {
-				return err
-			}
-			continue
+		if err := os.Mkdir(parent, 0o755); err != nil {
+			return err
 		}
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("installation path contains a non-directory or symlink")
-		}
+		created(parent)
 	}
 	return nil
 }
 
 func checkInstallParents(root, path string) error {
+	parents, err := installParents(root, path)
+	if err != nil {
+		return err
+	}
+	for _, parent := range parents {
+		exists, err := lstatInstallParent(parent)
+		if err != nil || !exists {
+			return err
+		}
+	}
+	return nil
+}
+
+// installParents lists the directories from below root down to path, which
+// must stay inside root.
+func installParents(root, path string) ([]string, error) {
 	relative, err := filepath.Rel(root, path)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return errors.New("installation path escaped root")
+		return nil, errors.New("installation path escaped root")
 	}
+	var parents []string
 	current := root
 	for _, part := range strings.Split(relative, string(filepath.Separator)) {
 		if part == "." || part == "" {
 			continue
 		}
 		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("installation path contains a non-directory or symlink")
-		}
+		parents = append(parents, current)
 	}
-	return nil
+	return parents, nil
+}
+
+// lstatInstallParent reports whether path exists, and refuses an existing
+// path that is not a real directory.
+func lstatInstallParent(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return true, errors.New("installation path contains a non-directory or symlink")
+	}
+	return true, nil
 }
 
 // systemdSafeRune reports whether r is an ASCII letter, a digit, or one of
@@ -522,62 +590,4 @@ func mapInstallPath(root, absolute string) (string, error) {
 
 func mapRootPath(root, absolute string) string {
 	return filepath.Join(root, strings.TrimPrefix(filepath.Clean(absolute), string(filepath.Separator)))
-}
-
-func rollbackFiles(paths []string) {
-	for i := len(paths) - 1; i >= 0; i-- {
-		_ = os.Remove(paths[i])
-	}
-}
-
-type SystemInstallerHost struct{}
-
-func (SystemInstallerHost) EnsureServiceAccount(ctx context.Context, name, home string) error {
-	output, err := exec.CommandContext(ctx, "getent", "passwd", name).Output()
-	if err == nil {
-		fields := strings.Split(strings.TrimSpace(string(output)), ":")
-		if len(fields) != 7 || fields[0] != name || fields[5] != home || fields[6] != "/usr/sbin/nologin" {
-			return errors.New("existing service account has unexpected identity")
-		}
-		uid, err := strconv.Atoi(fields[2])
-		if err != nil || uid == 0 {
-			return errors.New("existing service account has invalid UID")
-		}
-		groupOutput, err := exec.CommandContext(ctx, "getent", "group", name).Output()
-		if err != nil {
-			return errors.New("existing service account group is unavailable")
-		}
-		groupFields := strings.Split(strings.TrimSpace(string(groupOutput)), ":")
-		if len(groupFields) < 3 || groupFields[0] != name || groupFields[2] != fields[3] {
-			return errors.New("existing service account group does not match")
-		}
-		return nil
-	}
-	command := exec.CommandContext(ctx, "useradd", "--system", "--user-group", "--home-dir", home, "--shell", "/usr/sbin/nologin", name)
-	command.Stdout, command.Stderr = io.Discard, io.Discard
-	if err := command.Run(); err != nil {
-		return errors.New("create controller service account")
-	}
-	return nil
-}
-
-func (SystemInstallerHost) Chown(ctx context.Context, path, owner, group string) error {
-	if !accountNamePattern.MatchString(owner) || !accountNamePattern.MatchString(group) {
-		return errors.New("invalid installation file owner or group")
-	}
-	command := exec.CommandContext(ctx, "chown", "--", owner+":"+group, path)
-	command.Stdout, command.Stderr = io.Discard, io.Discard
-	if err := command.Run(); err != nil {
-		return errors.New("set controller file ownership")
-	}
-	return nil
-}
-
-func (SystemInstallerHost) DaemonReload(ctx context.Context) error {
-	command := exec.CommandContext(ctx, "systemctl", "daemon-reload")
-	command.Stdout, command.Stderr = io.Discard, io.Discard
-	if err := command.Run(); err != nil {
-		return errors.New("reload systemd unit files")
-	}
-	return nil
 }
