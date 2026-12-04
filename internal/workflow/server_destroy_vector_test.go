@@ -28,6 +28,7 @@ type gameNativeDestroyVector struct {
 	RequestedAction string `json:"requested_action"`
 	Expected        struct {
 		Accepted             *bool  `json:"accepted"`
+		ErrorCode            string `json:"error_code"`
 		ProviderDestroyCalls *int   `json:"provider_destroy_calls"`
 		LogicalServerState   string `json:"logical_server_state"`
 	} `json:"expected"`
@@ -48,6 +49,9 @@ func loadGameNativeDestroyVector(t *testing.T) gameNativeDestroyVector {
 	}
 	if vector.Expected.Accepted == nil || vector.Expected.ProviderDestroyCalls == nil {
 		t.Fatal("vector expected must declare accepted and provider_destroy_calls")
+	}
+	if vector.Expected.ErrorCode != "core.safety.backup_recovery_only" {
+		t.Fatalf("vector error_code = %q, want core.safety.backup_recovery_only", vector.Expected.ErrorCode)
 	}
 	return vector
 }
@@ -108,8 +112,9 @@ func destroyProviderCalls(fixture serverDestroyFixture) int {
 // with the published vector. "accepted" in the vector means operation
 // acceptance: acceptance.Service.Accept calls BuildPlan before it persists an
 // operation, so a BuildPlan error is a refusal before acceptance. The vector
-// declares no error_code; the Go workflow returns a plain error, which is
-// pinned here instead.
+// expects core.safety.backup_recovery_only, but BuildPlan returns a plain
+// error without a protocol code, so its message is pinned here instead.
+// Mapping the refusal to the registered code is a runtime gap reported to Codex.
 func TestServerDestroyPlanningMatchesTheGameNativeVector(t *testing.T) {
 	vector := loadGameNativeDestroyVector(t)
 	fixture := newGameNativeDestroyFixture(t, vector)
@@ -126,7 +131,10 @@ func TestServerDestroyPlanningMatchesTheGameNativeVector(t *testing.T) {
 // TestServerDestroyEngineRunMatchesTheGameNativeVector covers an operation
 // that was accepted with an offline backup but whose backup resolves as
 // game-native when the engine runs: the per-step precondition refuses before
-// any adapter dispatch, and the operation stops for an operator.
+// any adapter dispatch, and the operation stops for an operator. The engine
+// records core.safety.precondition_unmet, not the vector's
+// core.safety.backup_recovery_only; that runtime gap is reported to Codex, and
+// this test pins today's behaviour so the change is visible when it lands.
 func TestServerDestroyEngineRunMatchesTheGameNativeVector(t *testing.T) {
 	vector := loadGameNativeDestroyVector(t)
 	fixture := newGameNativeDestroyFixture(t, vector)

@@ -29,6 +29,7 @@
   "requested_action": "destroy",
   "expected": {
     "accepted": false,
+    "error_code": "core.safety.backup_recovery_only",
     "provider_destroy_calls": 0,
     "logical_server_state": "stopped"
   }

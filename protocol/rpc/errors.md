@@ -73,6 +73,7 @@ Initial codes include:
 - `core.compatibility.unknown_state` (category `compatibility_failure`)
 - `core.safety.backup_not_verified`
 - `core.safety.backup_generation_mismatch`
+- `core.safety.backup_recovery_only` (category `safety_blocked`): the verified backup was not captured offline. A game-native or online backup cannot establish freshness without a standardized write-watermark verifier, so it is recovery-only and cannot authorize destructive work.
 - `hosting.instance.not_found`
 - `storage.object.checksum_mismatch`
 - `execution.runtime.start_failed`

@@ -136,9 +136,8 @@ func evaluateSafetyDestroyBlocked(fixture map[string]any) (map[string]any, error
 }
 
 // safetyDestroyBlock reports whether this backup refuses destruction and the
-// registered error code for the refusal. A backup that was not captured
-// offline is refused with a nil code: no registered core.safety code describes
-// it, and choosing one is an open protocol-owner decision.
+// registered error code for the refusal (rpc/errors.md section 4). A backup
+// that was not captured offline is recovery-only.
 func safetyDestroyBlock(state, backup map[string]any) (blocked bool, code any) {
 	if !boolValue(backup, "verified") {
 		return true, "core.safety.backup_not_verified"
@@ -146,7 +145,10 @@ func safetyDestroyBlock(state, backup map[string]any) (blocked bool, code any) {
 	if state["data_generation_status"] != "known" || backup["data_generation_id"] != state["data_generation_id"] {
 		return true, "core.safety.backup_generation_mismatch"
 	}
-	return !offlineOrUndeclaredConsistency(backup), nil
+	if !offlineOrUndeclaredConsistency(backup) {
+		return true, "core.safety.backup_recovery_only"
+	}
+	return false, nil
 }
 
 // offlineOrUndeclaredConsistency reports whether the backup declares no
