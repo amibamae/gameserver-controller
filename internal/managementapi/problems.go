@@ -2,7 +2,10 @@ package managementapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+
+	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
 // protocolError is the structured error carried in a Problem's protocol_error
@@ -24,7 +27,20 @@ var (
 	problemUnsupported        = protocolError{Code: "core.operation.unsupported_type", Category: "unsupported_capability", Message: "This controller cannot run that operation type yet."}
 	problemNetwork            = protocolError{Code: "core.network.capability_missing", Category: "unsupported_capability", Message: "The server's network profile needs an integration capability that no adapter in its environment provides."}
 	problemNotImplemented     = protocolError{Code: "core.api.not_implemented", Category: "unsupported_capability", Message: "This controller does not implement this endpoint yet."}
+	problemUnknownState       = protocolError{Code: "core.compatibility.unknown_state", Category: "compatibility_failure", Message: "A stored server or operation has a state this controller does not recognize."}
 )
+
+// writeStoreProblem answers a store failure that has no more specific
+// response. A stored state outside the protocol's closed set is reported as
+// core.compatibility.unknown_state (protocol/COMPATIBILITY.md section 5);
+// anything else is a plain internal error.
+func writeStoreProblem(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrUnknownState) {
+		writeProtocolProblem(w, http.StatusInternalServerError, "Internal Server Error", problemUnknownState)
+		return
+	}
+	writeProblem(w, http.StatusInternalServerError, "Internal Server Error")
+}
 
 // writeProtocolProblem writes an RFC 9457 problem with the protocol error.
 func writeProtocolProblem(w http.ResponseWriter, status int, title string, problem protocolError) {
