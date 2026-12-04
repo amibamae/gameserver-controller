@@ -40,6 +40,18 @@ git rev-list --no-merges --count <snapshot>
 git rev-list --no-merges --count -i --grep='^Co-Authored-By: Claude' <snapshot>
 ```
 
+### Local branch activity, counted separately
+
+On December 4, 2026, I also counted distinct local branch names across five project Git checkouts after branch cleanup, plus live branch heads on GitHub:
+
+| Tool prefix | Distinct local branch names | Live GitHub branch heads |
+|---|---:|---:|
+| `codex/` | 116 | 0 |
+| `claude/` | 28 | 4 |
+| `opencode/` | 44 | 4 |
+
+I use the `opencode/` prefix for branches created by OpenCode. The three OpenCode-prefixed merges above do **not** mean OpenCode worked on only three branches. This branch inventory includes retained work whether or not it was merged, and omits branches that had already been deleted. Several names may point to the same commit; a branch name alone does not establish how much work was done, which model ran, or whether the branch shipped. A branch removed from GitHub after merge still counts in the historical PR audit above.
+
 ## What AI does and what I do
 
 The agents:
