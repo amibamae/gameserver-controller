@@ -22,8 +22,8 @@ import (
 
 // RegisteredOperationTypes lists the workflows this runtime can execute.
 // Wired: define, provision (real vultr hosting adapter), backup (real wasabi storage adapter).
-// Remaining: start, stop, restore, destroy (execution and game adapters not yet wired).
-var RegisteredOperationTypes = []string{"server.define", "server.provision", "server.backup"}
+// Stub definitions wired for: start, stop, restore, destroy (execution and game adapters not yet available).
+var RegisteredOperationTypes = []string{"server.define", "server.provision", "server.backup", "server.start", "server.stop", "server.restore", "server.destroy"}
 
 // Options carries process-level inputs that are not part of the config file.
 type Options struct {

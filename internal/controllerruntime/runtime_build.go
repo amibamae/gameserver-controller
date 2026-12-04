@@ -119,6 +119,42 @@ func (b *runtimeBuild) registerDefinitions() error {
 		return fmt.Errorf("register server.backup: %w", err)
 	}
 
+	// 3. Start - starts the game on provisioned VM (stub: needs execution adapter)
+	startDef, err := workflow.NewServerStartDefinition(b.runtime.Store)
+	if err != nil {
+		return fmt.Errorf("new start definition: %w", err)
+	}
+	if err := b.definitions.Register("server.start", startDef); err != nil {
+		return fmt.Errorf("register server.start: %w", err)
+	}
+
+	// 4. Stop - gracefully stops the game and drains players (stub: needs execution adapter)
+	stopDef, err := workflow.NewServerStopDefinition(b.runtime.Store)
+	if err != nil {
+		return fmt.Errorf("new stop definition: %w", err)
+	}
+	if err := b.definitions.Register("server.stop", stopDef); err != nil {
+		return fmt.Errorf("register server.stop: %w", err)
+	}
+
+	// 6. Restore - restores world from backup (stub: uses storage adapter)
+	restoreDef, err := workflow.NewServerRestoreDefinition(b.runtime.Store)
+	if err != nil {
+		return fmt.Errorf("new restore definition: %w", err)
+	}
+	if err := b.definitions.Register("server.restore", restoreDef); err != nil {
+		return fmt.Errorf("register server.restore: %w", err)
+	}
+
+	// 7. Destroy - safely destroys VM after backup verification (stub: needs hosting adapter)
+	destroyDef, err := workflow.NewServerDestroyDefinition(b.runtime.Store)
+	if err != nil {
+		return fmt.Errorf("new destroy definition: %w", err)
+	}
+	if err := b.definitions.Register("server.destroy", destroyDef); err != nil {
+		return fmt.Errorf("register server.destroy: %w", err)
+	}
+
 	return nil
 }
 
