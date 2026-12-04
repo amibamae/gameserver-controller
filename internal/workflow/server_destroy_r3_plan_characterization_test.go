@@ -73,7 +73,7 @@ func destroyR3Backup() VerifiedServerBackup {
 	return VerifiedServerBackup{
 		BackupID: destroyTestBackupID, ServerID: startTestServerID, EnvironmentID: startTestEnvID,
 		StorageProfile: destroyTestProfile, DataGenerationID: destroyTestGeneration,
-		SourceInstanceRef: json.RawMessage(startTestInstance), IntegrityVerified: true,
+		SourceInstanceRef: json.RawMessage(startTestInstance), IntegrityVerified: true, ConsistencyMode: "offline",
 	}
 }
 
