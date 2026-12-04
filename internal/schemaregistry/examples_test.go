@@ -12,7 +12,6 @@ import (
 const (
 	examplesDir        = "../../protocol/examples"
 	examplesIndexName  = "index.json"
-	requestContextID   = "urn:gameserver-controller:0.21.0-draft:common:request-context"
 	invokeRequestFile  = "adapter-invoke-request.json"
 	deadlineFieldLabel = "deadline"
 )
@@ -127,7 +126,7 @@ func validateDeadline(t *testing.T, registry *Registry, base map[string]any, dea
 	if err != nil {
 		t.Fatal(err)
 	}
-	return registry.ValidateJSON(requestContextID, data)
+	return registry.ValidateJSON("urn:gameserver-controller:"+registry.ProtocolVersion()+":common:request-context", data)
 }
 
 // TestDateTimeFormatAssertedByRegistry proves the runtime registry asserts the
