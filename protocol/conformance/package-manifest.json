@@ -3,7 +3,7 @@
   "protocol_version": "0.21.0-draft",
   "digest_algorithm": "sha256-path-filehash-v1",
   "schema_registry_digest": "sha256:00f353e55c011ac4991427bd7e31730558dfa2968e247de97796dff6d72dc7b8",
-  "fixture_suite_digest": "sha256:e7fac92a9e8b7a51c715fd560e39746b0c6854f1ca08986b0efb3f5abd7e2b89",
+  "fixture_suite_digest": "sha256:d13d2bca35b68a696afbf31123efaca169a95a9ade089670de81550b1cfc9c9e",
   "schema_count": 166,
   "fixture_count": 189
 }
