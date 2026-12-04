@@ -30,11 +30,14 @@ func registerReferenceOperations(definitions *workflow.Definitions, runtime *Run
 	if err != nil {
 		return err
 	}
+	guard := referenceDispatchGuard{profiles: profiles}
 	operations := []struct {
 		name       string
 		definition workflow.Definition
 	}{
-		{"server.provision", referenceProvisionWorkflow{provision}}, {"server.stop", stop}, {"server.start", start},
+		{"server.provision", referenceProvisionWorkflow{provision, guard}},
+		{"server.stop", referenceStopWorkflow{stop, guard}},
+		{"server.start", referenceStartWorkflow{start, guard}},
 	}
 	for _, operation := range operations {
 		if err := definitions.Register(operation.name, operation.definition); err != nil {
@@ -44,11 +47,21 @@ func registerReferenceOperations(definitions *workflow.Definitions, runtime *Run
 	return nil
 }
 
-// referenceProvisionWorkflow rejects the operation's separate secret channel
-// before accepting or dispatching work. The profile resolver receives only
-// parameters and cannot inspect these references itself.
+// These wrappers preserve each concrete definition's remaining hooks, including
+// projection, terminal result validation, and provision capacity dispatch.
 type referenceProvisionWorkflow struct {
 	*workflow.ServerProvisionWorkflow
+	guard referenceDispatchGuard
+}
+
+type referenceStartWorkflow struct {
+	*workflow.ServerStartWorkflow
+	guard referenceDispatchGuard
+}
+
+type referenceStopWorkflow struct {
+	*workflow.ServerStopWorkflow
+	guard referenceDispatchGuard
 }
 
 func (w referenceProvisionWorkflow) BuildPlan(ctx context.Context, record store.OperationRecord) ([]store.OperationStep, error) {
@@ -59,10 +72,39 @@ func (w referenceProvisionWorkflow) BuildPlan(ctx context.Context, record store.
 }
 
 func (w referenceProvisionWorkflow) CheckPreconditions(ctx context.Context, record store.OperationRecord, step store.OperationStep) error {
-	if err := referenceProvisionSecretPolicy(record); err != nil {
-		return err
-	}
-	return w.ServerProvisionWorkflow.CheckPreconditions(ctx, record, step)
+	return w.guard.preconditions(ctx, record, step, w.ServerProvisionWorkflow.CheckPreconditions)
+}
+
+func (w referenceStartWorkflow) CheckPreconditions(ctx context.Context, record store.OperationRecord, step store.OperationStep) error {
+	return w.guard.preconditions(ctx, record, step, w.ServerStartWorkflow.CheckPreconditions)
+}
+
+func (w referenceStopWorkflow) CheckPreconditions(ctx context.Context, record store.OperationRecord, step store.OperationStep) error {
+	return w.guard.preconditions(ctx, record, step, w.ServerStopWorkflow.CheckPreconditions)
+}
+
+func (w referenceProvisionWorkflow) Reconcile(ctx context.Context, record store.OperationRecord, step store.OperationStep) (workflow.Resolution, error) {
+	return w.guard.reconcile(ctx, record, step, w.ServerProvisionWorkflow.Reconcile)
+}
+
+func (w referenceStartWorkflow) Reconcile(ctx context.Context, record store.OperationRecord, step store.OperationStep) (workflow.Resolution, error) {
+	return w.guard.reconcile(ctx, record, step, w.ServerStartWorkflow.Reconcile)
+}
+
+func (w referenceStopWorkflow) Reconcile(ctx context.Context, record store.OperationRecord, step store.OperationStep) (workflow.Resolution, error) {
+	return w.guard.reconcile(ctx, record, step, w.ServerStopWorkflow.Reconcile)
+}
+
+func (w referenceProvisionWorkflow) HandlePreconditionFailure(ctx context.Context, record store.OperationRecord, step store.OperationStep, cause error) (workflow.Resolution, error) {
+	return referencePreconditionFailure(ctx, record, step, cause, w.ServerProvisionWorkflow.HandlePreconditionFailure)
+}
+
+func (w referenceStartWorkflow) HandlePreconditionFailure(ctx context.Context, record store.OperationRecord, step store.OperationStep, cause error) (workflow.Resolution, error) {
+	return referencePreconditionFailure(ctx, record, step, cause, w.ServerStartWorkflow.HandlePreconditionFailure)
+}
+
+func (w referenceStopWorkflow) HandlePreconditionFailure(ctx context.Context, record store.OperationRecord, step store.OperationStep, cause error) (workflow.Resolution, error) {
+	return referencePreconditionFailure(ctx, record, step, cause, w.ServerStopWorkflow.HandlePreconditionFailure)
 }
 
 func referenceProvisionSecretPolicy(record store.OperationRecord) error {
@@ -70,6 +112,37 @@ func referenceProvisionSecretPolicy(record store.OperationRecord) error {
 		return errors.New("reference provision does not support operation snapshot secret references")
 	}
 	return nil
+}
+
+var errReferenceDispatchRefused = errors.New("the recorded workflow no longer matches this server's configured reference lifecycle")
+
+type referenceDispatchGuard struct {
+	profiles *referenceProfiles
+}
+
+func (g referenceDispatchGuard) preconditions(ctx context.Context, record store.OperationRecord, step store.OperationStep,
+	check func(context.Context, store.OperationRecord, store.OperationStep) error) error {
+	if err := g.profiles.checkRecordedStep(ctx, record, step); err != nil {
+		return fmt.Errorf("%w: %w", errReferenceDispatchRefused, err)
+	}
+	return check(ctx, record, step)
+}
+
+func (g referenceDispatchGuard) reconcile(ctx context.Context, record store.OperationRecord, step store.OperationStep,
+	reconcile func(context.Context, store.OperationRecord, store.OperationStep) (workflow.Resolution, error)) (workflow.Resolution, error) {
+	if err := g.profiles.checkRecordedStep(ctx, record, step); err != nil {
+		// The engine persists needs_operator and retains the unknown outcome.
+		return workflow.Resolution{}, fmt.Errorf("%w: %w", errReferenceDispatchRefused, err)
+	}
+	return reconcile(ctx, record, step)
+}
+
+func referencePreconditionFailure(ctx context.Context, record store.OperationRecord, step store.OperationStep, cause error,
+	handle func(context.Context, store.OperationRecord, store.OperationStep, error) (workflow.Resolution, error)) (workflow.Resolution, error) {
+	if errors.Is(cause, errReferenceDispatchRefused) {
+		return workflow.Resolution{State: workflow.ResolutionNeedsOperator}, nil
+	}
+	return handle(ctx, record, step, cause)
 }
 
 type referenceCapability struct {

@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
+	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/config"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
 	"github.com/amibamae/gameserver-controller/internal/store"
 	"github.com/amibamae/gameserver-controller/internal/workflow"
 )
@@ -151,7 +154,7 @@ func validateReferenceInputs(runtime *Runtime, server config.ServerProfile, prof
 		{"hosting:bootstrap-deliver-input", map[string]any{"instance_ref": instance, "bootstrap": profile.Bootstrap}},
 		{"execution:systemd-unit-create-input", map[string]any{"unit_ref": profile.UnitRef, "target": target,
 			"release_id": profile.GameReleaseID, "start": false,
-			"unit_definition": map[string]any{"artifact_uri": profile.ArtifactURI, "checksum": profile.ArtifactChecksum}}},
+			"unit_definition": referenceUnitDefinition(profile)}},
 		{"game:readiness-check-input", map[string]any{"server_id": server.ID, "environment_id": server.EnvironmentID, "instance_ref": instance,
 			"game_release_id": profile.GameReleaseID, "readiness_check_set_id": profile.ReadinessCheckSetID, "required_checks": profile.RequiredChecks}},
 	}
@@ -219,17 +222,24 @@ func (p *referenceProfiles) ResolveServerProvision(ctx context.Context, server s
 	if err != nil {
 		return workflow.ServerProvisionProfile{}, err
 	}
-	var selection referenceProvisionSelection
-	if json.Unmarshal(request, &selection) != nil {
-		return workflow.ServerProvisionProfile{}, errors.New("decode reference provision selectors")
-	}
-	if selection.HostingAdapterID != profile.server.Adapters.Hosting {
-		return workflow.ServerProvisionProfile{}, errors.New("requested hosting adapter does not match the configured reference profile")
-	}
-	if selection.hasUnsupportedSelectors() {
-		return workflow.ServerProvisionProfile{}, errors.New("reference provision supports only a fresh host without request-specific backup, network, firewall, SSH, secret or label overrides")
+	if err := profile.checkProvisionSelection(request); err != nil {
+		return workflow.ServerProvisionProfile{}, err
 	}
 	return profile.provision, nil
+}
+
+func (p referenceProfile) checkProvisionSelection(request json.RawMessage) error {
+	var selection referenceProvisionSelection
+	if json.Unmarshal(request, &selection) != nil {
+		return errors.New("decode reference provision selectors")
+	}
+	if selection.HostingAdapterID != p.server.Adapters.Hosting {
+		return errors.New("requested hosting adapter does not match the configured reference profile")
+	}
+	if selection.hasUnsupportedSelectors() {
+		return errors.New("reference provision supports only a fresh host without request-specific backup, network, firewall, SSH, secret or label overrides")
+	}
+	return nil
 }
 
 func (p *referenceProfiles) ResolveServerStart(ctx context.Context, server store.LogicalServer) (workflow.ServerStartProfile, error) {
@@ -304,7 +314,7 @@ func (p referenceProfile) checkDeployment(server store.LogicalServer, operation 
 	if instance.Kind != "instance" || instance != result.Data.Instance || !p.matchesDeployment(result, instance) {
 		return errors.New("configured reference release and unit do not match the currently attached provisioned instance")
 	}
-	return nil
+	return checkReferenceStepPins(operation.Steps, []referenceStepPin{referenceUnitCreatePin(p.provision)})
 }
 
 func referenceProvisionSucceeded(server store.LogicalServer, operation store.OperationRecord) bool {
@@ -323,4 +333,172 @@ func (p referenceProfile) matchesInstance(instance referenceResource) bool {
 
 func (p referenceProfile) matchesUnit(result referenceProvisionResult) bool {
 	return result.Data.Execution.Adapter == p.server.Adapters.Execution && result.Data.Execution.Unit == p.unit
+}
+
+// checkRecordedStep rechecks membership and immutable plan inputs without
+// replacing them. In-flight work may resume against the same deployment only.
+func (p *referenceProfiles) checkRecordedStep(ctx context.Context, record store.OperationRecord, step store.OperationStep) error {
+	stored, err := p.store.GetLogicalServer(record.Target.EnvironmentID, record.Target.ServerID)
+	if err != nil {
+		return err
+	}
+	profile, err := p.profileForRecordedOperation(ctx, stored.Record, record.OperationType)
+	if err != nil {
+		return err
+	}
+	if !profile.allowsStepAdapter(step) {
+		return errors.New("the recorded step's adapter is not configured for its category and server environment")
+	}
+	if record.OperationType == "server.provision" {
+		return p.checkRecordedProvision(record, step, profile)
+	}
+	return profile.checkRecordedRuntime(stored.Record, record)
+}
+
+func (p *referenceProfiles) profileForRecordedOperation(ctx context.Context, server store.LogicalServer, operationType string) (referenceProfile, error) {
+	switch operationType {
+	case "server.provision":
+		return p.forServer(ctx, server)
+	case "server.start", "server.stop":
+		return p.deployedProfile(ctx, server)
+	default:
+		return referenceProfile{}, ErrUnsupportedOperation
+	}
+}
+
+func (p referenceProfile) allowsStepAdapter(step store.OperationStep) bool {
+	category, _, _ := strings.Cut(step.CapabilityName, ".")
+	adapters := p.server.Adapters
+	switch adapter.Category(category) {
+	case adapter.CategoryHosting:
+		return step.AdapterID == adapters.Hosting
+	case adapter.CategoryExecution:
+		return step.AdapterID == adapters.Execution
+	case adapter.CategoryGame:
+		return step.AdapterID == adapters.Game
+	default:
+		return false
+	}
+}
+
+func (p *referenceProfiles) checkRecordedProvision(record store.OperationRecord, step store.OperationStep, profile referenceProfile) error {
+	if err := referenceProvisionSecretPolicy(record); err != nil {
+		return err
+	}
+	if err := profile.checkProvisionSelection(record.RequestSnapshot.Parameters); err != nil {
+		return err
+	}
+	if err := checkReferenceStepPins(record.Steps, referenceProvisionPins(profile.provision)); err != nil {
+		return err
+	}
+	return p.checkRecordedCapacity(record, step, profile)
+}
+
+func (p *referenceProfiles) checkRecordedCapacity(record store.OperationRecord, step store.OperationStep, profile referenceProfile) error {
+	initialCreate := step.CapabilityName == "hosting.instance.create" && step.Attempt == 0
+	reservation, err := p.store.GetCapacityReservation(record.OperationID)
+	if err != nil {
+		if initialCreate && errors.Is(err, store.ErrCapacityNotFound) {
+			return nil
+		}
+		return err
+	}
+	if !profile.matchesReservation(reservation) {
+		return errors.New("the recorded capacity reservation does not match its configured provider, group or target")
+	}
+	return nil
+}
+
+func (p referenceProfile) matchesReservation(reservation store.CapacityReservation) bool {
+	targetMatches := reservation.ServerID == p.server.ID && reservation.EnvironmentID == p.server.EnvironmentID
+	return targetMatches && reservation.Provider == p.provision.Provider &&
+		reservation.CapacityGroup == p.provision.CapacityGroup &&
+		reservation.ProviderAdapterID == p.server.Adapters.Hosting
+}
+
+type referenceStepPin struct {
+	capability string
+	fields     map[string]any
+}
+
+func referenceProvisionPins(profile workflow.ServerProvisionProfile) []referenceStepPin {
+	return []referenceStepPin{
+		{"hosting.instance.create", map[string]any{"region_id": profile.RegionID, "plan_id": profile.PlanID, "os": profile.OS}},
+		{"hosting.bootstrap.deliver", map[string]any{"bootstrap": profile.Bootstrap}},
+		referenceUnitCreatePin(profile),
+		{"execution.unit.start", map[string]any{"unit_ref": profile.UnitRef}},
+		{"execution.unit.inspect", map[string]any{"unit_ref": profile.UnitRef}},
+		{"game.install", map[string]any{"release_id": profile.GameReleaseID}},
+		{"game.readiness.check", referenceReadinessPin(profile)},
+	}
+}
+
+func referenceUnitCreatePin(profile workflow.ServerProvisionProfile) referenceStepPin {
+	return referenceStepPin{"execution.unit.create", map[string]any{"unit_ref": profile.UnitRef, "release_id": profile.GameReleaseID,
+		"unit_definition": referenceUnitDefinition(profile)}}
+}
+
+func referenceUnitDefinition(profile workflow.ServerProvisionProfile) map[string]any {
+	return map[string]any{"artifact_uri": profile.ArtifactURI, "checksum": profile.ArtifactChecksum}
+}
+func referenceReadinessPin(profile workflow.ServerProvisionProfile) map[string]any {
+	return map[string]any{"game_release_id": profile.GameReleaseID, "readiness_check_set_id": profile.ReadinessCheckSetID, "required_checks": profile.RequiredChecks}
+}
+
+func (p referenceProfile) checkRecordedRuntime(server store.LogicalServer, record store.OperationRecord) error {
+	profile := p.provision
+	pins := []referenceStepPin{
+		{"hosting.instance.inspect", map[string]any{"instance_ref": server.InstanceRef}},
+		{"execution.unit.inspect", map[string]any{"unit_ref": profile.UnitRef}},
+	}
+	if record.OperationType == "server.start" {
+		readiness := referenceReadinessPin(profile)
+		readiness["instance_ref"] = server.InstanceRef
+		pins = append(pins, referenceStepPin{"game.readiness.check", readiness},
+			referenceStepPin{"execution.unit.start", map[string]any{"unit_ref": profile.UnitRef}})
+	} else {
+		target := map[string]any{"server_id": server.ServerID, "environment_id": server.EnvironmentID, "instance_ref": server.InstanceRef}
+		pins = append(pins, referenceStepPin{"game.save.request", map[string]any{"target": target, "release_id": profile.GameReleaseID}},
+			referenceStepPin{"execution.unit.graceful_stop", map[string]any{"unit_ref": profile.UnitRef}})
+	}
+	return checkReferenceStepPins(record.Steps, pins)
+}
+
+func checkReferenceStepPins(steps []store.OperationStep, pins []referenceStepPin) error {
+	inputs := make(map[string]json.RawMessage, len(steps))
+	for _, step := range steps {
+		if _, exists := inputs[step.CapabilityName]; exists {
+			return errors.New("the recorded reference plan contains a duplicate capability")
+		}
+		inputs[step.CapabilityName] = step.Input
+	}
+	for _, pin := range pins {
+		if !matchesReferenceStepPin(inputs[pin.capability], pin.fields) {
+			return fmt.Errorf("recorded %s input does not match the configured reference deployment", pin.capability)
+		}
+	}
+	return nil
+}
+
+func matchesReferenceStepPin(raw json.RawMessage, expected map[string]any) bool {
+	var input map[string]json.RawMessage
+	if json.Unmarshal(raw, &input) != nil {
+		return false
+	}
+	for field, value := range expected {
+		wanted, err := json.Marshal(value)
+		if err != nil || !sameReferenceJSON(input[field], wanted) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameReferenceJSON(left, right []byte) bool {
+	a, err := schemaregistry.ParseStrictJSON(left)
+	if err != nil {
+		return false
+	}
+	b, err := schemaregistry.ParseStrictJSON(right)
+	return err == nil && reflect.DeepEqual(a, b)
 }
