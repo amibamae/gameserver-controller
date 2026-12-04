@@ -91,11 +91,35 @@ func (b *runtimeBuild) registerAdapters() error {
 // registerDefinitions registers the workflows in RegisteredOperationTypes.
 func (b *runtimeBuild) registerDefinitions() error {
 	b.definitions = workflow.NewDefinitions()
+
+	// 1. Define - records logical server identity in the store
 	define, err := workflow.NewServerDefineDefinition(b.runtime.Store)
 	if err != nil {
 		return err
 	}
-	return b.definitions.Register("server.define", define)
+	if err := b.definitions.Register("server.define", define); err != nil {
+		return fmt.Errorf("register server.define: %w", err)
+	}
+
+	// 2. Provision - creates VM/hosting resources and boots the game (using real vultr hosting adapter)
+	provisionDef, err := workflow.NewServerProvisionDefinition(b.runtime.Store, b.runtime.Registry)
+	if err != nil {
+		return fmt.Errorf("new provision definition: %w", err)
+	}
+	if err := b.definitions.Register("server.provision", provisionDef); err != nil {
+		return fmt.Errorf("register server.provision: %w", err)
+	}
+
+	// 5. Backup - creates a versioned backup to object storage (using real wasabi storage adapter)
+	backupDef, err := workflow.NewServerBackupDefinition(b.runtime.Store)
+	if err != nil {
+		return fmt.Errorf("new backup definition: %w", err)
+	}
+	if err := b.definitions.Register("server.backup", backupDef); err != nil {
+		return fmt.Errorf("register server.backup: %w", err)
+	}
+
+	return nil
 }
 
 func (b *runtimeBuild) newEngine() (err error) {
