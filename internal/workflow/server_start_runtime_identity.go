@@ -13,9 +13,13 @@ import (
 // before it dispatches a unit start.
 const runtimeIdentityCapabilityVersion = "2"
 
+// runtimeIdentityStep names a planned step that must report runtime
+// identity, with the capability it dispatches.
+type runtimeIdentityStep struct{ stepID, capability string }
+
 // runtimeIdentitySteps names the server.start steps that must report runtime
 // identity, with the capability each one dispatches.
-var runtimeIdentitySteps = []struct{ stepID, capability string }{
+var runtimeIdentitySteps = []runtimeIdentityStep{
 	{stepID: startVerifyRuntimeStep, capability: "execution.unit.inspect"},
 	{stepID: startReadinessStep, capability: "game.readiness.check"},
 }
@@ -23,12 +27,19 @@ var runtimeIdentitySteps = []struct{ stepID, capability string }{
 // checkRuntimeIdentityCapabilities requires every runtime-identity step in
 // steps to record the runtime-identity capability version.
 func checkRuntimeIdentityCapabilities(steps []store.OperationStep) error {
+	return checkRuntimeIdentityVersions(steps, runtimeIdentitySteps, "server.start")
+}
+
+// checkRuntimeIdentityVersions requires every step in required to record
+// the runtime-identity capability version in steps. operationType names
+// the operation in the error.
+func checkRuntimeIdentityVersions(steps []store.OperationStep, required []runtimeIdentityStep, operationType string) error {
 	planned := store.OperationRecord{Steps: steps}
-	for _, required := range runtimeIdentitySteps {
-		version := operationStep(planned, required.stepID).CapabilityVersion
+	for _, step := range required {
+		version := operationStep(planned, step.stepID).CapabilityVersion
 		if version != runtimeIdentityCapabilityVersion {
-			return fmt.Errorf("server.start requires %s capability version %s, which reports runtime_id; step %q uses version %q",
-				required.capability, runtimeIdentityCapabilityVersion, required.stepID, version)
+			return fmt.Errorf("%s requires %s capability version %s, which reports runtime_id; step %q uses version %q",
+				operationType, step.capability, runtimeIdentityCapabilityVersion, step.stepID, version)
 		}
 	}
 	return nil
