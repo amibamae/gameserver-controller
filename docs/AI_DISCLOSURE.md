@@ -11,36 +11,15 @@ I do not want AI use hidden, overstated, or mistaken for a dependency of the con
 
 ## How much AI is used
 
-AI coding agents have written most of this project under my direction, including controller code, tests, protocol artifacts, the Velocity plugin, CI, and documentation.
+AI coding agents have written most of this project under my direction, including controller code, tests, protocol artifacts, the Velocity plugin, CI, and documentation. I use OpenAI Codex, Anthropic Claude Code, and OpenCode.
 
-### What the merged history can attribute
+Some examples of AI-assisted work:
 
-Snapshot: December 4, 2026, at [`main` commit `1239a90`](https://github.com/amibamae/gameserver-controller/commit/1239a900863662afd3058c7b993c920ad52e1798). GitHub recorded **484 PRs merged into `main`** at the time of the audit. The table counts the **481** whose merge commits were reachable from the snapshot. Three historical merges were not reachable and are not included in the breakdown.
+- **Codex** helped add [tests for workflow result validation (#530)](https://github.com/amibamae/gameserver-controller/pull/530).
+- **Claude Code** helped implement the [offline-backup requirement for destruction (#528)](https://github.com/amibamae/gameserver-controller/pull/528) and run [SSH handoff tests against a real SSH server in CI (#529)](https://github.com/amibamae/gameserver-controller/pull/529).
+- **OpenCode** contributed to [Wasabi storage integration (#472)](https://github.com/amibamae/gameserver-controller/pull/472) and [tests for retries with retained operation keys (#507)](https://github.com/amibamae/gameserver-controller/pull/507), as well as local development, testing, and handoffs.
 
-| Recorded marker | Merged PRs |
-|---|---:|
-| OpenAI Codex: `codex/…` head branch | 273 |
-| Anthropic Claude Code: `claude/…` head branch | 147 |
-| Anthropic Claude Code: explicit credit on a PR outside the three tool-prefixed branch groups | 12 |
-| OpenCode: `opencode/…` head branch | 3 |
-| Dependency-bot PRs without one of the markers above | 4 |
-| Other or not attributable from the public record | 42 |
-| **Total** | **481** |
-
-This is a count of **recorded markers on merged PRs**, not a percentage of code written, time spent, or work done by each tool. Each PR appears once. The branch prefix takes precedence in the table; on other branches, explicit generated-with credit in the PR description or a matching co-author trailer on its merge commit can identify a tool. A branch can be handed off between tools, a squash merge can hide individual commits, and reviewing, testing, local work, and unmerged PRs are not counted. An OpenCode branch name does not identify the underlying model, including Qwen. An unattributed PR is not necessarily human-only.
-
-OpenCode also contributed through local development, testing, and handoffs that the merged-PR count does not capture.
-
-Examples of merged work include Codex's [workflow result validation tests (#530)](https://github.com/amibamae/gameserver-controller/pull/530), Claude Code's [offline-backup destroy rule (#528)](https://github.com/amibamae/gameserver-controller/pull/528) and [real SSH handoff checks in CI (#529)](https://github.com/amibamae/gameserver-controller/pull/529), and OpenCode-prefixed work on [Wasabi storage integration (#472)](https://github.com/amibamae/gameserver-controller/pull/472) and [retained operation-key retries (#507)](https://github.com/amibamae/gameserver-controller/pull/507).
-
-As a separate cross-check, **224 of 877 non-merge commits** reachable from the snapshot contain a `Co-Authored-By: Claude …` trailer. This is a different unit from PRs and should not be added to the table. I found no matching Codex or OpenCode trailers; neither the absence of trailers nor the Git author field reliably shows who did the work.
-
-To refresh this audit, paginate GitHub's closed PRs, select records with a non-null `merged_at` and base branch `main`, and check whether each `merge_commit_sha` is an ancestor of the chosen snapshot (`git merge-base --is-ancestor <merge-sha> <snapshot>`). Group by the PR's head branch and explicit credit as described above. For the separate commit counts:
-
-```bash
-git rev-list --no-merges --count <snapshot>
-git rev-list --no-merges --count -i --grep='^Co-Authored-By: Claude' <snapshot>
-```
+These examples are not an exhaustive attribution. Tools sometimes work on the same change, and Git does not capture every contribution or tell me how much work each tool did.
 
 ## What AI does and what I do
 
