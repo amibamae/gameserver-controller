@@ -29,6 +29,8 @@ Snapshot: December 4, 2026, at [`main` commit `1239a90`](https://github.com/amib
 
 This is a count of **recorded markers on merged PRs**, not a percentage of code written, time spent, or work done by each tool. Each PR appears once. The branch prefix takes precedence in the table; on other branches, explicit generated-with credit in the PR description or a matching co-author trailer on its merge commit can identify a tool. A branch can be handed off between tools, a squash merge can hide individual commits, and reviewing, testing, local work, and unmerged PRs are not counted. An OpenCode branch name does not identify the underlying model, including Qwen. An unattributed PR is not necessarily human-only.
 
+OpenCode also contributed through local development, testing, and handoffs that the merged-PR count does not capture.
+
 Examples of merged work include Codex's [workflow result validation tests (#530)](https://github.com/amibamae/gameserver-controller/pull/530), Claude Code's [offline-backup destroy rule (#528)](https://github.com/amibamae/gameserver-controller/pull/528) and [real SSH handoff checks in CI (#529)](https://github.com/amibamae/gameserver-controller/pull/529), and OpenCode-prefixed work on [Wasabi storage integration (#472)](https://github.com/amibamae/gameserver-controller/pull/472) and [retained operation-key retries (#507)](https://github.com/amibamae/gameserver-controller/pull/507).
 
 As a separate cross-check, **224 of 877 non-merge commits** reachable from the snapshot contain a `Co-Authored-By: Claude …` trailer. This is a different unit from PRs and should not be added to the table. I found no matching Codex or OpenCode trailers; neither the absence of trailers nor the Git author field reliably shows who did the work.
@@ -39,18 +41,6 @@ To refresh this audit, paginate GitHub's closed PRs, select records with a non-n
 git rev-list --no-merges --count <snapshot>
 git rev-list --no-merges --count -i --grep='^Co-Authored-By: Claude' <snapshot>
 ```
-
-### Local branch activity, counted separately
-
-On December 4, 2026, I also counted distinct local branch names across five project Git checkouts after branch cleanup, plus live branch heads on GitHub:
-
-| Tool prefix | Distinct local branch names | Live GitHub branch heads |
-|---|---:|---:|
-| `codex/` | 116 | 0 |
-| `claude/` | 28 | 4 |
-| `opencode/` | 44 | 4 |
-
-I use the `opencode/` prefix for branches created by OpenCode. The three OpenCode-prefixed merges above do **not** mean OpenCode worked on only three branches. This branch inventory includes retained work whether or not it was merged, and omits branches that had already been deleted. Several names may point to the same commit; a branch name alone does not establish how much work was done, which model ran, or whether the branch shipped. A branch removed from GitHub after merge still counts in the historical PR audit above.
 
 ## What AI does and what I do
 
