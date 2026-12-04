@@ -120,6 +120,10 @@ The [Repowise runtime evidence workflow](.github/workflows/repowise-evidence.yml
 - **curl**: curl license (MIT-style), Copyright Daniel Stenberg and contributors ([upstream license](https://github.com/curl/curl/blob/master/COPYING)).
 - **jq**: MIT-style license, Copyright (C) 2012 Stephen Dolan ([upstream license](https://github.com/jqlang/jq/blob/master/COPYING)). Checked at the upstream COPYING file in November 2026.
 
+The [Go validation workflow](.github/workflows/go-validation.yml) installs these Ubuntu packages on the runner with `apt-get` so the host-key handoff tests in `internal/pilothandoff` run against a real `sshd`. The version is whatever the runner's Ubuntu 24.04 mirror provides; this project does not distribute them.
+
+- **OpenSSH server (`openssh-server`)** and client (**`openssh-client`**): the OpenSSH license (BSD-style, several parts), Copyright Tatu Ylonen, Markus Friedl, Theo de Raadt, Niels Provos, Dug Song, Damien Miller, and other contributors ([upstream licence](https://github.com/openssh/openssh-portable/blob/master/LICENCE)). Same packages and license as in [OpenSSH (controller host)](#openssh-controller-host).
+
 ### Eclipse Temurin JDK 21
 
 Installed by `actions/setup-java` with `distribution: temurin`: GNU GPL v2 with the Classpath Exception, from the Eclipse Adoptium project ([license](https://github.com/adoptium/jdk21u/blob/HEAD/LICENSE)). The JDK is only the build and test toolchain.
