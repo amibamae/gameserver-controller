@@ -1,7 +1,7 @@
 # AI Use and Development Transparency
 
 **Status:** Public project disclosure  
-**Last reviewed:** 2026-11-12
+**Last reviewed:** 2026-12-04
 
 ## Why I disclose this
 
@@ -11,29 +11,46 @@ I do not want AI use hidden, overstated, or mistaken for a dependency of the con
 
 ## How much AI is used
 
-Nearly all of the repository was written by AI coding agents working from my instructions. That includes the Go controller and its tests, the protocol schemas, examples and conformance vectors, the Java Velocity plugin, the Rust conformance consumer (`conformance-rs/`), the CI workflows, and the docs.
+AI coding agents have written most of this project under my direction, including controller code, tests, protocol artifacts, the Velocity plugin, CI, and documentation.
 
-Measured from the git history and GitHub on 2026-11-12, from the first commit (2026-11-07):
+### What the merged history can attribute
 
-| Measure | Count |
-|---|---|
-| Merged pull requests | 166 |
-| From `codex/…` branches (OpenAI Codex agent) | 154 |
-| From `claude/…` branches (Anthropic Claude Code agent) | 11 |
-| From other branches | 1 |
-| Non-merge commits on `main` | 201 |
-| Commits with a `Co-Authored-By: Claude …` trailer | 37 |
+Snapshot: December 4, 2026, at [`main` commit `1239a90`](https://github.com/amibamae/gameserver-controller/commit/1239a900863662afd3058c7b993c920ad52e1798). GitHub recorded **484 PRs merged into `main`** at the time of the audit. The table counts the **481** whose merge commits were reachable from the snapshot. Three historical merges were not reachable and are not included in the breakdown.
 
-Codex commits are recorded under my name without a trailer, so the commit authors alone understate AI use. Treat the branch prefix as the marker. Claude Code commits carry the `Co-Authored-By` trailer.
+| Recorded marker | Merged PRs |
+|---|---:|
+| OpenAI Codex: `codex/…` head branch | 273 |
+| Anthropic Claude Code: `claude/…` head branch | 147 |
+| Anthropic Claude Code: explicit credit on a PR outside the three tool-prefixed branch groups | 12 |
+| OpenCode: `opencode/…` head branch | 3 |
+| Dependency-bot PRs without one of the markers above | 4 |
+| Other or not attributable from the public record | 42 |
+| **Total** | **481** |
 
-To refresh the counts:
+This is a count of **recorded markers on merged PRs**, not a percentage of code written, time spent, or work done by each tool. Each PR appears once. The branch prefix takes precedence in the table; on other branches, explicit generated-with credit in the PR description or a matching co-author trailer on its merge commit can identify a tool. A branch can be handed off between tools, a squash merge can hide individual commits, and reviewing, testing, local work, and unmerged PRs are not counted. An OpenCode branch name does not identify the underlying model, including Qwen. An unattributed PR is not necessarily human-only.
+
+Examples of merged work include Codex's [workflow result validation tests (#530)](https://github.com/amibamae/gameserver-controller/pull/530), Claude Code's [offline-backup destroy rule (#528)](https://github.com/amibamae/gameserver-controller/pull/528) and [real SSH handoff checks in CI (#529)](https://github.com/amibamae/gameserver-controller/pull/529), and OpenCode-prefixed work on [Wasabi storage integration (#472)](https://github.com/amibamae/gameserver-controller/pull/472) and [retained operation-key retries (#507)](https://github.com/amibamae/gameserver-controller/pull/507).
+
+As a separate cross-check, **224 of 877 non-merge commits** reachable from the snapshot contain a `Co-Authored-By: Claude …` trailer. This is a different unit from PRs and should not be added to the table. I found no matching Codex or OpenCode trailers; neither the absence of trailers nor the Git author field reliably shows who did the work.
+
+To refresh this audit, paginate GitHub's closed PRs, select records with a non-null `merged_at` and base branch `main`, and check whether each `merge_commit_sha` is an ancestor of the chosen snapshot (`git merge-base --is-ancestor <merge-sha> <snapshot>`). Group by the PR's head branch and explicit credit as described above. For the separate commit counts:
 
 ```bash
-git log origin/main --no-merges --oneline | wc -l
-git log origin/main --no-merges -i --grep='Co-Authored-By: Claude' --oneline | wc -l
+git rev-list --no-merges --count <snapshot>
+git rev-list --no-merges --count -i --grep='^Co-Authored-By: Claude' <snapshot>
 ```
 
-The branch counts come from the repository's closed pull requests on GitHub.
+### Local branch activity, counted separately
+
+On December 4, 2026, I also counted distinct local branch names across five project Git checkouts after branch cleanup, plus live branch heads on GitHub:
+
+| Tool prefix | Distinct local branch names | Live GitHub branch heads |
+|---|---:|---:|
+| `codex/` | 116 | 0 |
+| `claude/` | 28 | 4 |
+| `opencode/` | 44 | 4 |
+
+I use the `opencode/` prefix for branches created by OpenCode. The three OpenCode-prefixed merges above do **not** mean OpenCode worked on only three branches. This branch inventory includes retained work whether or not it was merged, and omits branches that had already been deleted. Several names may point to the same commit; a branch name alone does not establish how much work was done, which model ran, or whether the branch shipped. A branch removed from GitHub after merge still counts in the historical PR audit above.
 
 ## What AI does and what I do
 
