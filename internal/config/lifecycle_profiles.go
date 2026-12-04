@@ -24,6 +24,7 @@ type ReferenceLifecycle struct {
 	RequiredChecks      []ReferenceReadinessCheck `yaml:"required_checks"`
 }
 
+// ReferenceReadinessCheck identifies one required version of a game check.
 type ReferenceReadinessCheck struct {
 	CheckID      string `yaml:"check_id" json:"check_id"`
 	CheckVersion string `yaml:"check_version" json:"check_version"`

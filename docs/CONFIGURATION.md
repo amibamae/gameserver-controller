@@ -46,6 +46,10 @@ The optional `servers[].lifecycle.reference` block pins the choices the controll
 
 Use the protocol objects for `os`, `bootstrap`, and `artifact_checksum`, including exact artifact digests. Keep credentials in the configured secret-reference mechanism. The deployment pins and server adapter bindings come from the operator's configuration.
 
+Reference profiles use `join_mode: none`. For `server.define`, use the server's configured hosting and storage adapter IDs as `hosting_profile` and `storage_profile`. Use the same release channel and execution profile as `lifecycle.reference`.
+
+A successful provision starts the game and records readiness. To start that server again, first use the normal graceful stop path. The controller checks the attached instance, installed release and execution unit against the retained typed provision result before it plans a stop or start. Keep that result while its instance remains attached.
+
 ### Network profile
 
 A server may add a `network` block saying how players reach it. It follows the [network profile requirements](../protocol/adapters/integrations.md#6-network-profile-requirements) in the protocol. Without the block the join mode is `none`.
