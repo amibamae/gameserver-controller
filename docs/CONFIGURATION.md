@@ -337,7 +337,16 @@ characters, and padded base64 strings of at least 20 characters. It keeps
 line breaks. It does not detect names, email addresses, unpadded tokens or
 other identifiers, so its output is not guaranteed free of personal data.
 
-No controller code calls `FilterLog` yet: notification adapters and controller
+Server data may be shared; player data may not. `privacy.NewFilter` takes the
+IP addresses and UUIDs that belong to servers and returns a `Filter` whose
+`Apply` keeps those values visible and redacts everything else as `FilterLog`
+does. A server IP address matches in any equivalent form, with or without a
+port; a UUID matches in either case. `NewFilter` rejects any value that is not
+an IP address or UUID, such as a hostname. The filter cannot tell a server
+value from a player value by itself: a server IP or UUID that is not passed
+to `NewFilter` is redacted.
+
+No controller code calls `FilterLog` or `Filter` yet: notification adapters and controller
 logs do not pass through it. See [notifications](NOTIFICATIONS.md) for what
 each notifier sends.
 
