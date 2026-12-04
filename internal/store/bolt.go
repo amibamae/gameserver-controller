@@ -226,8 +226,11 @@ func decodeEnvelope(value []byte) (StoredOperation, error) {
 	if err := json.Unmarshal(value, &envelope); err != nil {
 		return StoredOperation{}, fmt.Errorf("%w: decode operation: %v", ErrCorruptStore, err)
 	}
-	if envelope.Revision == 0 || validateRecord(envelope.Record) != nil {
+	if envelope.Revision == 0 {
 		return StoredOperation{}, fmt.Errorf("%w: invalid stored operation", ErrCorruptStore)
+	}
+	if validateRecord(envelope.Record) != nil {
+		return StoredOperation{}, corruptOperation(envelope.Record)
 	}
 	if err := validateTerminalOutcome(envelope.Record); err != nil {
 		return StoredOperation{}, fmt.Errorf("%w: invalid terminal operation: %v", ErrCorruptStore, err)
