@@ -171,8 +171,14 @@ func responseAnswers(response adapter.InvokeResponse, requestID string) bool {
 }
 
 // applyAdapterResult records a valid response: the step's external
-// reference, then its completion, wait or unknown outcome.
+// reference, then its completion, wait or unknown outcome. An unknown
+// outcome whose envelope and capability output name different references is
+// untrusted and goes to operator review.
 func (e *Engine) applyAdapterResult(ctx context.Context, running store.StoredOperation, stepIndex int, definition Definition, response adapter.InvokeResponse) (store.StoredOperation, error) {
+	response, consistent := normalizeUnknownReference(response)
+	if !consistent {
+		return e.suspend(running, "core.adapter.reference_conflict", "The adapter envelope and capability output named different reconciliation references.")
+	}
 	updated := running.Record
 	updated.Error = nil
 	updated.CurrentStepID = nil
