@@ -79,6 +79,14 @@ network:
 
 Every backend hostname, from a template or set by hand, must be unique across all servers in the file, and must lie inside the DNS adapter's zone. Backend IDs must also be unique among servers that share one proxy, because the proxy knows backends only by ID.
 
+#### Backend DNS policy (design decision, not implemented)
+
+Do not publish disposable backend addresses in public DNS by default. Backend hostnames are optional and independent of the player join hostname: a public Velocity or lobby name can stay in public DNS while the backends use IPs or private names. Public backend record management remains an explicit opt-in. This policy does not change the existing `instance_ip` address mode, which uses the provider address, or authorize enabling `direct_dns`.
+
+For private deployments, prefer an operator-managed DNS zone reachable only on the LAN or over WireGuard. For example, a private record such as `survival-01.region.example.com` can resolve to the guest's tunnel address. Configure split DNS to send only the private suffix to that resolver, and split routing to send only the needed private networks through the tunnel. The proxy also needs to resolve the private name and reach the tunnel endpoint. Restrict the backend's game port to the approved proxy path; private DNS alone is not access control. Do not direct players to a Paper backend configured for Velocity forwarding.
+
+For the first rehearsal, leave private records under operator control rather than adding a GSC adapter. If disposable VM turnover later makes manual updates burdensome, consider an opt-in private-zone adapter using the existing DNS integration contract. Scope it to the declared zone and exact backend record, reconcile against the current instance, and never fall back to public publication. Before enabling it, verify private resolution and reachability, absence of public backend records, and safe handling of stale records or resolver outages. No new configuration keys, runtime changes, or Protocol 1.0.0 release requirements are introduced by this decision.
+
 With `join_mode: direct_dns`, `fallback_records` is required: the A and/or AAAA values (normally the lobby's address) the join name points at while the server is not ready.
 
 ```yaml
