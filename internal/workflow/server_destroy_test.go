@@ -67,7 +67,7 @@ func newServerDestroyFixture(t *testing.T) serverDestroyFixture {
 	backups := &staticDestroyBackupResolver{backup: VerifiedServerBackup{
 		BackupID: destroyTestBackupID, ServerID: startTestServerID, EnvironmentID: startTestEnvID,
 		StorageProfile: destroyTestProfile, DataGenerationID: destroyTestGeneration,
-		SourceInstanceRef: json.RawMessage(startTestInstance), IntegrityVerified: true,
+		SourceInstanceRef: json.RawMessage(startTestInstance), IntegrityVerified: true, ConsistencyMode: "offline",
 	}}
 	authorizer := &testServerDestroyAuthorizer{}
 	workflow, err := NewServerDestroyWorkflow(base.store, base.registry, base.schemas, profiles, backups, authorizer)
