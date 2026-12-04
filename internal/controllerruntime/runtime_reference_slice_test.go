@@ -24,11 +24,7 @@ import (
 func TestReferenceControllerLifecycle(t *testing.T) {
 	fixture := prepareReferenceFixture(t)
 	controller := fixture.open(t, false)
-	t.Cleanup(func() {
-		if err := controller.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	cleanupReferenceController(t, controller)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	controller.StartRunner(ctx, nil)
@@ -132,6 +128,17 @@ func assertReferenceStartReplay(t *testing.T, ctx context.Context, controller *R
 	}
 }
 
+func cleanupReferenceController(t *testing.T, controller *Runtime) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := controller.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+const referenceArtifactURI = "https://example.invalid/paper.jar"
+
 type referenceFixture struct{ fixture }
 
 func prepareReferenceFixture(t *testing.T) referenceFixture {
@@ -145,7 +152,12 @@ func prepareReferenceFixture(t *testing.T) referenceFixture {
 
 func (f referenceFixture) open(t *testing.T, pauseCreate bool) *Runtime {
 	t.Helper()
-	value := f.load(t, f.configText(t, pauseCreate))
+	return f.openConfig(t, f.configText(t, pauseCreate))
+}
+
+func (f referenceFixture) openConfig(t *testing.T, text string) *Runtime {
+	t.Helper()
+	value := f.load(t, text)
 	controller, err := f.build(t, value, f.credentials)
 	if err != nil {
 		t.Fatalf("build reference controller: %v", err)
@@ -190,7 +202,7 @@ servers:
         os: %s
         bootstrap: %s
         game_release_id: %s
-        artifact_uri: https://example.invalid/paper.jar
+        artifact_uri: %s
         artifact_checksum: %s
         unit_id: %s
         execution_profile: paper-default
@@ -202,7 +214,7 @@ servers:
 		f.processAdapterYAML(t, referenceExecution, "execution", false),
 		f.processAdapterYAML(t, referenceGame, "game", false), referenceStorage,
 		referenceEnvironment, referenceServer, referenceEnvironment, referenceHosting, referenceStorage, referenceExecution, referenceGame,
-		referenceJSON(t, referenceOS()), referenceJSON(t, referenceBootstrap()), referenceRelease, referenceJSON(t, referenceArtifactChecksum()),
+		referenceJSON(t, referenceOS()), referenceJSON(t, referenceBootstrap()), referenceRelease, referenceArtifactURI, referenceJSON(t, referenceArtifactChecksum()),
 		referenceUnit, referenceReadinessSet, referenceJSON(t, referenceCheckSet()))
 }
 
@@ -267,6 +279,11 @@ func runReferenceOperation(t *testing.T, ctx context.Context, controller *Runtim
 
 func waitReferenceOperation(t *testing.T, ctx context.Context, controller *Runtime, operationID string) store.OperationRecord {
 	t.Helper()
+	return waitReferenceOperationState(t, ctx, controller, operationID, protocolstate.OperationSucceeded)
+}
+
+func waitReferenceOperationState(t *testing.T, ctx context.Context, controller *Runtime, operationID string, expected protocolstate.OperationStatus) store.OperationRecord {
+	t.Helper()
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -274,26 +291,26 @@ func waitReferenceOperation(t *testing.T, ctx context.Context, controller *Runti
 		if err != nil {
 			t.Fatal(err)
 		}
-		if current.Record.Status == protocolstate.OperationSucceeded {
+		if current.Record.Status == expected {
 			return current.Record
 		}
 		if protocolstate.IsTerminalOperation(current.Record.Status) || current.Record.Status == protocolstate.OperationNeedsOperator {
-			failReferenceOperation(t, current.Record)
+			failReferenceOperation(t, current.Record, expected)
 		}
 		select {
 		case <-ctx.Done():
-			failReferenceOperation(t, current.Record)
+			failReferenceOperation(t, current.Record, expected)
 		case <-ticker.C:
 		}
 	}
 }
 
-func failReferenceOperation(t *testing.T, operation store.OperationRecord) {
+func failReferenceOperation(t *testing.T, operation store.OperationRecord, expected protocolstate.OperationStatus) {
 	t.Helper()
 	for _, step := range operation.Steps {
 		t.Logf("step %s = %s (attempt %d): %s", step.StepID, step.Status, step.Attempt, step.Error)
 	}
-	t.Fatalf("%s did not succeed (%s): %s", operation.OperationType, operation.Status, operation.Error)
+	t.Fatalf("%s did not reach %s (%s): %s", operation.OperationType, expected, operation.Status, operation.Error)
 }
 
 func assertReferenceResult(t *testing.T, controller *Runtime, operation store.OperationRecord, expected protocolstate.ServerState) store.LogicalServer {

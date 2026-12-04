@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -26,28 +28,94 @@ const (
 // process after the scripted provider created a VM but while its response
 // is still withheld. The restarted controller uses the same bbolt store.
 func TestReferenceControllerRestartReconcilesCreatedVM(t *testing.T) {
-	fixture := prepareReferenceFixture(t)
-	value := fixture.load(t, fixture.configText(t, true))
-	if err := Validate(value); err != nil {
-		t.Fatalf("validate interrupted controller configuration: %v", err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	f, operationID, providerKey := prepareReferenceInterruptedCreate(t, ctx)
 
-	operationID, providerKey := interruptReferenceController(t, ctx, fixture)
-	assertReferenceInterruptedCreate(t, fixture.dir, operationID, providerKey)
-
-	controller := fixture.open(t, false)
-	t.Cleanup(func() {
-		if err := controller.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	controller := f.open(t, false)
+	cleanupReferenceController(t, controller)
 	assertReferenceRecoveredCreate(t, controller, operationID)
 	controller.StartRunner(ctx, nil)
 	completed := waitReferenceOperation(t, ctx, controller, operationID)
 	assertReferenceReady(t, controller, completed)
-	assertReferenceCreateReconciled(t, controller, fixture.dir, completed, providerKey)
+	assertReferenceCreateReconciled(t, controller, f.dir, completed, providerKey)
+	assertReferenceCalls(t, f.dir, "execution", []string{"execution.unit.create", "execution.unit.start", "execution.unit.inspect"})
+	assertReferenceCalls(t, f.dir, "game", []string{"game.install", "game.readiness.check"})
+}
+
+// TestReferenceControllerRestartSuspendsAfterDeploymentDrift ensures an
+// interrupted create cannot be reconciled against a newly configured artifact.
+func TestReferenceControllerRestartSuspendsAfterDeploymentDrift(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	f, operationID, providerKey := prepareReferenceInterruptedCreate(t, ctx)
+
+	configText := f.configText(t, false)
+	changed := strings.Replace(configText, referenceArtifactURI, "https://example.invalid/changed-paper.jar", 1)
+	if changed == configText {
+		t.Fatal("fixture did not change the deployment artifact")
+	}
+	controller := f.openConfig(t, changed)
+	cleanupReferenceController(t, controller)
+	recovered := assertReferenceRecoveredCreate(t, controller, operationID)
+	controller.StartRunner(ctx, nil)
+	suspended := waitReferenceOperationState(t, ctx, controller, operationID, protocolstate.OperationNeedsOperator)
+	assertReferenceDriftSuspension(t, recovered, suspended)
+	assertReferenceLock(t, controller.Store, operationID)
+	assertReferenceUnknownCapacity(t, controller.Store, operationID, providerKey)
+	assertReferenceNoDriftDispatch(t, f.dir, providerKey)
+}
+
+func prepareReferenceInterruptedCreate(t *testing.T, ctx context.Context) (referenceFixture, string, string) {
+	t.Helper()
+	f := prepareReferenceFixture(t)
+	value := f.load(t, f.configText(t, true))
+	if err := Validate(value); err != nil {
+		t.Fatalf("validate interrupted controller configuration: %v", err)
+	}
+	operationID, providerKey := interruptReferenceController(t, ctx, f)
+	assertReferenceInterruptedCreate(t, f.dir, operationID, providerKey)
+	return f, operationID, providerKey
+}
+
+func assertReferenceDriftSuspension(t *testing.T, recovered, suspended store.OperationRecord) {
+	t.Helper()
+	if !reflect.DeepEqual(suspended.Steps, recovered.Steps) {
+		t.Fatalf("suspension modified the recovered steps: before %#v, after %#v", recovered.Steps, suspended.Steps)
+	}
+	if len(suspended.Result) != 0 || suspended.CompletedAt != nil {
+		t.Fatalf("suspension recorded an operation result or completion: %s, %v", suspended.Result, suspended.CompletedAt)
+	}
+	var problem referenceDocument
+	if err := json.Unmarshal(suspended.Error, &problem); err != nil {
+		t.Fatalf("decode persisted reconciliation problem: %v", err)
+	}
+	want := referenceDocument{
+		"code": "core.reconciliation.unavailable", "category": "safety_blocked",
+		"message":      "The external outcome could not be reconciled automatically.",
+		"operation_id": recovered.OperationID, "retryable": false,
+		"recovery": referenceDocument{"action": "operator_review", "operator_required": true},
+	}
+	if !reflect.DeepEqual(problem, want) {
+		t.Fatalf("persisted reconciliation problem = %v, want %v", problem, want)
+	}
+}
+
+func assertReferenceNoDriftDispatch(t *testing.T, directory, providerKey string) {
+	t.Helper()
+	calls := assertReferenceCalls(t, directory, "hosting", []string{"hosting.instance.create"})
+	assertReferenceProviderKey(t, calls[0], providerKey)
+	assertReferenceCalls(t, directory, "execution", []string{})
+	assertReferenceCalls(t, directory, "game", []string{})
+}
+
+func assertReferenceLock(t *testing.T, durable *store.BoltStore, operationID string) {
+	t.Helper()
+	scope := store.LogicalServerLockScope(referenceEnvironment, referenceServer)
+	lock, err := durable.GetResourceLock(scope)
+	if err != nil || lock.Scope != scope || lock.OperationID != operationID {
+		t.Fatalf("durable server lock = %+v, %v; want original operation %q on %q", lock, err, operationID, scope)
+	}
 }
 
 func interruptReferenceController(t *testing.T, ctx context.Context, f referenceFixture) (string, string) {
@@ -230,9 +298,15 @@ func assertReferenceInterruptedCreate(t *testing.T, directory, operationID, prov
 		t.Fatal(err)
 	}
 	assertReferenceInFlightCreate(t, current.Record)
+	assertReferenceLock(t, durable, operationID)
+	assertReferenceUnknownCapacity(t, durable, operationID, providerKey)
+}
+
+func assertReferenceUnknownCapacity(t *testing.T, durable *store.BoltStore, operationID, providerKey string) {
+	t.Helper()
 	reservation, err := durable.GetCapacityReservation(operationID)
 	if err != nil || reservation.State != store.CapacityCreateOutcomeUnknown || reservation.ResourceKey != providerKey {
-		t.Fatalf("capacity claim before provider reply = %+v, %v", reservation, err)
+		t.Fatalf("capacity claim for the unknown create = %+v, %v", reservation, err)
 	}
 }
 
@@ -247,7 +321,7 @@ func assertReferenceInFlightCreate(t *testing.T, operation store.OperationRecord
 	}
 }
 
-func assertReferenceRecoveredCreate(t *testing.T, controller *Runtime, operationID string) {
+func assertReferenceRecoveredCreate(t *testing.T, controller *Runtime, operationID string) store.OperationRecord {
 	t.Helper()
 	operation, err := controller.Store.GetOperation(operationID)
 	if err != nil {
@@ -257,6 +331,7 @@ func assertReferenceRecoveredCreate(t *testing.T, controller *Runtime, operation
 	if operation.Record.Status != protocolstate.OperationReconciling || step.Status != protocolstate.StepOutcomeUnknown || step.Attempt != 1 {
 		t.Fatalf("startup did not recover the interrupted create: operation %s, step %s, attempt %d", operation.Record.Status, step.Status, step.Attempt)
 	}
+	return operation.Record
 }
 
 func assertReferenceCreateReconciled(t *testing.T, controller *Runtime, directory string, operation store.OperationRecord, key string) {
