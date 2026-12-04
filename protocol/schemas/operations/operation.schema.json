@@ -614,6 +614,29 @@
       "if": {
         "properties": {
           "operation_type": {
+            "const": "server.recover"
+          },
+          "status": {
+            "const": "succeeded"
+          }
+        },
+        "required": [
+          "operation_type",
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "$ref": "urn:gameserver-controller:0.21.0-draft:operations:server-recover-result"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation_type": {
             "const": "server.restore"
           },
           "status": {
@@ -1254,6 +1277,29 @@
             "properties": {
               "operation_type": {
                 "const": "server.destroy"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation_type": {
+            "const": "server.recover"
+          }
+        },
+        "required": [
+          "operation_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "properties": {
+              "operation_type": {
+                "const": "server.recover"
               }
             }
           }
