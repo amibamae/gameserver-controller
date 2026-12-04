@@ -23,6 +23,10 @@ jobs:
   validate:
     name: Test Go implementation
     runs-on: ubuntu-24.04
+    env:
+      # The host-key handoff tests (requirement L87) fail instead of skipping
+      # when ssh or sshd is missing or does not start.
+      GSC_REQUIRE_SSH_TOOLS: "1"
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -51,6 +55,13 @@ jobs:
         # exact base tested, even if the target branch advances during CI.
         if: github.event_name == 'pull_request'
         run: go run ./cmd/complexity-check -base 'HEAD^1'
+      - name: Install OpenSSH for the host-key handoff tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openssh-client openssh-server
+          sudo mkdir -p /run/sshd
+      - name: Run the host-key handoff tests against a real sshd
+        run: go test -count=1 -v ./internal/pilothandoff/
       - name: Test packages
         run: go test -count=1 ./...
       - name: Build packages
@@ -69,6 +80,8 @@ jobs:
   validate-arm64:
     name: Test Go implementation (ARM64)
     runs-on: ubuntu-24.04-arm
+    env:
+      GSC_REQUIRE_SSH_TOOLS: "1"
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -86,6 +99,11 @@ jobs:
         run: go mod download
       - name: Verify dependency checksums
         run: go mod verify
+      - name: Install OpenSSH for the host-key handoff tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openssh-client openssh-server
+          sudo mkdir -p /run/sshd
       - name: Test packages
         run: go test -count=1 ./...
       - name: Build packages
