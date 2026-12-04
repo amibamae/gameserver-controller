@@ -64,6 +64,7 @@ func TestAwaitServerExit(t *testing.T) {
 		prefix string
 	}{
 		{"server closed by itself", running, http.ErrServerClosed, nil, ""},
+		{"clean return by itself", running, nil, nil, ""},
 		{"server failed by itself", running, failure, failure, "serve management API: "},
 		{"shutdown after the context ended", ended, http.ErrServerClosed, nil, ""},
 		{"server error reported after shutdown", ended, failure, failure, "serve management API: "},
