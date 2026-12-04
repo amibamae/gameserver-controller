@@ -14,6 +14,7 @@ All 5 branches have been analyzed and verified to compile successfully.
   - `validateStatusTransition`
   - `releaseTerminalLocks`
 - **Purpose**: Reduces cyclomatic complexity by separating validation logic from business logic
+- **Since renamed** (`internal/store/operation_update.go`): `checkRevision` became `loadOperationAtRevision`; `checkTerminalStatus` and `validateStatusTransition` were folded into `validateOperationChange`; `releaseTerminalLocks` became `releaseOperationLocks` in `internal/store/operation_locks.go`.
 - **Status**: Ready to merge
 
 #### 2. `installer/complex-methods-refactor` ✅
