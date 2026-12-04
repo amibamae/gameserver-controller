@@ -213,6 +213,8 @@ A contributed implementation SHOULD preserve the published protocol meaning. Gen
 - [readiness-required-before-transfer.json](test-vectors/readiness-required-before-transfer.json)
 - [readiness-target-mismatch-before-transfer.json](test-vectors/readiness-target-mismatch-before-transfer.json)
 - [readiness-server-mismatch-before-transfer.json](test-vectors/readiness-server-mismatch-before-transfer.json)
+- [readiness-not-yet-valid-before-transfer.json](test-vectors/readiness-not-yet-valid-before-transfer.json)
+- [readiness-invalid-window-before-transfer.json](test-vectors/readiness-invalid-window-before-transfer.json)
 - [game-readiness-unknown-blocks-ready.json](test-vectors/game-readiness-unknown-blocks-ready.json)
 - [game-readiness-start-bound-evidence.json](test-vectors/game-readiness-start-bound-evidence.json)
 - [game-release-install-configure-fail-closed.json](test-vectors/game-release-install-configure-fail-closed.json)
