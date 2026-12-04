@@ -28,7 +28,7 @@ Evidence column legend: **Awaiting live proof** (nothing yet), **Component test*
 
 ## Backup retention (applies to every scenario)
 
-Rules (from MINECRAFT_STAGING.md): keep FIVE verified routine backups and FIVE separate verified pre-rollback backups; never move `latest`; never prune after a failed verification.
+Rules (from MINECRAFT_STAGING.md): keep FIVE verified routine backups and FIVE separate verified pre-rollback backups; `latest` moves only to a newly verified routine backup; after a failed verification, never move `latest` and never prune.
 
 For each of the ten backups, verify by independent readback from a host other than the VM, recording:
 
