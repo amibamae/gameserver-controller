@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"testing"
 	"time"
 
@@ -61,10 +63,11 @@ func interruptReferenceController(t *testing.T, ctx context.Context, f reference
 	if !errors.As(err, &exit) || child.ProcessState.Success() {
 		t.Fatalf("controller did not exit abnormally after it was killed: %v", err)
 	}
-	if err := releaseReferenceProvider(f.dir); err != nil {
-		t.Fatalf("release interrupted provider: %v", err)
-	}
-	waitReferenceMarker(t, ctx, f.dir, referenceProviderExit, logPath)
+	// Reaping the controller closes its pipes. Require natural provider
+	// shutdown on EOF; the release marker is only a failed-test fallback.
+	shutdown, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	waitReferenceMarker(t, shutdown, f.dir, referenceProviderExit, logPath)
 	return operationID, providerKey
 }
 
@@ -105,6 +108,14 @@ func cleanupReferenceCrashProcess(t *testing.T, child *exec.Cmd, directory strin
 			t.Errorf("release interrupted provider during cleanup: %v", err)
 		}
 	}
+	if !referenceFileExists(directory, referenceVMLedger) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := pollReferenceMarker(ctx, filepath.Join(directory, referenceProviderExit)); err != nil {
+		t.Errorf("wait for interrupted provider shutdown: %v", err)
+	}
 }
 
 func releaseReferenceProvider(directory string) error {
@@ -113,24 +124,49 @@ func releaseReferenceProvider(directory string) error {
 
 func waitReferenceMarker(t *testing.T, ctx context.Context, directory, marker, logPath string) string {
 	t.Helper()
+	value, err := pollReferenceMarker(ctx, filepath.Join(directory, marker))
+	if err != nil {
+		log, readErr := os.ReadFile(logPath)
+		t.Fatalf("wait for %s: %v, child output %s (read error %v)", marker, err, log, readErr)
+	}
+	return value
+}
+
+func pollReferenceMarker(ctx context.Context, path string) (string, error) {
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		var value string
-		err := referenceReadJSON(filepath.Join(directory, marker), &value)
-		if err == nil && value != "" {
-			return value
+		err := referenceReadJSON(path, &value)
+		if err == nil {
+			if value == "" {
+				return "", errors.New("fixture marker is empty")
+			}
+			return value, nil
 		}
-		if !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("read %s: value %q, %v", marker, value, err)
+		if !isReferenceMarkerPending(err) {
+			return "", err
 		}
 		select {
 		case <-ctx.Done():
-			log, readErr := os.ReadFile(logPath)
-			t.Fatalf("controller did not publish %s: %v, child output %s (read error %v)", marker, ctx.Err(), log, readErr)
+			return "", ctx.Err()
 		case <-ticker.C:
 		}
 	}
+}
+
+func isReferenceMarkerPending(err error) bool {
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	// MoveFileEx can briefly expose the destination while its handle is
+	// still held. Retry sharing and lock violations while the caller waits.
+	const errorSharingViolation = syscall.Errno(32)
+	const errorLockViolation = syscall.Errno(33)
+	return errors.Is(err, errorSharingViolation) || errors.Is(err, errorLockViolation)
 }
 
 // TestHelperReferenceCrashController runs a normally configured controller in
@@ -248,5 +284,20 @@ func assertReferenceProviderKey(t *testing.T, call referenceCall, want string) {
 	}
 	if err := json.Unmarshal(call.Input, &input); err != nil || input.ResourceKey != want {
 		t.Fatalf("%s resource key = %q, %v; want exactly %q", call.Capability, input.ResourceKey, err, want)
+	}
+}
+
+// A marker that became readable with malformed contents must fail as
+// corrupted data. Only absence or a transient sharing violation may wait.
+func TestReferenceMarkerRejectsCorruptPublishedValue(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "published.json")
+	if err := os.WriteFile(marker, []byte(`{"incomplete":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var corrupt *json.SyntaxError
+	if _, err := pollReferenceMarker(ctx, marker); !errors.As(err, &corrupt) {
+		t.Fatalf("corrupt published marker returned %v, want JSON syntax error", err)
 	}
 }

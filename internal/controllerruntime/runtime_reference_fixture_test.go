@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -116,19 +117,36 @@ func TestHelperReferenceAdapter(t *testing.T) {
 		directory:   os.Getenv(referenceDirectoryEnv),
 		pauseCreate: os.Getenv(referencePauseEnv) == "1",
 	}
-	if err := adapterprocess.Serve(context.Background(), provider, os.Stdin, os.Stdout, adapterprocess.ServeOptions{Schemas: schemas}); err != nil {
-		// The restart test deliberately closes the transport while the first
-		// hosting process has a reply held behind the release marker.
-		if !provider.pauseCreate || !referenceFileExists(provider.directory, referenceReleaseFile) {
-			t.Fatal(err)
-		}
-	}
-	if provider.pauseCreate && referenceFileExists(provider.directory, referenceReleaseFile) {
-		if err := referenceWriteJSON(filepath.Join(provider.directory, referenceProviderExit), "hosting stopped"); err != nil {
-			t.Fatal(err)
-		}
+	if err := serveReferenceProvider(provider, schemas); err != nil {
+		t.Fatal(err)
 	}
 	os.Exit(0)
+}
+
+func serveReferenceProvider(provider *referenceProvider, schemas *schemaregistry.Registry) error {
+	options := adapterprocess.ServeOptions{Schemas: schemas}
+	if !provider.pauseCreate {
+		return adapterprocess.Serve(context.Background(), provider, os.Stdin, os.Stdout, options)
+	}
+
+	// Serve handles one RPC at a time. Watch the transport separately so
+	// the fake cannot remain blocked in Invoke after its controller dies.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	go func() {
+		_, err := io.Copy(writer, os.Stdin)
+		cancel()
+		// PipeWriter.CloseWithError always returns nil.
+		_ = writer.CloseWithError(err)
+	}()
+	if err := adapterprocess.Serve(ctx, provider, reader, os.Stdout, options); err != nil {
+		if ctx.Err() == nil && !referenceFileExists(provider.directory, referenceReleaseFile) {
+			return err
+		}
+	}
+	return referenceWriteJSON(filepath.Join(provider.directory, referenceProviderExit), "hosting stopped")
 }
 
 type referenceProvider struct {
@@ -382,17 +400,19 @@ func referenceReadJSON(path string, value any) error {
 }
 
 func referenceWriteJSON(path string, value any) error {
-	data, err := json.Marshal(value)
+	temporary, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
 	if err != nil {
 		return err
 	}
-	// Close the staged data before publishing it. A different process can
-	// observe the file only after the complete fixture state is available.
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, data, 0o600); err != nil {
-		return err
+	if err := errors.Join(json.NewEncoder(temporary).Encode(value), temporary.Close()); err != nil {
+		return errors.Join(err, os.Remove(temporary.Name()))
 	}
-	return os.Rename(temporary, path)
+	// Readers only consult the final path. Publish the closed file so
+	// they never decode JSON from the middle of a write.
+	if err := os.Rename(temporary.Name(), path); err != nil {
+		return errors.Join(err, os.Remove(temporary.Name()))
+	}
+	return nil
 }
 
 // TestReferenceProviderTransportRetainsVM exercises the fixture process and
