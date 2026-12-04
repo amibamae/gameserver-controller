@@ -17,7 +17,8 @@ func init() {
 		"transport.storage.selection-not-offered")
 	registerEvaluator(withoutPackage(evaluateSafetyDestroyBlocked),
 		"safety.destroy.blocked-stale-data-generation",
-		"safety.destroy.blocked-unverified-backup")
+		"safety.destroy.blocked-unverified-backup",
+		"safety.destroy.blocked-game-native-backup")
 }
 
 // evaluateLifecycleRejectUnlistedTransition evaluates the lifecycle.reject.unlisted-transition conformance fixture.
@@ -114,17 +115,12 @@ func advertisedStorageStreamCapabilities(descriptor map[string]any) (hasPut, has
 }
 
 // evaluateSafetyDestroyBlocked evaluates the conformance fixtures
-// safety.destroy.blocked-stale-data-generation, safety.destroy.blocked-unverified-backup.
+// safety.destroy.blocked-stale-data-generation, safety.destroy.blocked-unverified-backup,
+// safety.destroy.blocked-game-native-backup.
 func evaluateSafetyDestroyBlocked(fixture map[string]any) (map[string]any, error) {
 	state := asObject(fixture["initial_state"])
-	backup := asObject(state["backup"])
-	code := any(nil)
-	if !boolValue(backup, "verified") {
-		code = "core.safety.backup_not_verified"
-	} else if state["data_generation_status"] != "known" || backup["data_generation_id"] != state["data_generation_id"] {
-		code = "core.safety.backup_generation_mismatch"
-	}
-	accepted := code == nil
+	blocked, code := safetyDestroyBlock(state, asObject(state["backup"]))
+	accepted := !blocked
 	lifecycle := state["lifecycle_state"]
 	if accepted {
 		lifecycle = "destroying"
@@ -137,4 +133,27 @@ func evaluateSafetyDestroyBlocked(fixture map[string]any) (map[string]any, error
 		"accepted": accepted, "error_code": code,
 		"provider_destroy_calls": calls, "logical_server_state": lifecycle,
 	}, nil
+}
+
+// safetyDestroyBlock reports whether this backup refuses destruction and the
+// registered error code for the refusal. A backup that was not captured
+// offline is refused with a nil code: no registered core.safety code describes
+// it, and choosing one is an open protocol-owner decision.
+func safetyDestroyBlock(state, backup map[string]any) (blocked bool, code any) {
+	if !boolValue(backup, "verified") {
+		return true, "core.safety.backup_not_verified"
+	}
+	if state["data_generation_status"] != "known" || backup["data_generation_id"] != state["data_generation_id"] {
+		return true, "core.safety.backup_generation_mismatch"
+	}
+	return !offlineOrUndeclaredConsistency(backup), nil
+}
+
+// offlineOrUndeclaredConsistency reports whether the backup declares no
+// consistency mode or the offline one. Without an interoperable write-watermark
+// verifier, a game-native or online snapshot cannot prove the current data
+// generation, so it never authorizes destruction (lifecycle.md, data generations).
+func offlineOrUndeclaredConsistency(backup map[string]any) bool {
+	mode, declared := backup["consistency_mode"]
+	return !declared || mode == "offline"
 }
