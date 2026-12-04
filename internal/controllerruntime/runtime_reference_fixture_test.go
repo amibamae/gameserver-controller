@@ -1,0 +1,476 @@
+package controllerruntime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/adapterprocess"
+	"github.com/amibamae/gameserver-controller/internal/fakeadapter"
+	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
+)
+
+const (
+	referenceServer       = "reference-paper"
+	referenceEnvironment  = "staging"
+	referenceHosting      = "hosting.reference"
+	referenceExecution    = "execution.reference"
+	referenceGame         = "game.paper"
+	referenceStorage      = "storage.reference"
+	referenceRelease      = "paper-reference-1"
+	referenceUnit         = "paper-reference.service"
+	referenceReadinessSet = "paper.reference:checks-v1"
+	referenceCheck        = "paper.world-loaded"
+	referenceVM           = "vm-reference-1"
+	referenceAdapterEnv   = "GSC_REFERENCE_TEST_ADAPTER"
+	referenceDirectoryEnv = "GSC_REFERENCE_TEST_DIRECTORY"
+	referencePauseEnv     = "GSC_REFERENCE_TEST_PAUSE_CREATE"
+	referenceVMLedger     = "provider-vm.json"
+	referenceReleaseFile  = "release-create"
+	referenceProviderExit = "provider-exited.json"
+)
+
+type referenceDocument = map[string]any
+
+type referenceFixtureCapability struct {
+	name, schema, output, version string
+	mutating                      bool
+}
+
+var referenceCapabilities = map[string][]referenceFixtureCapability{
+	referenceHosting: {
+		{"hosting.instance.create", "hosting:instance-create", "", "1", true},
+		{"hosting.instance.find_by_resource_key", "hosting:instance-find-by-resource-key", "", "1", false},
+		{"hosting.instance.wait", "hosting:instance-wait", "", "1", false},
+		{"hosting.instance.inspect", "hosting:instance-inspect", "", "1", false},
+		{"hosting.bootstrap.deliver", "hosting:bootstrap-deliver", "hosting:bootstrap-execution-output", "1", true},
+		{"hosting.bootstrap.inspect", "hosting:bootstrap-inspect", "hosting:bootstrap-execution-output", "1", false},
+	},
+	referenceExecution: {
+		{"execution.unit.create", "execution:systemd-unit-create", "", "1", true},
+		{"execution.unit.start", "execution:systemd-unit-start", "", "1", true},
+		{"execution.unit.inspect", "execution:systemd-unit-inspect", "", "2", false},
+		{"execution.unit.graceful_stop", "execution:systemd-unit-graceful-stop", "", "1", true},
+	},
+	referenceGame: {
+		{"game.install", "game:install", "", "1", true},
+		{"game.readiness.check", "game:readiness-check", "", "2", false},
+		{"game.save.request", "game:save-request", "", "1", true},
+	},
+}
+
+func referenceCheckSet() map[string]string {
+	return map[string]string{"check_id": referenceCheck, "check_version": "1"}
+}
+
+func referenceDescriptor(id, protocolVersion string) adapter.Descriptor {
+	category, _, _ := strings.Cut(id, ".")
+	descriptor := adapter.Descriptor{
+		AdapterID: id, Category: adapter.Category(category), DisplayName: "Scripted " + category,
+		ImplementationVersion: "test-1", ProtocolVersions: []string{protocolVersion},
+		ContractVersions: []string{"1"}, RequiredPermissions: []string{},
+	}
+	prefix := "urn:gameserver-controller:" + protocolVersion + ":"
+	for _, row := range referenceCapabilities[id] {
+		capability := adapter.Capability{
+			Name: row.name, Version: row.version, Mutating: row.mutating, RequiredPermissions: []string{},
+			InputSchemaURI: prefix + row.schema + "-input", OutputSchemaURI: prefix + row.schema + "-output",
+		}
+		if row.output != "" {
+			capability.OutputSchemaURI = prefix + row.output
+		}
+		if row.name == "game.readiness.check" {
+			capability.Constraints = referenceDocument{"readiness_check_sets": []referenceDocument{{
+				"game_release_id": referenceRelease, "environment_ids": []string{referenceEnvironment},
+				"readiness_check_set_id": referenceReadinessSet, "required_checks": []map[string]string{referenceCheckSet()},
+			}}}
+		}
+		descriptor.Capabilities = append(descriptor.Capabilities, capability)
+	}
+	return descriptor
+}
+
+// TestHelperReferenceAdapter serves the existing scripted test adapter over
+// the production process transport. The fixture files model state shared by
+// separate provider processes and survive a controller process ending.
+func TestHelperReferenceAdapter(t *testing.T) {
+	id := os.Getenv(referenceAdapterEnv)
+	if id == "" {
+		return
+	}
+	schemas, err := schemaregistry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := &referenceProvider{
+		Scripted:    fakeadapter.New(referenceDescriptor(id, schemas.ProtocolVersion())),
+		directory:   os.Getenv(referenceDirectoryEnv),
+		pauseCreate: os.Getenv(referencePauseEnv) == "1",
+	}
+	if err := adapterprocess.Serve(context.Background(), provider, os.Stdin, os.Stdout, adapterprocess.ServeOptions{Schemas: schemas}); err != nil {
+		// The restart test deliberately closes the transport while the first
+		// hosting process has a reply held behind the release marker.
+		if !provider.pauseCreate || !referenceFileExists(provider.directory, referenceReleaseFile) {
+			t.Fatal(err)
+		}
+	}
+	if provider.pauseCreate && referenceFileExists(provider.directory, referenceReleaseFile) {
+		if err := referenceWriteJSON(filepath.Join(provider.directory, referenceProviderExit), "hosting stopped"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Exit(0)
+}
+
+type referenceProvider struct {
+	*fakeadapter.Scripted
+	directory   string
+	pauseCreate bool
+}
+
+type referenceCall struct {
+	Capability string          `json:"capability"`
+	Input      json.RawMessage `json:"input"`
+}
+
+func (p *referenceProvider) Invoke(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
+	var input referenceDocument
+	if err := json.Unmarshal(request.Params.Input, &input); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	capability := request.Params.Capability
+	if err := p.log(referenceCall{Capability: capability, Input: request.Params.Input}); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	now := time.Now().UTC()
+	result, err := p.observe(ctx, capability, input, now.Format(time.RFC3339Nano))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return adapter.InvokeResponse{}, err
+	}
+	output, err := json.Marshal(result)
+	if err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	reply := fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: output, ObservedAt: now}
+	if err := p.SetScript(capability, reply); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	return p.Scripted.Invoke(ctx, request)
+}
+
+func (p *referenceProvider) log(call referenceCall) error {
+	category := string(p.Descriptor().Category)
+	file, err := os.OpenFile(filepath.Join(p.directory, category+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	return errors.Join(json.NewEncoder(file).Encode(call), file.Close())
+}
+
+func (p *referenceProvider) observe(ctx context.Context, capability string, input referenceDocument, now string) (referenceDocument, error) {
+	switch p.Descriptor().Category {
+	case adapter.CategoryHosting:
+		return p.hosting(ctx, capability, input, now)
+	case adapter.CategoryExecution:
+		return p.execution(capability, input, now)
+	case adapter.CategoryGame:
+		return p.game(capability, input, now)
+	default:
+		return nil, fmt.Errorf("unexpected fixture capability %q", capability)
+	}
+}
+
+func referenceInstance() referenceDocument {
+	return referenceDocument{"adapter_id": referenceHosting, "environment_id": referenceEnvironment, "resource_kind": "instance", "external_id": referenceVM}
+}
+
+func referenceArtifactChecksum() referenceDocument {
+	return referenceDocument{"algorithm": "sha256", "digest": strings.Repeat("b", 64)}
+}
+
+func referenceBootstrap() referenceDocument {
+	return referenceDocument{"source_uri": "https://example.invalid/bootstrap.sh", "revision": "reference-1",
+		"digest": "sha256:" + strings.Repeat("a", 64), "inputs": referenceDocument{}}
+}
+
+func referenceOS() referenceDocument {
+	return referenceDocument{"provider_os_id": "debian-13", "distribution": "debian", "version": "13", "architecture": "x86_64"}
+}
+
+func (p *referenceProvider) hosting(ctx context.Context, capability string, input referenceDocument, now string) (referenceDocument, error) {
+	instance := referenceInstance()
+	switch capability {
+	case "hosting.instance.create":
+		return p.createVM(ctx, input, now)
+	case "hosting.instance.find_by_resource_key":
+		return p.findVM(input, now)
+	case "hosting.instance.wait":
+		return referenceDocument{"instance_ref": instance, "operation_status": "succeeded", "instance_state": "active", "observed_at": now}, nil
+	case "hosting.instance.inspect":
+		return referenceDocument{"instance_ref": instance, "state": "active", "region_id": "region-test", "plan_id": "small", "os": referenceOS(), "observed_at": now}, nil
+	case "hosting.bootstrap.deliver", "hosting.bootstrap.inspect":
+		return referenceBootstrapResult(instance, now), nil
+	default:
+		return nil, fmt.Errorf("unexpected hosting capability %q", capability)
+	}
+}
+
+func referenceBootstrapResult(instance referenceDocument, now string) referenceDocument {
+	execution := referenceDocument{"adapter_id": referenceHosting, "environment_id": referenceEnvironment, "resource_kind": "bootstrap-execution", "external_id": "bootstrap-reference-1"}
+	bootstrap := referenceBootstrap()
+	return referenceDocument{"instance_ref": instance, "bootstrap_execution_ref": execution,
+		"revision": bootstrap["revision"], "digest": bootstrap["digest"], "state": "succeeded", "observed_at": now,
+		"started_at": now, "completed_at": now, "exit_code": 0,
+		"validation_evidence": []referenceDocument{{"check_id": "bootstrap-complete", "result": "pass", "observed_at": now}}}
+}
+
+func (p *referenceProvider) createVM(ctx context.Context, input referenceDocument, now string) (referenceDocument, error) {
+	key, ok := input["resource_key"].(string)
+	if !ok || key == "" {
+		return nil, errors.New("VM create requires the controller's resource key")
+	}
+	if err := referenceWriteJSON(filepath.Join(p.directory, referenceVMLedger), key); err != nil {
+		return nil, err
+	}
+	if p.pauseCreate {
+		if err := p.awaitRelease(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return referenceDocument{"instance_ref": referenceInstance(), "state": "creating", "observed_at": now}, nil
+}
+
+func (p *referenceProvider) findVM(input referenceDocument, now string) (referenceDocument, error) {
+	var key string
+	if err := referenceReadJSON(filepath.Join(p.directory, referenceVMLedger), &key); err != nil {
+		return nil, err
+	}
+	matches := []referenceDocument{}
+	if key == input["resource_key"] {
+		matches = append(matches, referenceDocument{"instance_ref": referenceInstance(), "state": "active"})
+	}
+	return referenceDocument{"resource_key": input["resource_key"], "inventory_complete": true, "matches": matches, "observed_at": now}, nil
+}
+
+func (p *referenceProvider) awaitRelease(ctx context.Context) error {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for !referenceFileExists(p.directory, referenceReleaseFile) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+	return nil
+}
+
+type referenceUnitState struct {
+	State  string
+	Starts int
+}
+
+func (s referenceUnitState) runtimeID() string { return fmt.Sprintf("unit-incarnation-%d", s.Starts) }
+
+func (p *referenceProvider) unitPath() string {
+	return filepath.Join(p.directory, "provider-unit.json")
+}
+
+func (p *referenceProvider) execution(capability string, input referenceDocument, now string) (referenceDocument, error) {
+	if capability == "execution.unit.create" {
+		return p.createUnit(input, now)
+	}
+	var unit referenceUnitState
+	if err := referenceReadJSON(p.unitPath(), &unit); err != nil {
+		return nil, err
+	}
+	result := referenceDocument{"unit_ref": input["unit_ref"], "observed_at": now}
+	switch capability {
+	case "execution.unit.inspect":
+		result["state"] = unit.State
+		result["runtime_id"] = unit.runtimeID()
+		return result, nil
+	case "execution.unit.start":
+		return p.changeUnit(unit, result, "stopped", "running")
+	case "execution.unit.graceful_stop":
+		return p.changeUnit(unit, result, "running", "stopped")
+	default:
+		return nil, fmt.Errorf("unexpected execution capability %q", capability)
+	}
+}
+
+func (p *referenceProvider) createUnit(input referenceDocument, now string) (referenceDocument, error) {
+	if input["start"] != false {
+		return nil, errors.New("unit creation must not start the unit")
+	}
+	if err := referenceWriteJSON(p.unitPath(), referenceUnitState{State: "stopped"}); err != nil {
+		return nil, err
+	}
+	return referenceDocument{"unit_ref": input["unit_ref"], "target": input["target"], "release_id": referenceRelease,
+		"definition_checksum": referenceArtifactChecksum(), "outcome": "created", "state": "stopped",
+		"started_by_request": false, "persistent_data_preserved": true, "observed_at": now}, nil
+}
+
+func (p *referenceProvider) changeUnit(unit referenceUnitState, result referenceDocument, from, to string) (referenceDocument, error) {
+	if unit.State != from {
+		return nil, fmt.Errorf("cannot transition scripted unit from %q to %q, current state %q", from, to, unit.State)
+	}
+	unit.State = to
+	if to == "running" {
+		unit.Starts++
+	}
+	if err := referenceWriteJSON(p.unitPath(), unit); err != nil {
+		return nil, err
+	}
+	result["state"] = unit.State
+	result["outcome"] = "completed"
+	return result, nil
+}
+
+func (p *referenceProvider) game(capability string, input referenceDocument, now string) (referenceDocument, error) {
+	switch capability {
+	case "game.install":
+		checksum := referenceArtifactChecksum()
+		return referenceDocument{"target": input["target"], "release_id": referenceRelease, "outcome": "installed",
+			"artifact_verification": "verified", "installation_started": true, "observed_at": now,
+			"artifact_results": []referenceDocument{{
+				"artifact_id": "server-jar", "result": "verified", "expected_checksum": checksum, "observed_checksum": checksum,
+			}}}, nil
+	case "game.readiness.check":
+		return p.gameReadiness(now)
+	case "game.save.request":
+		return referenceDocument{"target": input["target"], "release_id": referenceRelease, "outcome": "confirmed", "observed_at": now, "saved_at": now}, nil
+	default:
+		return nil, fmt.Errorf("unexpected game capability %q", capability)
+	}
+}
+
+func (p *referenceProvider) gameReadiness(now string) (referenceDocument, error) {
+	var unit referenceUnitState
+	if err := referenceReadJSON(p.unitPath(), &unit); err != nil {
+		return nil, err
+	}
+	if unit.State != "running" {
+		return nil, errors.New("a stopped fixture runtime cannot be ready")
+	}
+	return referenceDocument{"server_id": referenceServer, "environment_id": referenceEnvironment, "instance_ref": referenceInstance(),
+		"game_release_id": referenceRelease, "observed_at": now, "runtime_id": unit.runtimeID(),
+		"check_results": []referenceDocument{{"check_id": referenceCheck, "check_version": "1", "result": "pass", "observed_at": now}}}, nil
+}
+
+func referenceFileExists(directory, filename string) bool {
+	_, err := os.Stat(filepath.Join(directory, filename))
+	return err == nil
+}
+
+func referenceReadJSON(path string, value any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, value)
+}
+
+func referenceWriteJSON(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	// Close the staged data before publishing it. A different process can
+	// observe the file only after the complete fixture state is available.
+	temporary := path + ".tmp"
+	if err := os.WriteFile(temporary, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(temporary, path)
+}
+
+// TestReferenceProviderTransportRetainsVM exercises the fixture process and
+// protocol schema checks independently from Runtime.Build. That makes it
+// runnable on Windows, where Build's process preflight uses Unix mode bits.
+func TestReferenceProviderTransportRetainsVM(t *testing.T) {
+	fixture := newFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	registry, closeFirst := startReferenceProviderTransport(t, ctx, fixture)
+	resourceKey := "gsc-" + strings.Repeat("a", 64)
+	create := referenceDocument{"server_id": referenceServer, "environment_id": referenceEnvironment, "resource_key": resourceKey,
+		"region_id": "region-test", "plan_id": "small", "os": referenceOS()}
+	created := invokeReferenceHosting(t, ctx, registry, "hosting.instance.create", create)
+	if !reflect.DeepEqual(created["instance_ref"], referenceInstance()) {
+		t.Fatalf("provider create result = %v", created)
+	}
+	closeFirst()
+
+	registry, _ = startReferenceProviderTransport(t, ctx, fixture)
+	found := invokeReferenceHosting(t, ctx, registry, "hosting.instance.find_by_resource_key", referenceDocument{"resource_key": resourceKey})
+	want := []any{referenceDocument{"instance_ref": referenceInstance(), "state": "active"}}
+	if found["resource_key"] != resourceKey || found["inventory_complete"] != true || !reflect.DeepEqual(found["matches"], want) {
+		t.Fatalf("restarted fixture did not report the exact retained VM: %v", found)
+	}
+	unrelated := "gsc-" + strings.Repeat("b", 64)
+	miss := invokeReferenceHosting(t, ctx, registry, "hosting.instance.find_by_resource_key", referenceDocument{"resource_key": unrelated})
+	if !reflect.DeepEqual(miss["matches"], []any{}) {
+		t.Fatalf("lookup of another key unexpectedly found the retained VM: %v", miss)
+	}
+}
+
+func startReferenceProviderTransport(t *testing.T, ctx context.Context, fixture fixture) (*adapter.Registry, func()) {
+	t.Helper()
+	schemas, err := schemaregistry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	process, err := adapterprocess.Start(ctx, schemas, adapterprocess.Config{
+		Path: fixture.executable, Args: []string{"-test.run=^TestHelperReferenceAdapter$"},
+		Env:          []string{referenceAdapterEnv + "=" + referenceHosting, referenceDirectoryEnv + "=" + fixture.dir},
+		ControllerID: "test.controller", ControllerVersion: "test-build",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeProcess := func() {
+		if err := process.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+	closeOnce := sync.OnceFunc(closeProcess)
+	t.Cleanup(closeOnce)
+	registry, err := adapter.NewRegistry(schemas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Register(process); err != nil {
+		t.Fatal(err)
+	}
+	return registry, closeOnce
+}
+
+func invokeReferenceHosting(t *testing.T, ctx context.Context, registry *adapter.Registry, capability string, input referenceDocument) referenceDocument {
+	t.Helper()
+	request := adapter.InvokeRequest{JSONRPC: "2.0", ID: "request-1", Method: "adapter.invoke",
+		Params: adapter.InvokeParams{ProtocolVersion: registry.ProtocolVersion(), Capability: capability, Input: referenceJSON(t, input),
+			RequestContext: adapter.RequestContext{RequestID: "request-1", CorrelationID: "correlation-1",
+				OperationID: "operation-1", StepID: "step-1", IdempotencyKey: "request-key",
+				ServerID: referenceServer, EnvironmentID: referenceEnvironment, Deadline: time.Now().Add(5 * time.Second)}}}
+	reply, err := registry.Invoke(ctx, referenceHosting, request)
+	if err != nil || reply.Result.Outcome != adapter.OutcomeCompleted {
+		t.Fatalf("invoke %s: %v, %s", capability, err, reply.Result.Outcome)
+	}
+	var output referenceDocument
+	if err := json.Unmarshal(reply.Result.Output, &output); err != nil {
+		t.Fatal(err)
+	}
+	return output
+}
