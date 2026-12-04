@@ -107,7 +107,7 @@ func (s *server) initialize(message envelope, frame []byte) error {
 		}
 	}
 	if selected == "" {
-		return s.fail(message.ID, codeServerError, "no mutually supported protocol version", protocolError("adapterprocess.unsupported_protocol_version", "compatibility_failure", "no mutually supported protocol version"))
+		return s.fail(message.ID, codeServerError, "no mutually supported protocol version", protocolError(codeUnsupportedVersion, "compatibility_failure", "no mutually supported protocol version"))
 	}
 	session := make([]byte, 16)
 	if _, err := rand.Read(session); err != nil {
@@ -148,6 +148,10 @@ func (s *server) invoke(message envelope, id string, frame []byte) error {
 	}
 	return writeFrame(s.out, response)
 }
+
+// codeUnsupportedVersion is the protocol error code for a handshake with no
+// mutually supported protocol version (protocol/rpc/errors.md).
+const codeUnsupportedVersion = "core.compatibility.unsupported_version"
 
 func protocolError(code, category, message string) json.RawMessage {
 	encoded, _ := json.Marshal(map[string]any{"code": code, "category": category, "message": message, "retryable": false})
