@@ -176,7 +176,7 @@ func reportStartup(stdout io.Writer, inventory startupInventory, address string)
 func awaitServerExit(ctx context.Context, server *http.Server, serveResult <-chan error) error {
 	select {
 	case err := <-serveResult:
-		if errors.Is(err, http.ErrServerClosed) {
+		if serveEndedCleanly(err) {
 			return nil
 		}
 		return fmt.Errorf("serve management API: %w", err)
@@ -187,12 +187,17 @@ func awaitServerExit(ctx context.Context, server *http.Server, serveResult <-cha
 			_ = server.Close()
 			return fmt.Errorf("shut down management API: %w", err)
 		}
-		err := <-serveResult
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := <-serveResult; !serveEndedCleanly(err) {
 			return fmt.Errorf("serve management API: %w", err)
 		}
 		return nil
 	}
+}
+
+// serveEndedCleanly reports whether a serve result means the server stopped
+// without failing: it returned nothing, or it was closed or shut down.
+func serveEndedCleanly(err error) bool {
+	return err == nil || errors.Is(err, http.ErrServerClosed)
 }
 
 // controllerLog writes monitor events as one JSON object per line, which
