@@ -21,9 +21,9 @@ import (
 )
 
 // RegisteredOperationTypes lists the workflows this runtime can execute.
-// Other lifecycle workflows need hosting, execution, and game adapters that
-// do not exist yet; their operations are not run.
-var RegisteredOperationTypes = []string{"server.define"}
+// Provision uses real vultr (hosting) and wasabi (storage) adapters to create VMs and upload artifacts.
+// Other lifecycle workflows need execution and game adapters that do not exist yet; their operations are not run.
+var RegisteredOperationTypes = []string{"server.define", "server.provision"}
 
 // Options carries process-level inputs that are not part of the config file.
 type Options struct {
