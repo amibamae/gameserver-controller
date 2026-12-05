@@ -25,7 +25,7 @@ Thanks for your interest in contributing to Game Server Controller! This guide h
 
 New and changed code should:
 
-- Stay below cyclomatic complexity thresholds (see [CLAUDE.md](../CLAUDE.md))
+- Stay below cyclomatic complexity thresholds (see the code-health section of [CLAUDE.md](https://github.com/amibamae/gameserver-controller/blob/main/CLAUDE.md))
 - Include tests for non-obvious behavior
 - Follow existing naming and formatting conventions
 - Not increase memory footprint without justification
@@ -70,7 +70,7 @@ Before starting work on significant features:
 - Open a discussion in the issues or PR
 - Get maintainer agreement on approach
 - Document design decisions if needed
-- Consider using [docs/ADRs/](../ADRs/) for architecture records
+- Consider using [docs/decisions/](https://github.com/amibamae/gameserver-controller/blob/main/docs/decisions) for architecture records
 
 ### Adding New Adapters
 

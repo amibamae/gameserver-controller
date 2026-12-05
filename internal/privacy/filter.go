@@ -1,6 +1,8 @@
 // Package privacy provides best-effort redaction of common identifiers in log
 // text. It is a denylist filter: it removes the patterns below and nothing
 // else, so it is not a guarantee that filtered text holds no personal data.
+// A Filter can keep known server IP addresses and UUIDs visible, because
+// server data may be shared; player data is still redacted.
 package privacy
 
 import (
@@ -31,12 +33,19 @@ var (
 )
 
 // FilterLog redacts IP addresses, UUIDs, 64 to 96 character hex strings and
-// padded base64 strings in each line of log. Line breaks are preserved.
+// padded base64 strings in each line of log. Line breaks are preserved. It
+// keeps no server values; use NewFilter for that.
 func FilterLog(log []byte) []byte {
+	return (&Filter{}).Apply(log)
+}
+
+// Apply redacts log like FilterLog, except that the server IP addresses and
+// UUIDs given to NewFilter stay visible.
+func (f *Filter) Apply(log []byte) []byte {
 	lines := strings.Split(string(log), "\n")
 	for i, line := range lines {
-		line = ipPattern.ReplaceAllString(line, redacted)
-		line = uuidPattern.ReplaceAllString(line, redacted)
+		line = f.redactIPs(line)
+		line = uuidPattern.ReplaceAllStringFunc(line, f.redactUnlessServerUUID)
 		line = shaPattern.ReplaceAllString(line, redacted)
 		lines[i] = base64Pattern.ReplaceAllString(line, redacted+"${2}")
 	}
