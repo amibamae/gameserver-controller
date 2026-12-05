@@ -32,10 +32,40 @@
 | partial | 44 |
 | gap | 8 |
 | n/a (proposed, not signed off) | 4 |
-| open-PR | 3 (#548: L153; #549: L46, L47) |
+| open-PR | 3 (#548: L153; #549: L46, L47; all merged since, see below) |
 | **total** | **106** |
 
 Only 8 rows have running-controller evidence (L70, L71, L84, L97, L99, L119, L144, L145). The four in the Operations and Management groups run only `server.define`.
+
+## Update after the 2026-12-04 merges
+
+The rows below record status at `a231668`. Since then these pull requests merged to main. Each one changes the status of the rows listed. All new evidence is at the `component` level: none of it runs the composed controller.
+
+| PR | Merge commit | Rows changed |
+|---|---|---|
+| #541 (C17 failure results) | `d7f508a65` | L76 partial → covered (provision, backup and restore failure results pinned). L65 stays partial: more result types are pinned, but not all. |
+| #542 (C18 examples through the runtime registry) | `e70c76320` | L37 partial → covered. L38 stays partial: date-time is now checked through the runtime registry. |
+| #531 (L84 Wasabi redaction) | `ca43a26da` | L84 stays partial: Wasabi errors and results are now proven free of credentials. Other adapters are unchanged. |
+| #548 (session expiry) | `7c050fd1a` | L153 open-PR → covered. |
+| #549 (provision a destroyed server) | `612437522` | L46 and L47 open-PR → covered. The code gap noted in those rows is closed. |
+| #551 (opaque identifiers) | `ea3a7d62a` | L40 gap → covered. |
+| #552 (authentication vectors) | `ce0d2ec4a` | L152 partial → covered. L151 stays partial: the token is refused outside the Authorization header, but TLS-only transport is not tested. |
+| #532 (L135 vector) | `910f56b99` | No status change. It adds a published vector (`backup-game-native-blocks-destroy.json`). |
+| #538 (L140 vector) | `2cf3604e8` | No status change. It adds a published vector (`restore-archive-entry-safety.json`). L140 stays a code gap until a game adapter's restore extraction exists. |
+| #533 (same-VM Paper recovery) | `1840be13e` | No status change. It adds `server.recover` to the protocol and a workflow that is not registered in the runtime. |
+| #546 (lost VM-create result) | `700899be0` | No status change. It adds evidence to an already covered row. |
+| #554 (flaky test fix) | `af9c66d0d` | No status change. It fixes the #548 secret check. |
+
+#532, #538 and #533 added lines to `requirements.md`, so later line numbers shift. Map the rows again on the release candidate commit.
+
+| Status | At `a231668` | After these merges |
+|---|---|---|
+| covered | 47 | 54 |
+| partial | 44 | 41 |
+| gap | 8 | 7 |
+| n/a (proposed, not signed off) | 4 | 4 |
+| open-PR | 3 | 0 |
+| **total** | **106** | **106** |
 
 ### Decisions needed from the owner
 
