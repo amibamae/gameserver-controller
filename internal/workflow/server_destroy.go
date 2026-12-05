@@ -235,14 +235,14 @@ func (w *ServerDestroyWorkflow) verifiedBackup(ctx context.Context, server store
 	return backup, nil
 }
 
-// verifiedBackupBindsServer reports whether the resolved backup is the exact
-// verified backup for the server's current data generation and instance.
+// verifiedBackupBindsServer reports whether the requested backup belongs to the
+// server's configured storage profile, current data generation, and instance.
 func verifiedBackupBindsServer(backup VerifiedServerBackup, server store.LogicalServer, parameters serverDestroyParameters) bool {
 	if !backup.IntegrityVerified || backup.BackupID != parameters.VerifiedBackupID || backup.ServerID != server.ServerID {
 		return false
 	}
 	if backup.EnvironmentID != server.EnvironmentID || backup.StorageProfile != parameters.BackupProfile ||
-		backup.DataGenerationID != server.DataGenerationID {
+		backup.StorageProfile != server.StorageProfile || backup.DataGenerationID != server.DataGenerationID {
 		return false
 	}
 	return equalJSON(backup.SourceInstanceRef, server.InstanceRef)

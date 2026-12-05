@@ -16,7 +16,7 @@ import (
 
 const (
 	destroyTestBackupID   = "backup-destroy-test-001"
-	destroyTestProfile    = "wasabi-test"
+	destroyTestProfile    = "test-storage" // selected by seedStoppedStartTestServer
 	destroyTestApproval   = "approval-destroy-test-001"
 	destroyTestGeneration = "generation-destroy-test-001"
 )
