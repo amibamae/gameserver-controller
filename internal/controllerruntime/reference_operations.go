@@ -14,10 +14,9 @@ import (
 
 const referenceReadinessTTL = time.Minute
 
+// Recovery still needs lifecycle projectors after the last profile is removed.
+// Admission is governed separately by the configured profiles.
 func registerReferenceOperations(definitions *workflow.Definitions, runtime *Runtime, profiles *referenceProfiles) error {
-	if len(profiles.servers) == 0 {
-		return nil
-	}
 	provision, err := workflow.NewServerProvisionWorkflow(runtime.Store, runtime.Store, runtime.Registry, runtime.Schemas, profiles, referenceReadinessTTL)
 	if err != nil {
 		return err
