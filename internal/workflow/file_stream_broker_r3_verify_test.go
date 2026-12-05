@@ -118,18 +118,22 @@ func TestBrokerR3VerifyInvocationSourceNeedsNoBytes(t *testing.T) {
 }
 
 func TestBrokerVerifyInvocationRetainsAllValidationExpectations(t *testing.T) {
-	broker := brokerR3New(t, 16)
-	operation, _ := captureStreamFixture()
+	broker := brokerR3New(t, 64)
+	operation := newBoundBackupValidationOperation(t, newBackupR3Fixture(t, false))
+	step := operationStep(operation, backupValidateStep)
+	step.Status, step.Attempt = protocolstate.StepRunning, 1
 	expectations := []ServerBackupStreamExpectation{
-		brokerR3Expect("world", []byte("world"), 8), brokerR3Expect("players", []byte("players"), 8),
+		{DataSetID: "nether", SizeBytes: 7, MaximumBytes: 7, SHA256: backupR3OtherDigest},
+		{DataSetID: "world", SizeBytes: 32, MaximumBytes: 32, SHA256: backupTestDigest},
 	}
-	step := brokerR3ValidateStep(t, operation, expectations)
 	issue := &streamIssue{operation: operation, step: step, expectations: expectations, direction: brokerR3Source}
 	for _, expectation := range expectations {
 		_, metaPath := brokerR3Paths(t, broker, operation.OperationID, step, expectation.DataSetID)
 		brokerR3WriteRecord(t, metaPath, brokerR3CompleteRecord(broker, operation, step, expectation, false))
 		brokerR3WantResult(t, broker.invocationVerifier(issue, expectation)(), "")
 	}
+	issue.expectations = []ServerBackupStreamExpectation{expectations[1], expectations[0]}
+	brokerR3WantErr(t, broker.invocationVerifier(issue, expectations[0])(), brokerR3ErrGameObject)
 }
 
 // brokerR3Completed holds the arguments of one VerifyStepStreams call.
