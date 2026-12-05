@@ -57,6 +57,31 @@ func TestTerminalReplaySkipsStateDependentPlan(t *testing.T) {
 	expectStored(t, db, 0, 0, "terminal replay")
 }
 
+func TestReplayRejectsFingerprintFromDifferentParameters(t *testing.T) {
+	db, _ := openStore(t)
+	s := customService(t, db, &replayPolicy{}, testPlanner())
+	ctx := context.Background()
+	request := testOperation()
+	first, _, err := s.Accept(ctx, "operator", "key", request)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	changed := request
+	changed.RequestFingerprint = first.Record.RequestFingerprint
+	changed.RequestSnapshot.Parameters = json.RawMessage(`{"plan":"changed"}`)
+	got, replayed, err := s.Accept(ctx, "operator", "key", changed)
+	const want = "invalid operation request: supplied request fingerprint does not match validated parameters"
+	if !errors.Is(err, ErrFingerprintMismatch) || err.Error() != want || replayed || got.Record.OperationID != "" {
+		t.Fatalf("mismatched fingerprint returned operation %q, replayed=%v, err=%v", got.Record.OperationID, replayed, err)
+	}
+	still, err := db.GetOperation(first.Record.OperationID)
+	if err != nil || still.Revision != first.Revision {
+		t.Fatalf("rejected replay changed the retained operation: revision=%d, err=%v", still.Revision, err)
+	}
+	expectStored(t, db, 1, 1, "rejected replay with mismatched fingerprint")
+}
+
 func TestReplayWhenConcurrentAcceptanceChangesPlanningState(t *testing.T) {
 	db, _ := openStore(t)
 	winner := newTestService(t, db, defaultKeyring(t))
