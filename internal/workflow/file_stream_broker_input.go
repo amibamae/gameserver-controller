@@ -72,14 +72,7 @@ func validateGameStreamInput(input map[string]any, operation store.OperationReco
 		return errors.New("game validation stream is not bound to its operation and environment")
 	}
 	if len(step.InputBindings) > 0 {
-		bound, _, err := expectedBoundValidationBackupStreams(operation, effectiveStepInput(step))
-		if err != nil {
-			return err
-		}
-		if !slices.Equal(bound, expectations) {
-			return errors.New("game validation stream is not bound to the corresponding exact manifest object")
-		}
-		return nil
+		return validateBoundGameStreamInput(operation, step, expectations)
 	}
 	objects := asAnySlice(asStringMap(input["manifest"])["objects"])
 	streams := asAnySlice(input["object_streams"])
@@ -90,6 +83,17 @@ func validateGameStreamInput(input map[string]any, operation store.OperationReco
 		if !manifestObjectBound(asStringMap(objects[index]), asStringMap(streams[index]), expectation) {
 			return errors.New("game validation stream is not bound to the corresponding exact manifest object")
 		}
+	}
+	return nil
+}
+
+func validateBoundGameStreamInput(operation store.OperationRecord, step store.OperationStep, expectations []ServerBackupStreamExpectation) error {
+	bound, _, err := expectedBoundValidationBackupStreams(operation, effectiveStepInput(step))
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(bound, expectations) {
+		return errors.New("game validation stream is not bound to the corresponding exact manifest object")
 	}
 	return nil
 }

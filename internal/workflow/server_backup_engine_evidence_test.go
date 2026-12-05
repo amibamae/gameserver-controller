@@ -389,7 +389,11 @@ func assertBackupEngineManifest(t *testing.T, manifest map[string]any) {
 	if len(objects) != 1 {
 		t.Fatalf("manifest records %d objects, want 1", len(objects))
 	}
-	object := asStringMap(objects[0])
+	assertBackupEngineManifestObject(t, asStringMap(objects[0]))
+}
+
+func assertBackupEngineManifestObject(t *testing.T, object map[string]any) {
+	t.Helper()
 	if !reflect.DeepEqual(object["object_ref"], backupEngineObject()) || object["checksum"] != backupEngineChecksum()["digest"] {
 		t.Fatalf("manifest object is not bound to the exact stored version and SHA-256: %v", object)
 	}
