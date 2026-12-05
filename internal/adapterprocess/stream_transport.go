@@ -47,7 +47,7 @@ func requiresCompletedLocalStreams(capability string, result adapter.InvokeResul
 		return false
 	}
 	var outcome struct {
-		Capture    string `json:"outcome"`
+		Game       string `json:"outcome"`
 		Upload     string `json:"upload_state"`
 		Readback   string `json:"transfer_state"`
 		Validation string `json:"validation_result"`
@@ -56,8 +56,8 @@ func requiresCompletedLocalStreams(capability string, result adapter.InvokeResul
 		return true
 	}
 	switch capability {
-	case "game.backup.capture":
-		return !slices.Contains([]string{"rejected", "outcome_unknown"}, outcome.Capture)
+	case "game.backup.capture", "game.restore", "game.migrate":
+		return !slices.Contains([]string{"rejected", "outcome_unknown"}, outcome.Game)
 	case "storage.object.put":
 		return !slices.Contains([]string{"not_uploaded", "unknown"}, outcome.Upload)
 	case "storage.object.get":

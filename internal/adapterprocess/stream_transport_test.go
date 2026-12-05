@@ -41,6 +41,8 @@ func TestLocalStreamsDistinguishCompletionFromTypedRefusal(t *testing.T) {
 		{"game.backup.capture", `{"outcome":"captured"}`, true},
 		{"game.backup.capture", `{"outcome":"rejected"}`, false},
 		{"game.backup.capture", `{"outcome":"outcome_unknown"}`, false},
+		{"game.restore", `{"outcome":"rejected"}`, false},
+		{"game.migrate", `{"outcome":"migrated"}`, true},
 		{"storage.object.put", `{"upload_state":"uploaded"}`, true},
 		{"storage.object.put", `{"upload_state":"not_uploaded"}`, false},
 		{"storage.object.get", `{"transfer_state":"complete"}`, true},
