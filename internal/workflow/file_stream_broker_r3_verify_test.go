@@ -30,7 +30,11 @@ func brokerR3ReadbackInvocation(t *testing.T) brokerR3Invocation {
 }
 
 func (c brokerR3Invocation) verify(broker *FileServerBackupTransferBroker) error {
-	return broker.verifyInvocationStream(c.operation, c.step, c.expectation, c.direction, c.storesBytes)
+	issue := &streamIssue{
+		operation: c.operation, step: c.step, direction: c.direction, sink: c.storesBytes,
+		expectations: []ServerBackupStreamExpectation{c.expectation},
+	}
+	return broker.verifyInvocationStream(issue, c.expectation)
 }
 
 func TestBrokerR3VerifyInvocationStreamGuardsAndInput(t *testing.T) {
@@ -111,6 +115,21 @@ func TestBrokerR3VerifyInvocationSourceNeedsNoBytes(t *testing.T) {
 	brokerR3WantResult(t, call.verify(broker), "")
 	call.storesBytes = true
 	brokerR3WantErr(t, call.verify(broker), brokerR3ErrInvocation)
+}
+
+func TestBrokerVerifyInvocationRetainsAllValidationExpectations(t *testing.T) {
+	broker := brokerR3New(t, 16)
+	operation, _ := captureStreamFixture()
+	expectations := []ServerBackupStreamExpectation{
+		brokerR3Expect("world", []byte("world"), 8), brokerR3Expect("players", []byte("players"), 8),
+	}
+	step := brokerR3ValidateStep(t, operation, expectations)
+	issue := &streamIssue{operation: operation, step: step, expectations: expectations, direction: brokerR3Source}
+	for _, expectation := range expectations {
+		_, metaPath := brokerR3Paths(t, broker, operation.OperationID, step, expectation.DataSetID)
+		brokerR3WriteRecord(t, metaPath, brokerR3CompleteRecord(broker, operation, step, expectation, false))
+		brokerR3WantResult(t, broker.invocationVerifier(issue, expectation)(), "")
+	}
 }
 
 // brokerR3Completed holds the arguments of one VerifyStepStreams call.

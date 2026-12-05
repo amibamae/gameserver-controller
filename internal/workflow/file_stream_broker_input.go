@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -18,7 +19,7 @@ func (b *FileServerBackupTransferBroker) validateOperationInput(
 	case "storage.object.put", "storage.object.get":
 		return validateStorageStreamInput(input, operation, step.CapabilityName, expectations)
 	case "game.backup.validate":
-		return validateGameStreamInput(input, operation, expectations)
+		return validateGameStreamInput(input, operation, step, expectations)
 	default:
 		return errors.New("unsupported stream capability")
 	}
@@ -65,10 +66,20 @@ func storageInputBound(input map[string]any, expectations []ServerBackupStreamEx
 
 // validateGameStreamInput checks the operation binding, then that each
 // expectation matches the manifest object and stream at the same index.
-func validateGameStreamInput(input map[string]any, operation store.OperationRecord, expectations []ServerBackupStreamExpectation) error {
+func validateGameStreamInput(input map[string]any, operation store.OperationRecord, step store.OperationStep, expectations []ServerBackupStreamExpectation) error {
 	if stringValueMap(input, "backup_id") != operation.OperationID ||
 		stringValueMap(input, "environment_id") != operation.Target.EnvironmentID {
 		return errors.New("game validation stream is not bound to its operation and environment")
+	}
+	if len(step.InputBindings) > 0 {
+		bound, _, err := expectedBoundValidationBackupStreams(operation, effectiveStepInput(step))
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(bound, expectations) {
+			return errors.New("game validation stream is not bound to the corresponding exact manifest object")
+		}
+		return nil
 	}
 	objects := asAnySlice(asStringMap(input["manifest"])["objects"])
 	streams := asAnySlice(input["object_streams"])

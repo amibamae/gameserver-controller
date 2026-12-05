@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -253,7 +254,7 @@ func (f *backupEngineEvidence) upload(ctx adapter.RequestContext, input map[stri
 	}
 	f.uploaded = bytesFromCapture
 	target := asStringMap(input["target"])
-	object := cloneStringAnyMap(target)
+	object := maps.Clone(target)
 	object["version_id"] = backupEngineVersionID
 	return map[string]any{"target": target, "object_ref": object, "upload_state": "uploaded", "bytes_received": len(bytesFromCapture), "observed_at": now}, nil
 }
