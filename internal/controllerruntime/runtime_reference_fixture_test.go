@@ -141,7 +141,8 @@ func serveReferenceProvider(provider *referenceProvider, schemas *schemaregistry
 		// PipeWriter.CloseWithError always returns nil.
 		_ = writer.CloseWithError(err)
 	}()
-	if err := adapterprocess.Serve(ctx, provider, reader, os.Stdout, options); err != nil {
+	output := referencePausedOutput{ctx: ctx, output: os.Stdout, directory: provider.directory}
+	if err := adapterprocess.Serve(ctx, provider, reader, output, options); err != nil {
 		if ctx.Err() == nil && !referenceFileExists(provider.directory, referenceReleaseFile) {
 			return err
 		}
@@ -172,7 +173,9 @@ func (p *referenceProvider) Invoke(ctx context.Context, request adapter.InvokeRe
 	now := time.Now().UTC()
 	result, err := p.observe(ctx, capability, input, now.Format(time.RFC3339Nano))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		if ctx.Err() == nil && !errors.Is(err, io.ErrClosedPipe) {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		return adapter.InvokeResponse{}, err
 	}
 	output, err := json.Marshal(result)
@@ -290,7 +293,7 @@ func (p *referenceProvider) awaitRelease(ctx context.Context) error {
 		case <-ticker.C:
 		}
 	}
-	return nil
+	return io.ErrClosedPipe
 }
 
 type referenceUnitState struct {

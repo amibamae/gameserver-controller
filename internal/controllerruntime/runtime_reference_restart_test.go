@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -233,6 +234,60 @@ func cleanupReferenceCrashProcess(t *testing.T, child *exec.Cmd, directory strin
 
 func releaseReferenceProvider(directory string) error {
 	return os.WriteFile(filepath.Join(directory, referenceReleaseFile), nil, 0o600)
+}
+
+// referencePausedOutput keeps real framing while the controller is alive.
+// FD 1 may receive SIGPIPE on Unix when the other process has died.
+type referencePausedOutput struct {
+	ctx       context.Context
+	output    io.Writer
+	directory string
+}
+
+func (w referencePausedOutput) Write(data []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if referenceFileExists(w.directory, referenceReleaseFile) {
+		return 0, io.ErrClosedPipe
+	}
+	return w.output.Write(data)
+}
+
+func TestReferencePausedOutputStopsWithoutWritingToClosedPipe(t *testing.T) {
+	t.Run("transport EOF", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var output strings.Builder
+		writer := referencePausedOutput{ctx: ctx, output: &output, directory: t.TempDir()}
+		if _, err := writer.Write([]byte("initialized")); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		assertReferencePausedOutputClosed(t, writer, context.Canceled)
+		if output.String() != "initialized" {
+			t.Fatalf("cancellation changed the underlying output: %q", output.String())
+		}
+	})
+	t.Run("failed-test cleanup", func(t *testing.T) {
+		var output strings.Builder
+		writer := referencePausedOutput{ctx: context.Background(), output: &output, directory: t.TempDir()}
+		if err := releaseReferenceProvider(writer.directory); err != nil {
+			t.Fatal(err)
+		}
+		assertReferencePausedOutputClosed(t, writer, io.ErrClosedPipe)
+		if output.Len() != 0 {
+			t.Fatalf("release unexpectedly reached the underlying output: %q", output.String())
+		}
+	})
+}
+
+func assertReferencePausedOutputClosed(t *testing.T, writer referencePausedOutput, expected error) {
+	t.Helper()
+	written, err := writer.Write([]byte("unread response"))
+	if written != 0 || !errors.Is(err, expected) {
+		t.Fatalf("closed response channel wrote %d bytes, error %v; want 0 bytes and %v", written, err, expected)
+	}
 }
 
 func waitReferenceMarker(t *testing.T, ctx context.Context, directory, marker, logPath string) string {
