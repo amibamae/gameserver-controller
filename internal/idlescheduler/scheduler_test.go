@@ -183,7 +183,6 @@ func TestFailsClosedOnBadEvidence(t *testing.T) {
 		{"createdAt after now", func(s *Server) { s.CreatedAt = at(60) }, ReasonCreatedAtAfterNow, ""},
 		{"missing idle evidence", func(s *Server) { s.Idle = IdleEvidence{IdleSince: at(10)} }, ReasonMissingIdleEvidence, ""},
 		{"idleSince after now", func(s *Server) { s.Idle.IdleSince = at(59) }, ReasonIdleSinceAfterNow, ""},
-		{"zero idle_shutdown", func(s *Server) { s.IdleShutdown = 0 }, ReasonInvalidIdleShutdown, ""},
 		{"negative idle_shutdown", func(s *Server) { s.IdleShutdown = -time.Minute }, ReasonInvalidIdleShutdown, ""},
 		{
 			"invalid scaling policy",

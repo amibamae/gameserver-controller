@@ -18,6 +18,7 @@ const (
 	ReasonCreatedAtAfterNow    = "created_at_after_now"
 	ReasonMissingIdleEvidence  = "idle_evidence_missing"
 	ReasonIdleSinceAfterNow    = "idle_since_after_now"
+	ReasonIdleShutdownDisabled = "idle_shutdown_disabled"
 	ReasonInvalidIdleShutdown  = "idle_shutdown_invalid"
 	ReasonInvalidScalingPolicy = "scaling_policy_invalid"
 	ReasonRequestFailed        = "shutdown_request_failed"
@@ -42,7 +43,7 @@ var evidenceChecks = []evidenceCheck{
 		return reasonIf(server.Idle.IdleSince.After(now), ReasonIdleSinceAfterNow)
 	},
 	func(server Server, _ time.Time) string {
-		return reasonIf(server.IdleShutdown <= 0, ReasonInvalidIdleShutdown)
+		return reasonIf(server.IdleShutdown < 0, ReasonInvalidIdleShutdown)
 	},
 }
 
@@ -57,6 +58,9 @@ func reasonIf(failed bool, reason string) string {
 // returns a non-empty reason, and for an invalid policy the error, when the
 // scheduler must not decide.
 func admit(server Server, now time.Time) (scalingpolicy.Policy, string, error) {
+	if server.IdleShutdown == 0 {
+		return scalingpolicy.Policy{}, ReasonIdleShutdownDisabled, nil
+	}
 	for _, check := range evidenceChecks {
 		if reason := check(server, now); reason != "" {
 			return scalingpolicy.Policy{}, reason, nil

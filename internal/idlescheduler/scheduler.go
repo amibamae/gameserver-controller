@@ -53,7 +53,8 @@ type Server struct {
 	// means it is unknown.
 	CreatedAt time.Time
 	Idle      IdleEvidence
-	// IdleShutdown is lifecycle.idle_shutdown, the minimum idle time.
+	// IdleShutdown is the minimum idle time set by ConfigureLifecycle.
+	// Zero disables idle shutdown.
 	IdleShutdown time.Duration
 	// Scaling is lifecycle.scaling; Resolve validates it on every tick.
 	Scaling scalingpolicy.Settings
