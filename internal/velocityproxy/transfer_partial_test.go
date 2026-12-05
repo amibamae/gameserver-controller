@@ -1,9 +1,6 @@
 package velocityproxy
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -92,19 +89,20 @@ func TestPublishedPartialResultBindsAndAMisreportedOneDoesNot(t *testing.T) {
 
 func loadPartialTransferVector(t *testing.T) (transferRequest, transferResult) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "protocol", "conformance", "test-vectors", "velocity-transfer-partial-results.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	return loadTransferVector(t, "velocity-transfer-partial-results.json")
+}
+
+// loadTransferVector returns the transfer request and result of a published
+// Velocity transfer vector.
+func loadTransferVector(t *testing.T, name string) (transferRequest, transferResult) {
+	t.Helper()
 	var vector struct {
 		Input struct {
 			Request transferRequest `json:"transfer_request"`
 			Result  transferResult  `json:"transfer_result"`
 		} `json:"input"`
 	}
-	if err := json.Unmarshal(raw, &vector); err != nil {
-		t.Fatal(err)
-	}
+	readVector(t, name, &vector)
 	if len(vector.Input.Result.Results) == 0 {
 		t.Fatal("the vector has no per-session results")
 	}
