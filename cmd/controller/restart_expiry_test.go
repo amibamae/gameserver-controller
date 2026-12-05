@@ -14,6 +14,7 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/authkey"
 	"github.com/amibamae/gameserver-controller/internal/config"
 	"github.com/amibamae/gameserver-controller/internal/controllerruntime"
+	"github.com/amibamae/gameserver-controller/internal/managementapi"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
@@ -60,11 +61,51 @@ func TestAcceptedOperationCompletesAfterRestartWithTheSubmittingKeyRevoked(t *te
 	}
 }
 
+func TestAcceptedOperationCompletesAfterRestartWithTheSubmittingKeyExpired(t *testing.T) {
+	value, configPath := servingConfig(t)
+	// Submit using the real handler's clock seam, then restart with the real
+	// clock. This crosses a key's expiry without sleeping or editing its record.
+	acceptedAt := time.Now().UTC().Add(-time.Hour)
+	submitter, reader := issueRestartExpiryKeys(t, value.Controller.StateStore.Path, acceptedAt)
+	location := acceptWithoutRunningWith(t, value, configPath, submitter.Secret, restartHandlerAt(acceptedAt))
+	client := startTestHTTPS(t, value, configPath)
+	operationURL := "https://" + value.Controller.ManagementAPI.ListenAddress + location
+
+	operation := pollUntilSucceeded(t, client, operationURL, reader.Secret)
+	if operation.OperationID != strings.TrimPrefix(location, "/v1/operations/") || operation.ActorID != submitter.ActorID {
+		t.Fatalf("recovered operation = %q by %q, want %s by %q", operation.OperationID, operation.ActorID, location, submitter.ActorID)
+	}
+	status, body := get(t, client, operationURL, submitter.Secret)
+	const unauthorized = "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401}\n"
+	if status != http.StatusUnauthorized || body != unauthorized {
+		t.Fatalf("expired key returned HTTP %d, want the generic 401 problem", status)
+	}
+}
+
+func restartHandlerAt(now time.Time) func(*controllerruntime.Runtime, config.ManagementAPI) (http.Handler, error) {
+	return func(runtime *controllerruntime.Runtime, management config.ManagementAPI) (http.Handler, error) {
+		manager, err := authkey.NewManager(runtime.Store)
+		if err != nil {
+			return nil, err
+		}
+		return managementapi.NewAPIHandler(managementapi.Config{
+			Store: runtime.Store, Controller: runtime, Authenticator: manager,
+			Audience: management.Audience, ProtocolVersion: runtime.Schemas.ProtocolVersion(),
+			Clock: func() time.Time { return now },
+		})
+	}
+}
+
 // acceptWithoutRunning builds the runtime and management handler as serve
 // does, submits the definition, and closes the runtime without starting its
 // runner, so the accepted operation is left pending in the store. It returns
 // the operation's Location.
 func acceptWithoutRunning(t *testing.T, value config.Config, configPath, secret string) string {
+	t.Helper()
+	return acceptWithoutRunningWith(t, value, configPath, secret, managementHandler)
+}
+
+func acceptWithoutRunningWith(t *testing.T, value config.Config, configPath, secret string, makeHandler func(*controllerruntime.Runtime, config.ManagementAPI) (http.Handler, error)) string {
 	t.Helper()
 	runtime, err := controllerruntime.Build(context.Background(), value, configPath, controllerruntime.Options{
 		CredentialDirectory: os.Getenv("CREDENTIALS_DIRECTORY"), ControllerVersion: buildIdentity,
@@ -72,7 +113,12 @@ func acceptWithoutRunning(t *testing.T, value config.Config, configPath, secret 
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := managementHandler(runtime, value.Controller.ManagementAPI)
+	defer func() {
+		if err := runtime.Close(); err != nil {
+			t.Errorf("close the submission runtime: %v", err)
+		}
+	}()
+	handler, err := makeHandler(runtime, value.Controller.ManagementAPI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,15 +135,45 @@ func acceptWithoutRunning(t *testing.T, value config.Config, configPath, secret 
 	if err != nil || stored.Record.Status != "pending" {
 		t.Fatalf("accepted operation before the restart = %q, %v; want pending", stored.Record.Status, err)
 	}
-	if err := runtime.Close(); err != nil {
-		t.Fatal(err)
-	}
 	return location
 }
 
 // revokeAndIssueReader revokes the submitting key and issues a key for
 // another actor that may only inspect server-1.
 func revokeAndIssueReader(t *testing.T, databasePath, submitterID string) authkey.IssuedKey {
+	t.Helper()
+	var reader authkey.IssuedKey
+	withRestartKeyManager(t, databasePath, func(manager *authkey.Manager) {
+		now := time.Now().UTC()
+		if err := manager.Revoke(submitterID, "operator-security", now); err != nil {
+			t.Fatalf("revoke the submitting key: %v", err)
+		}
+		reader = issueRestartReader(t, manager, now)
+	})
+	return reader
+}
+
+func issueRestartExpiryKeys(t *testing.T, databasePath string, acceptedAt time.Time) (submitter, reader authkey.IssuedKey) {
+	t.Helper()
+	withRestartKeyManager(t, databasePath, func(manager *authkey.Manager) {
+		issued, err := manager.Issue(authkey.IssueRequest{
+			ActorID: "automation", Audience: "controller-test",
+			Scopes: []authkey.Scope{
+				{Permission: "server.define", Environment: "staging", Resource: "server-1"},
+				{Permission: "server.inspect", Environment: "staging", Resource: "server-1"},
+			},
+			CreatedBy: "test", CreatedAt: acceptedAt.Add(-time.Minute), ExpiresAt: acceptedAt.Add(time.Minute),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		submitter = issued
+		reader = issueRestartReader(t, manager, time.Now().UTC())
+	})
+	return submitter, reader
+}
+
+func withRestartKeyManager(t *testing.T, databasePath string, configure func(*authkey.Manager)) {
 	t.Helper()
 	database, err := store.OpenBolt(databasePath)
 	if err != nil {
@@ -112,10 +188,11 @@ func revokeAndIssueReader(t *testing.T, databasePath, submitterID string) authke
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC()
-	if err := manager.Revoke(submitterID, "operator-security", now); err != nil {
-		t.Fatalf("revoke the submitting key: %v", err)
-	}
+	configure(manager)
+}
+
+func issueRestartReader(t *testing.T, manager *authkey.Manager, now time.Time) authkey.IssuedKey {
+	t.Helper()
 	reader, err := manager.Issue(authkey.IssueRequest{
 		ActorID: "auditor", Audience: "controller-test",
 		Scopes:    []authkey.Scope{{Permission: "server.inspect", Environment: "staging", Resource: "server-1"}},
