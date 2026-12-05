@@ -52,6 +52,66 @@ func TestReferenceControllerLifecycle(t *testing.T) {
 	})
 }
 
+func TestReferenceControllerRefusesTargetsWithoutOptIn(t *testing.T) {
+	f := prepareReferenceFixture(t)
+	controller := f.openConfig(t, f.configText(t, false)+referenceOptOutServerYAML())
+	cleanupReferenceController(t, controller)
+
+	for _, operation := range []string{"server.provision", "server.start", "server.stop"} {
+		assertReferenceMixedTargets(t, controller, operation)
+	}
+	assertReferenceOptOutAdmission(t, controller)
+	assertReferenceCalls(t, f.dir, "hosting", []string{})
+	assertReferenceCalls(t, f.dir, "execution", []string{})
+	assertReferenceCalls(t, f.dir, "game", []string{})
+}
+
+func assertReferenceMixedTargets(t *testing.T, controller *Runtime, operation string) {
+	t.Helper()
+	if !controller.SupportsOperation(operation) || !controller.SupportsServerOperation(operation, referenceServer, referenceEnvironment) {
+		t.Errorf("mixed configuration did not advertise %s for the opted-in server", operation)
+	}
+	if controller.SupportsServerOperation(operation, referenceOptOutServer, referenceEnvironment) {
+		t.Errorf("mixed configuration advertised %s for the opted-out server", operation)
+	}
+	if controller.SupportsServerOperation(operation, referenceServer, "unused-production") {
+		t.Errorf("mixed configuration advertised %s in the wrong environment", operation)
+	}
+}
+
+const referenceOptOutServer = "without-reference"
+
+func assertReferenceOptOutAdmission(t *testing.T, controller *Runtime) {
+	t.Helper()
+	const operation = "server.provision"
+	request := referenceProvisionRequest()
+	request["server_id"] = referenceOptOutServer
+	record := store.OperationRecord{
+		OperationType: operation, Target: store.OperationTarget{ServerID: referenceOptOutServer, EnvironmentID: referenceEnvironment},
+		RequestSnapshot: store.RequestSnapshot{OperationType: operation, Parameters: referenceJSON(t, request)},
+	}
+	principal := authkey.Principal{KeyID: "test-key", ActorID: "test-operator", Scopes: []authkey.Scope{
+		{Permission: operation, Environment: referenceEnvironment, Resource: referenceOptOutServer},
+	}}
+	accepted, replayed, err := controller.Accept(context.Background(), principal, "opt-out-key", record)
+	if !errors.Is(err, ErrUnsupportedOperation) || replayed || accepted.Record.OperationID != "" {
+		t.Fatalf("opted-out target provision returned %q, replayed %v, error %v", accepted.Record.OperationID, replayed, err)
+	}
+	scope := store.LogicalServerLockScope(referenceEnvironment, referenceOptOutServer)
+	if lock, err := controller.Store.GetResourceLock(scope); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("opted-out provision left a lock: %+v, %v", lock, err)
+	}
+}
+
+func referenceOptOutServerYAML() string {
+	return fmt.Sprintf(`  - id: %s
+    environment_id: %s
+    adapters: {hosting: %s, storage: %s, execution: %s, game: %s}
+    network: {join_mode: none}
+    lifecycle: {require_verified_backup_before_destroy: true, require_approval_for_destroy: true}
+`, referenceOptOutServer, referenceEnvironment, referenceHosting, referenceStorage, referenceExecution, referenceGame)
+}
+
 func assertReferenceUnsafeRequestsRejected(t *testing.T, ctx context.Context, controller *Runtime, directory string) {
 	t.Helper()
 	request := referenceProvisionRequest()

@@ -60,10 +60,55 @@ func TestReferenceControllerRestartSuspendsAfterDeploymentDrift(t *testing.T) {
 	recovered := assertReferenceRecoveredCreate(t, controller, operationID)
 	controller.StartRunner(ctx, nil)
 	suspended := waitReferenceOperationState(t, ctx, controller, operationID, protocolstate.OperationNeedsOperator)
-	assertReferenceDriftSuspension(t, recovered, suspended)
+	assertReferenceReconciliationSuspension(t, recovered, suspended)
 	assertReferenceLock(t, controller.Store, operationID)
 	assertReferenceUnknownCapacity(t, controller.Store, operationID, providerKey)
-	assertReferenceNoDriftDispatch(t, f.dir, providerKey)
+	assertReferenceNoRestartDispatch(t, f.dir, providerKey)
+}
+
+// TestReferenceControllerRestartSuspendsAfterOptOut proves the last opt-out
+// removes support for new operations while preserving interrupted work.
+func TestReferenceControllerRestartSuspendsAfterOptOut(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	f, operationID, providerKey := prepareReferenceInterruptedCreate(t, ctx)
+
+	withoutOptIn, _, found := strings.Cut(f.configText(t, false), "      reference:\n")
+	if !found {
+		t.Fatal("fixture config has no reference opt-in to remove")
+	}
+	controller := f.openConfig(t, withoutOptIn)
+	cleanupReferenceController(t, controller)
+	assertReferenceOnlyDefineAdvertised(t, controller)
+	assertReferenceOptOutReplayDenied(t, ctx, controller)
+
+	recovered := assertReferenceRecoveredCreate(t, controller, operationID)
+	controller.StartRunner(ctx, nil)
+	suspended := waitReferenceOperationState(t, ctx, controller, operationID, protocolstate.OperationNeedsOperator)
+	assertReferenceReconciliationSuspension(t, recovered, suspended)
+	assertReferenceLock(t, controller.Store, operationID)
+	assertReferenceUnknownCapacity(t, controller.Store, operationID, providerKey)
+	assertReferenceNoRestartDispatch(t, f.dir, providerKey)
+}
+
+func assertReferenceOptOutReplayDenied(t *testing.T, ctx context.Context, controller *Runtime) {
+	t.Helper()
+	record, replayed, err := acceptReferenceOperation(t, ctx, controller, "server.provision", referenceProvisionRequest())
+	if !errors.Is(err, ErrUnsupportedOperation) || replayed || record.Record.OperationID != "" {
+		t.Fatalf("opted-out provision replay returned %q, replayed %v, error %v", record.Record.OperationID, replayed, err)
+	}
+}
+
+func assertReferenceOnlyDefineAdvertised(t *testing.T, controller *Runtime) {
+	t.Helper()
+	if !controller.SupportsOperation("server.define") || !controller.SupportsServerOperation("server.define", referenceServer, referenceEnvironment) {
+		t.Fatal("controller stopped supporting server.define after opting out")
+	}
+	for _, operation := range []string{"server.provision", "server.start", "server.stop", "server.backup", "server.restore", "server.destroy"} {
+		if controller.SupportsOperation(operation) || controller.SupportsServerOperation(operation, referenceServer, referenceEnvironment) {
+			t.Errorf("controller still advertises %s without a configured opt-in", operation)
+		}
+	}
 }
 
 func prepareReferenceInterruptedCreate(t *testing.T, ctx context.Context) (referenceFixture, string, string) {
@@ -78,7 +123,7 @@ func prepareReferenceInterruptedCreate(t *testing.T, ctx context.Context) (refer
 	return f, operationID, providerKey
 }
 
-func assertReferenceDriftSuspension(t *testing.T, recovered, suspended store.OperationRecord) {
+func assertReferenceReconciliationSuspension(t *testing.T, recovered, suspended store.OperationRecord) {
 	t.Helper()
 	if !reflect.DeepEqual(suspended.Steps, recovered.Steps) {
 		t.Fatalf("suspension modified the recovered steps: before %#v, after %#v", recovered.Steps, suspended.Steps)
@@ -101,7 +146,7 @@ func assertReferenceDriftSuspension(t *testing.T, recovered, suspended store.Ope
 	}
 }
 
-func assertReferenceNoDriftDispatch(t *testing.T, directory, providerKey string) {
+func assertReferenceNoRestartDispatch(t *testing.T, directory, providerKey string) {
 	t.Helper()
 	calls := assertReferenceCalls(t, directory, "hosting", []string{"hosting.instance.create"})
 	assertReferenceProviderKey(t, calls[0], providerKey)
