@@ -130,8 +130,14 @@ func requireContinuedWithoutSession(t *testing.T, fixture engineFixture, status 
 	if err != nil {
 		t.Fatal(err)
 	}
-	secret := issued.Secret[strings.LastIndex(issued.Secret, "_")+1:]
-	if strings.Contains(string(encoded), secret) {
+	// The token is "<prefix><hex id>_<base64url secret>". The secret itself
+	// can contain "_", so split after the ID, not at the last underscore: a
+	// short tail can occur in the record by chance.
+	_, secret, found := strings.Cut(issued.Secret, issued.ID+"_")
+	if !found || len(secret) < 40 {
+		t.Fatalf("issued token does not end in a full secret after key ID %q", issued.ID)
+	}
+	if strings.Contains(string(encoded), secret) || strings.Contains(string(encoded), issued.Secret) {
 		t.Fatal("the durable operation record contains the bearer token secret")
 	}
 }
