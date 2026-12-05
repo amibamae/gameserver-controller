@@ -91,12 +91,12 @@ Any save, upload, verification, authorization, or target-check failure stops thi
 
 Hosting providers such as Vultr bill each instance in whole increments (one hour) from creation until it is destroyed. The core uses each instance for the time already charged:
 
-- `idle_shutdown` is the minimum idle time, not the shutdown time. An idle server is backed up and destroyed only in the decision window near the end of its current paid increment (by default minutes 58 to 59 of each hour since creation). Until then it stays up, so returning players reuse it instead of starting a new, separately billed instance.
+- `idle_shutdown` is the minimum idle time, not the shutdown time. An idle server can be selected for shutdown during the decision window (by default minutes 53–55 of each hour since creation). Execution starts only after the window closes and the same instance and idle period are rechecked, with the remaining five minutes reserved for shutdown. Until then it stays up, so returning players reuse it instead of starting a new, separately billed instance.
 - With a server running, adding capacity also waits for that server's decision window. Starting a server when none is running is never delayed.
 - A server whose configured hourly cost is below the owner's threshold skips the window and scales as soon as it is idle.
 - The window only decides *when* the core may start a scaling action. Back up and destroy still runs every check above, and a failed check stops it.
 
-The policy lives in `internal/scalingpolicy` and is configured per server under `lifecycle.scaling` (see [configuration](CONFIGURATION.md#scaling-and-billing)). Hosting adapters may declare their billing increment with the `billing_increment_seconds` descriptor constraint. `internal/idlescheduler` applies it: on each tick it reads every managed server's creation time and idle evidence, calls `ScaleDown`, and when allowed requests the stop, verified backup and destroy sequence through an injected requester, never destroying directly. It fails closed on an unknown creation time, missing idle evidence, an invalid policy or a failed request, and keeps at most one shutdown request in flight per server. Wiring the scheduler into the controller runtime is future work.
+The policy lives in `internal/scalingpolicy` and is configured per server under `lifecycle.scaling` (see [configuration](CONFIGURATION.md#scaling-and-billing)). Hosting adapters may declare their billing increment with the `billing_increment_seconds` descriptor constraint. `internal/idlescheduler` applies it: on each tick it reads every managed server's creation time and idle evidence, calls `ScaleDown`, and for billing-aware servers plans during the decision window and requests the stop, verified backup and destroy sequence only afterward through an injected requester, never destroying directly. It fails closed on an unknown creation time, missing idle evidence, an invalid policy or a failed request, and keeps at most one shutdown request in flight per server. Wiring the scheduler into the controller runtime is future work.
 
 ### Vertical auto-scaling (planned)
 
@@ -122,7 +122,7 @@ The load signals, the forecast's lookback and horizon, the headroom, the hold ti
 | Timing | When it happens | How |
 |---|---|---|
 | `immediate` | As soon as possible, whatever the billing period. | A live migration starts now, outside the decision window. |
-| `end_of_billing_period` | When the server's paid hour ends. | The live migration starts inside the server's decision window (minutes 58–59 by default), so the old server is destroyed before the next hour is billed. |
+| `end_of_billing_period` | When the server's paid hour ends. | The live migration starts inside the server's decision window (minutes 53–55 by default), to leave time to destroy the old server before the next hour is billed. |
 | `next_start` | The next time players start the server. | No migration. The running server is left alone until it stops normally, which is the idle shutdown once everyone has left. The next boot from a lobby join provisions the new plan and restores the newest verified backup. If the server is already stopped, the new plan applies at its next start. |
 
 `immediate` and `end_of_billing_period` use the live migration described above. A migration target on the new plan is provisioned and passes readiness. Players are handed over through the proxy, and the old server's final backup is verified before the exact old server is destroyed. Failure before the handover destroys the migration target, and the live server keeps serving. The usual limits apply: if `migration_targets.enabled` is `false`, or `max_servers` is reached, the request stays pending and shows the reason.

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/backuppolicy"
 	"github.com/amibamae/gameserver-controller/internal/scalingpolicy"
@@ -112,9 +111,8 @@ func validateAdapterProfiles(problems *[]string, profiles []AdapterProfile) map[
 }
 
 func validateServerLifecycleRules(problems *[]string, label string, lifecycle ServerLifecycle) {
-	if lifecycle.IdleShutdown != "" {
-		idle, err := time.ParseDuration(lifecycle.IdleShutdown)
-		requireConfig(problems, err == nil && idle > 0 && idle <= 7*24*time.Hour, label+".lifecycle.idle_shutdown must be greater than zero and no more than 168h")
+	if _, err := lifecycle.IdleShutdownDelay(); err != nil {
+		*problems = append(*problems, label+".lifecycle.idle_shutdown "+err.Error())
 	}
 	if _, err := backuppolicy.Resolve(lifecycle.Backups); err != nil {
 		*problems = append(*problems, label+".lifecycle.backups: "+err.Error())

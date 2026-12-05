@@ -104,7 +104,7 @@ The older `adapters.integration` field is still accepted. If it is set together 
 
 At startup the controller checks every server's network profile against the adapters it registered (see [integrations section 6](../protocol/adapters/integrations.md#6-network-profile-requirements)). A server whose profile needs a capability that no adapter in its environment advertises is reported and cannot be planned; the controller does not skip or emulate the missing step. Only adapters with `implementation: velocity` or `cloudflare` are bound to an environment, so a declared-only or process adapter cannot satisfy a network requirement yet. The workflows that register backends, move players, and update DNS are not wired yet.
 
-Environments are `production`, `staging`, or `testing`. Production declares `production_backup_access: read_write`; staging and testing may declare `none` or `read_only`, never `read_write`. The validator checks these policy declarations but does not enforce access at the storage service. A server must list verified backup and operator approval as destroy prerequisites. The validator checks an optional idle-shutdown duration but does not schedule it. `idle_shutdown` is the minimum time a server must be idle; with the default scaling policy below it is then kept until its next billing decision window.
+Environments are `production`, `staging`, or `testing`. Production declares `production_backup_access: read_write`; staging and testing may declare `none` or `read_only`, never `read_write`. The validator checks these policy declarations but does not enforce access at the storage service. A server must list verified backup and operator approval as destroy prerequisites. `lifecycle.idle_shutdown` defaults to `15m` when omitted or null; a positive duration overrides it, and `disabled` opts out. The scheduler uses this minimum idle time but is not wired into normal controller startup.
 
 ### Scaling and billing
 
@@ -115,13 +115,13 @@ lifecycle:
   idle_shutdown: 15m                   # minimum idle time before shutdown
   scaling:
     billing_increment: 1h              # default
-    decision_window_start: 58m         # default
-    decision_window_end: 59m           # default
+    decision_window_start: 53m         # default
+    decision_window_end: 55m           # default
     hourly_cost: "0.036"               # optional, provider account currency
     ignore_billing_below_hourly_cost: "0.005"   # optional
 ```
 
-While a server is running, the controller adds or removes servers only inside the decision window, measured from the start of each hour the server has run (by default minutes 58 to 59). An idle server is shut down only when it has been idle for at least `idle_shutdown` and the window is open; otherwise it stays up for the rest of the paid hour, and returning players cancel the shutdown. Starting a server when none is running is never delayed, because players are waiting. If `hourly_cost` is below `ignore_billing_below_hourly_cost`, the window is ignored and the server scales as soon as it is idle.
+While a server is running, the controller adds or removes servers only inside the decision window, measured from the start of each hour the server has run (by default from minute 53 inclusive to minute 55 exclusive). When the idle minimum has elapsed inside that window, GSC can plan a shutdown but must not start it before the window closes. At minute 55 it can request shutdown after rechecking the same instance and idle period. A missed decision, returning players, or lost evidence means no shutdown from that plan. Starting a server when none is running is never delayed, because players are waiting. If `hourly_cost` is below `ignore_billing_below_hourly_cost`, the window is ignored and the server scales as soon as it is idle.
 
 #### Planned: vertical auto-scaling and migration target servers
 
@@ -159,7 +159,7 @@ A **migration target server** is the new server a migration moves to. It runs al
 
 Manual scaling needs no configuration. An operator schedules a move to any plan with one of three timings: `immediate`, `end_of_billing_period` or `next_start`. A manual move pauses auto-scaling for that server until it completes, and a per-server command can turn auto-scaling off or on, overriding `scaling.vertical.enabled` until the override is cleared. See [manual scaling](CORE_DESIGN.md#manual-scaling-planned).
 
-Shutting down includes stopping the game, backing up, verifying, and destroying the instance. If that takes longer than the time left in the hour after the window, the next hour is charged; move the window earlier once real shutdown times are known. The validator checks these settings; the controller runtime does not schedule them yet.
+Shutting down includes stopping the game, backing up, verifying, and destroying the instance. With the default policy, minutes 55–60 are reserved for shutdown execution. A plan expires at minute 60 if shutdown did not start. Five minutes is not a guarantee that shutdown will finish before the billing boundary. Move the window earlier if measured shutdown times need more room; never skip backup verification to avoid another billing increment. The validator checks these settings; the controller runtime does not schedule them yet.
 
 Each server may define `lifecycle.backups.schedule` and `lifecycle.backups.retention`. The defaults are every 9 hours and keep the newest five verified backups. Schedule units are `minutes`, `hours`, `days`, `weeks`, `months`, or `years`; month and year intervals use calendar units, anchored to the original schedule date. If a month lacks that day, the occurrence uses that month's last day and later occurrences return to the original day. Set `keep_last: 0` to retain backups indefinitely. The configuration validator checks this policy, but scheduled execution and retention cleanup are not wired into a controller runtime yet. Cleanup must run only after a new backup is verified and must use the normal exact-object authorization and retention checks.
 

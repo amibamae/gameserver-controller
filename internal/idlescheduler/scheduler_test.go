@@ -62,7 +62,7 @@ func (r *fakeRequester) count() int {
 	return len(r.requests)
 }
 
-// idleServer has been empty since minute 10 with the default 58–59 window.
+// idleServer has been empty since minute 10 with the default 53–55 window.
 func idleServer() Server {
 	return Server{
 		ID:           "srv-1",
@@ -109,19 +109,23 @@ func errText(err error) string {
 	return err.Error()
 }
 
-func TestInsideWindowRequestsTheShutdownSequence(t *testing.T) {
-	h := newHarness(t, at(58.5), idleServer())
+func TestDecisionWindowPlansAndExecutionWindowRequestsTheShutdownSequence(t *testing.T) {
+	h := newHarness(t, at(53), idleServer())
+	assertPlan(t, h, 55)
+	h.clock.set(at(54.99))
+	assertPlan(t, h, 55)
+	h.clock.set(at(55))
 	got := h.tickOne(t)
-	want := Outcome{ServerID: "srv-1", ShutdownRequested: true, Reason: "in_decision_window"}
+	want := Outcome{ServerID: "srv-1", ShutdownRequested: true, Reason: ReasonShutdownDue}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("outcome = %+v, want %+v", got, want)
 	}
 	wantRequest := ShutdownRequest{
 		ServerID:       "srv-1",
 		IdempotencyKey: "idle-shutdown:srv-1:1794045600000000000:1794046200000000000",
-		RequestedAt:    at(58.5),
+		RequestedAt:    at(55),
 		Steps:          []Step{StepStop, StepVerifiedBackup, StepDestroy},
-		Reason:         "in_decision_window",
+		Reason:         ReasonShutdownDue,
 	}
 	if !reflect.DeepEqual(h.requester.requests, []ShutdownRequest{wantRequest}) {
 		t.Fatalf("requests = %+v, want %+v", h.requester.requests, wantRequest)
@@ -139,10 +143,11 @@ func TestPolicyDecisionsThatHoldTheServer(t *testing.T) {
 		reason    string
 		notBefore time.Time
 	}{
-		{"outside the window", at(45), at(5), "waiting_for_decision_window", at(58)},
-		{"after the window closes", at(59), at(5), "waiting_for_decision_window", at(118)},
-		{"idle_shutdown not reached", at(58.5), at(40), "not_idle_long_enough", at(118)},
-		{"server has players", at(58.5), time.Time{}, "server_has_players", time.Time{}},
+		{"outside the window", at(45), at(5), "waiting_for_decision_window", at(53)},
+		{"old window is too late", at(58), at(5), "waiting_for_decision_window", at(113)},
+		{"after the window closes", at(55), at(5), "waiting_for_decision_window", at(113)},
+		{"idle_shutdown not reached", at(53.5), at(40), "not_idle_long_enough", at(113)},
+		{"server has players", at(53.5), time.Time{}, "server_has_players", time.Time{}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -183,7 +188,6 @@ func TestFailsClosedOnBadEvidence(t *testing.T) {
 		{"createdAt after now", func(s *Server) { s.CreatedAt = at(60) }, ReasonCreatedAtAfterNow, ""},
 		{"missing idle evidence", func(s *Server) { s.Idle = IdleEvidence{IdleSince: at(10)} }, ReasonMissingIdleEvidence, ""},
 		{"idleSince after now", func(s *Server) { s.Idle.IdleSince = at(59) }, ReasonIdleSinceAfterNow, ""},
-		{"zero idle_shutdown", func(s *Server) { s.IdleShutdown = 0 }, ReasonInvalidIdleShutdown, ""},
 		{"negative idle_shutdown", func(s *Server) { s.IdleShutdown = -time.Minute }, ReasonInvalidIdleShutdown, ""},
 		{
 			"invalid scaling policy",
@@ -196,7 +200,7 @@ func TestFailsClosedOnBadEvidence(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			server := idleServer()
 			test.edit(&server)
-			h := newHarness(t, at(58.5), server)
+			h := newHarness(t, at(53.5), server)
 			got := h.tickOne(t)
 			if got.ShutdownRequested || got.Reason != test.reason || errText(got.Err) != test.err {
 				t.Fatalf("outcome = %+v, want reason %q and error %q without a request", got, test.reason, test.err)
@@ -209,7 +213,7 @@ func TestFailsClosedOnBadEvidence(t *testing.T) {
 }
 
 func TestDuplicateServerIDsFailClosed(t *testing.T) {
-	h := newHarness(t, at(58.5), idleServer(), idleServer())
+	h := newHarness(t, at(53.5), idleServer(), idleServer())
 	report := h.scheduler.Tick(context.Background())
 	for _, outcome := range report.Outcomes {
 		if outcome.ShutdownRequested || outcome.Reason != ReasonDuplicateServerID {
@@ -222,19 +226,21 @@ func TestDuplicateServerIDsFailClosed(t *testing.T) {
 }
 
 func TestInventoryFailureEvaluatesNothing(t *testing.T) {
-	h := newHarness(t, at(58.5), idleServer())
+	h := newHarness(t, at(53.5), idleServer())
 	h.inventory.err = errors.New("store unavailable")
 	report := h.scheduler.Tick(context.Background())
 	if errText(report.Err) != "idle scheduler: list managed servers: store unavailable" {
 		t.Fatalf("report error = %v", report.Err)
 	}
-	if len(report.Outcomes) != 0 || h.requester.count() != 0 || !report.At.Equal(at(58.5)) {
+	if len(report.Outcomes) != 0 || h.requester.count() != 0 || !report.At.Equal(at(53.5)) {
 		t.Fatalf("report = %+v, requests = %d", report, h.requester.count())
 	}
 }
 
 func TestFailedRequestIsNotInFlightAndRetriesWithTheSameKey(t *testing.T) {
-	h := newHarness(t, at(58.2), idleServer())
+	h := newHarness(t, at(53.2), idleServer())
+	assertPlan(t, h, 55)
+	h.clock.set(at(55))
 	h.requester.err = errors.New("workflow engine unavailable")
 	got := h.tickOne(t)
 	if got.ShutdownRequested || got.Reason != ReasonRequestFailed {
@@ -247,7 +253,7 @@ func TestFailedRequestIsNotInFlightAndRetriesWithTheSameKey(t *testing.T) {
 		t.Fatal("a failed request must not be recorded as in flight")
 	}
 	h.requester.err = nil
-	h.clock.set(at(58.7))
+	h.clock.set(at(55.5))
 	if got := h.tickOne(t); !got.ShutdownRequested {
 		t.Fatalf("retry outcome = %+v, want a request", got)
 	}
@@ -258,9 +264,13 @@ func TestFailedRequestIsNotInFlightAndRetriesWithTheSameKey(t *testing.T) {
 }
 
 func TestRepeatedTicksAreIdempotent(t *testing.T) {
-	h := newHarness(t, at(58.1), idleServer())
-	h.tickOne(t)
-	for _, minute := range []float64{58.4, 58.9, 118.5} {
+	h := newHarness(t, at(53.1), idleServer())
+	assertPlan(t, h, 55)
+	h.clock.set(at(55))
+	if got := h.tickOne(t); !got.ShutdownRequested {
+		t.Fatalf("execution outcome = %+v, want a request", got)
+	}
+	for _, minute := range []float64{55.4, 58.9, 113.5} {
 		h.clock.set(at(minute))
 		got := h.tickOne(t)
 		want := Outcome{ServerID: "srv-1", Reason: ReasonShutdownInFlight}
@@ -275,13 +285,17 @@ func TestRepeatedTicksAreIdempotent(t *testing.T) {
 	if h.scheduler.InFlight("srv-1") {
 		t.Fatal("srv-1 still in flight after Release")
 	}
+	assertPlan(t, h, 115)
+	h.clock.set(at(115))
 	if got := h.tickOne(t); !got.ShutdownRequested {
-		t.Fatalf("outcome after Release = %+v, want a request", got)
+		t.Fatalf("outcome after Release and a new planning window = %+v, want a request", got)
 	}
 }
 
 func TestConcurrentTicksRequestOnce(t *testing.T) {
-	h := newHarness(t, at(58.5), idleServer())
+	h := newHarness(t, at(53.5), idleServer())
+	assertPlan(t, h, 55)
+	h.clock.set(at(55))
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Add(1)
