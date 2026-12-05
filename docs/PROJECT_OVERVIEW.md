@@ -199,8 +199,8 @@ The `protocol/` directory is organized by concern:
 | `protocol/lifecycle.md` | The server lifecycle state machine |
 | `protocol/operations.md` | Durable operation model: acceptance, idempotency, recovery |
 | `protocol/operation-catalog.md` | The standard operation catalog (`server.start`, `server.stop`, etc.) |
-| `protocol/identity.md` | Identity, capabilities, and trust declarations |
-| `protocol/permissions.md` | Permission model and approval flow |
+| `protocol/security.md` | Trust boundaries, actor identity, authorization scopes, approvals for destructive work, secrets and audit |
+| `protocol/adapters/` | Adapter contracts and capability descriptors, by category |
 | `protocol/conformance/` | Conformance requirements and test vectors |
 
 ### 4.2 Standard operations (the catalog)
