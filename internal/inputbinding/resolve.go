@@ -10,6 +10,10 @@ import (
 	"strings"
 )
 
+// MaxBindingsPerStep matches the operation schema. Backup validation needs
+// one preparation binding and four bindings for each of up to 64 streams.
+const MaxBindingsPerStep = 257
+
 type Binding struct {
 	TargetPointer string `json:"target_pointer"`
 	SourceStepID  string `json:"source_step_id"`
@@ -102,46 +106,63 @@ func Resolve(steps []Step, targetIndex int) (json.RawMessage, error) {
 // ValidatePlan checks binding pointers, source ordering, and target conflicts
 // without requiring the source steps to have executed yet.
 func ValidatePlan(steps []Step) error {
-	for i, step := range steps {
-		if len(step.Binding) > 100 {
-			return fmt.Errorf("step %q has too many input bindings", step.StepID)
+	earlier := make(map[string]struct{}, len(steps))
+	for _, step := range steps {
+		if err := validateStepBindings(step, earlier); err != nil {
+			return err
 		}
-		targets := make([][]string, 0, len(step.Binding))
-		seen := make(map[string]struct{}, len(step.Binding))
-		for j, binding := range step.Binding {
-			if len(binding.TargetPointer) > 1024 || len(binding.SourcePointer) > 1024 || binding.SourceStepID == "" || len(binding.SourceStepID) > 200 {
-				return fmt.Errorf("step %q binding %d exceeds protocol limits", step.StepID, j)
-			}
-			path, err := pointerTokens(binding.TargetPointer)
-			if err != nil || len(path) == 0 {
-				return fmt.Errorf("step %q binding %d has an invalid target pointer", step.StepID, j)
-			}
-			if _, exists := seen[binding.TargetPointer]; exists {
-				return fmt.Errorf("step %q has a duplicate binding destination", step.StepID)
-			}
-			seen[binding.TargetPointer] = struct{}{}
-			for _, prior := range targets {
-				if prefixPath(prior, path) || prefixPath(path, prior) {
-					return fmt.Errorf("step %q has overlapping binding destinations", step.StepID)
-				}
-			}
-			targets = append(targets, path)
-			if _, err := pointerTokens(binding.SourcePointer); err != nil {
-				return fmt.Errorf("step %q binding %d has an invalid source pointer", step.StepID, j)
-			}
-			sourceIsEarlier := false
-			for priorIndex := 0; priorIndex < i; priorIndex++ {
-				if steps[priorIndex].StepID == binding.SourceStepID {
-					sourceIsEarlier = true
-					break
-				}
-			}
-			if !sourceIsEarlier {
-				return fmt.Errorf("step %q binding source %q is not an earlier step", step.StepID, binding.SourceStepID)
-			}
+		earlier[step.StepID] = struct{}{}
+	}
+	return nil
+}
+
+func validateStepBindings(step Step, earlier map[string]struct{}) error {
+	if len(step.Binding) > MaxBindingsPerStep {
+		return fmt.Errorf("step %q has too many input bindings", step.StepID)
+	}
+	targets := make([][]string, 0, len(step.Binding))
+	seen := make(map[string]struct{}, len(step.Binding))
+	for index, binding := range step.Binding {
+		path, err := checkedBindingTarget(step.StepID, index, binding)
+		if err != nil {
+			return err
+		}
+		if _, exists := seen[binding.TargetPointer]; exists {
+			return fmt.Errorf("step %q has a duplicate binding destination", step.StepID)
+		}
+		if overlapsBindingTarget(path, targets) {
+			return fmt.Errorf("step %q has overlapping binding destinations", step.StepID)
+		}
+		seen[binding.TargetPointer] = struct{}{}
+		targets = append(targets, path)
+		if _, err := pointerTokens(binding.SourcePointer); err != nil {
+			return fmt.Errorf("step %q binding %d has an invalid source pointer", step.StepID, index)
+		}
+		if _, exists := earlier[binding.SourceStepID]; !exists {
+			return fmt.Errorf("step %q binding source %q is not an earlier step", step.StepID, binding.SourceStepID)
 		}
 	}
 	return nil
+}
+
+func checkedBindingTarget(stepID string, index int, binding Binding) ([]string, error) {
+	if len(binding.TargetPointer) > 1024 || len(binding.SourcePointer) > 1024 || binding.SourceStepID == "" || len(binding.SourceStepID) > 200 {
+		return nil, fmt.Errorf("step %q binding %d exceeds protocol limits", stepID, index)
+	}
+	path, err := pointerTokens(binding.TargetPointer)
+	if err != nil || len(path) == 0 {
+		return nil, fmt.Errorf("step %q binding %d has an invalid target pointer", stepID, index)
+	}
+	return path, nil
+}
+
+func overlapsBindingTarget(path []string, targets [][]string) bool {
+	for _, prior := range targets {
+		if prefixPath(prior, path) || prefixPath(path, prior) {
+			return true
+		}
+	}
+	return false
 }
 
 func pointerTokens(pointer string) ([]string, error) {
