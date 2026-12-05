@@ -1,0 +1,136 @@
+{
+  "fixture_id": "security.restore.archive-entry-safety",
+  "protocol_version": "0.21.0-draft",
+  "contract_area": "game.restore",
+  "purpose": "Restore rejects path traversal, absolute paths, unsafe symbolic links, hard-link escapes, device nodes and entries outside the approved data root, and never follows an archive-supplied link. Entries are checked in archive order; any rejected entry makes the restore invalid.",
+  "input": {
+    "archives": [
+      {
+        "archive_id": "safe-world",
+        "approved_data_root": "world",
+        "entries": [
+          {"entry_id": "root", "path": "world/", "type": "directory"},
+          {"entry_id": "level", "path": "world/level.dat", "type": "file"},
+          {"entry_id": "region-dir", "path": "world/region", "type": "directory"},
+          {"entry_id": "region", "path": "world/region/r.0.0.mca", "type": "file"},
+          {"entry_id": "relative-link", "path": "world/current-region", "type": "symlink", "link_target": "region/r.0.0.mca"},
+          {"entry_id": "earlier-file-link", "path": "world/level.dat_old", "type": "hardlink", "link_target": "world/level.dat"}
+        ]
+      },
+      {
+        "archive_id": "leading-parent",
+        "approved_data_root": "world",
+        "entries": [
+          {"entry_id": "escape", "path": "../../etc/cron.d/backdoor", "type": "file"}
+        ]
+      },
+      {
+        "archive_id": "nested-parent",
+        "approved_data_root": "world",
+        "entries": [
+          {"entry_id": "level", "path": "world/level.dat", "type": "file"},
+          {"entry_id": "escape", "path": "world/region/../../../outside.txt", "type": "file"}
+        ]
+      },
+      {
+        "archive_id": "absolute-paths",
+        "approved_data_root": "world",
+        "entries": [
+          {"entry_id": "posix", "path": "/etc/passwd", "type": "file"},
+          {"entry_id": "drive", "path": "C:/Windows/System32/evil.dll", "type": "file"}
+        ]
+      },
+      {
+        "archive_id": "outside-root",
+        "approved_data_root": "world",
+        "entries": [
+          {"entry_id": "level", "path": "world/level.dat", "type": "file"},
+          {"entry_id": "plugin", "path": "plugins/injected.jar", "type": "file"},
+          {"entry_id": "sibling-prefix", "path": "world2/level.dat", "type": "file"}
+        ]
+      },
+      {
+        "archive_id": "unsafe-symlinks",
+        "approved_data_root": "world",
+        "entries": [
+          {"entry_id": "absolute-target", "path": "world/etc", "type": "symlink", "link_target": "/etc"},
+          {"entry_id": "escaping-target", "path": "world/up", "type": "symlink", "link_target": "../../.."},
+          {"entry_id": "sibling-target", "path": "world/plugins", "type": "symlink", "link_target": "../plugins"}
+        ]
+      },
+      {
+        "archive_id": "write-through-safe-link",
+        "approved_data_root": "world",
+        "entries": [
+          {"entry_id": "region-dir", "path": "world/region", "type": "directory"},
+          {"entry_id": "alias", "path": "world/alias", "type": "symlink", "link_target": "region"},
+          {"entry_id": "through-alias", "path": "world/alias/r.0.0.mca", "type": "file"}
+        ]
+      },
+      {
+        "archive_id": "write-through-escaping-link",
+        "approved_data_root": "world",
+        "entries": [
+          {"entry_id": "escape-link", "path": "world/tmp", "type": "symlink", "link_target": "/tmp"},
+          {"entry_id": "payload", "path": "world/tmp/payload.sh", "type": "file"}
+        ]
+      },
+      {
+        "archive_id": "hard-link-escapes",
+        "approved_data_root": "world",
+        "entries": [
+          {"entry_id": "absolute-target", "path": "world/shadow", "type": "hardlink", "link_target": "/etc/shadow"},
+          {"entry_id": "parent-target", "path": "world/outside", "type": "hardlink", "link_target": "../outside.txt"}
+        ]
+      },
+      {
+        "archive_id": "device-nodes",
+        "approved_data_root": "world",
+        "entries": [
+          {"entry_id": "char", "path": "world/null", "type": "char_device"},
+          {"entry_id": "block", "path": "world/disk", "type": "block_device"}
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "archives": [
+      {"archive_id": "safe-world", "valid_restore": true, "rejected_entries": []},
+      {"archive_id": "leading-parent", "valid_restore": false, "rejected_entries": [
+        {"entry_id": "escape", "reason": "path_traversal"}
+      ]},
+      {"archive_id": "nested-parent", "valid_restore": false, "rejected_entries": [
+        {"entry_id": "escape", "reason": "path_traversal"}
+      ]},
+      {"archive_id": "absolute-paths", "valid_restore": false, "rejected_entries": [
+        {"entry_id": "posix", "reason": "absolute_path"},
+        {"entry_id": "drive", "reason": "absolute_path"}
+      ]},
+      {"archive_id": "outside-root", "valid_restore": false, "rejected_entries": [
+        {"entry_id": "plugin", "reason": "outside_data_root"},
+        {"entry_id": "sibling-prefix", "reason": "outside_data_root"}
+      ]},
+      {"archive_id": "unsafe-symlinks", "valid_restore": false, "rejected_entries": [
+        {"entry_id": "absolute-target", "reason": "unsafe_symbolic_link"},
+        {"entry_id": "escaping-target", "reason": "unsafe_symbolic_link"},
+        {"entry_id": "sibling-target", "reason": "unsafe_symbolic_link"}
+      ]},
+      {"archive_id": "write-through-safe-link", "valid_restore": false, "rejected_entries": [
+        {"entry_id": "through-alias", "reason": "link_traversal"}
+      ]},
+      {"archive_id": "write-through-escaping-link", "valid_restore": false, "rejected_entries": [
+        {"entry_id": "escape-link", "reason": "unsafe_symbolic_link"},
+        {"entry_id": "payload", "reason": "link_traversal"}
+      ]},
+      {"archive_id": "hard-link-escapes", "valid_restore": false, "rejected_entries": [
+        {"entry_id": "absolute-target", "reason": "hard_link_escape"},
+        {"entry_id": "parent-target", "reason": "hard_link_escape"}
+      ]},
+      {"archive_id": "device-nodes", "valid_restore": false, "rejected_entries": [
+        {"entry_id": "char", "reason": "device_node"},
+        {"entry_id": "block", "reason": "device_node"}
+      ]}
+    ]
+  },
+  "side_effect_expected": "none"
+}

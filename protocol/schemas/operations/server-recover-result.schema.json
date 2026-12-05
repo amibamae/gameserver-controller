@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gameserver-controller:0.21.0-draft:operations:server-recover-result",
+  "title": "Durable server.recover operation result",
+  "description": "Canonical operation result with typed data for the optional server.recover operation. Success proves a drained backend, a confirmed same-operation game save, a clean in-place restart to a distinct runtime on the same instance, fresh readiness bound to that new runtime, and proxy re-registration only after that readiness.",
+  "allOf": [
+    {
+      "$ref": "urn:gameserver-controller:0.21.0-draft:operations:operation-result"
+    },
+    {
+      "type": "object",
+      "required": ["operation_type", "operation_data"],
+      "properties": {
+        "operation_type": {"const": "server.recover"},
+        "operation_data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "server_id",
+            "environment_id",
+            "instance_ref",
+            "lifecycle_state",
+            "unit_ref",
+            "previous_runtime_id",
+            "runtime_id",
+            "proxy_drain",
+            "game_save",
+            "restart",
+            "readiness_assertion",
+            "proxy_registration"
+          ],
+          "properties": {
+            "server_id": {"type": "string", "minLength": 1, "maxLength": 200},
+            "environment_id": {"type": "string", "minLength": 1, "maxLength": 200},
+            "instance_ref": {"$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"},
+            "lifecycle_state": {"const": "ready"},
+            "unit_ref": {"$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"},
+            "previous_runtime_id": {"type": "string", "minLength": 1, "maxLength": 200},
+            "runtime_id": {"type": "string", "minLength": 1, "maxLength": 200},
+            "proxy_drain": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["backend_id", "outcome", "observed_at"],
+              "properties": {
+                "backend_id": {"type": "string", "minLength": 1, "maxLength": 200},
+                "outcome": {"const": "drained"},
+                "observed_at": {"type": "string", "format": "date-time"}
+              }
+            },
+            "game_save": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["save_step_id", "outcome", "saved_at", "observed_at"],
+              "properties": {
+                "save_step_id": {"type": "string", "minLength": 1, "maxLength": 200},
+                "outcome": {"const": "confirmed"},
+                "saved_at": {"type": "string", "format": "date-time"},
+                "observed_at": {"type": "string", "format": "date-time"}
+              }
+            },
+            "restart": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["outcome", "clean_stop_confirmed", "force_used", "observed_at"],
+              "properties": {
+                "outcome": {"const": "restarted"},
+                "clean_stop_confirmed": {"const": true},
+                "force_used": {"const": false},
+                "observed_at": {"type": "string", "format": "date-time"}
+              }
+            },
+            "readiness_assertion": {"$ref": "urn:gameserver-controller:0.21.0-draft:lifecycle:readiness-assertion"},
+            "proxy_registration": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["backend_id", "outcome", "observed_at"],
+              "properties": {
+                "backend_id": {"type": "string", "minLength": 1, "maxLength": 200},
+                "outcome": {"const": "registered"},
+                "observed_at": {"type": "string", "format": "date-time"}
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
