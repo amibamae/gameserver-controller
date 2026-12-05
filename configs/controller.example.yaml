@@ -65,8 +65,8 @@ servers:
       execution: execution.example
       game: game.paper
     lifecycle:
-      # Off by default. Set a duration (such as 30m) to enable idle shutdown.
-      idle_shutdown: null
+      # Defaults to 15m; use disabled to keep this server running when empty.
+      idle_shutdown: 15m
       require_verified_backup_before_destroy: true
       require_approval_for_destroy: true
       backups:

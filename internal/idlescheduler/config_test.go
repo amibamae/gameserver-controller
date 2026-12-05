@@ -17,9 +17,11 @@ func TestIdleShutdownFromYAML(t *testing.T) {
 		delay   time.Duration
 		reason  string
 	}{
-		{"example default is disabled", "      idle_shutdown: null\n", 0, ReasonIdleShutdownDisabled},
-		{"omitted", "", 0, ReasonIdleShutdownDisabled},
-		{"positive duration", "      idle_shutdown: 30m\n", 30 * time.Minute, "in_decision_window"},
+		{"example default", "      idle_shutdown: 15m\n", 15 * time.Minute, "in_decision_window"},
+		{"omitted uses default", "", 15 * time.Minute, "in_decision_window"},
+		{"null uses default", "      idle_shutdown: null\n", 15 * time.Minute, "in_decision_window"},
+		{"explicit opt-out", "      idle_shutdown: disabled\n", 0, ReasonIdleShutdownDisabled},
+		{"custom duration", "      idle_shutdown: 30m\n", 30 * time.Minute, "in_decision_window"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -68,7 +70,7 @@ func TestConfigureLifecycleRejectsInvalidDelayWithoutChangingPolicy(t *testing.T
 	server := idleServer()
 	policy := config.ServerLifecycle{IdleShutdown: "0s"}
 	err := server.ConfigureLifecycle(policy)
-	const want = "idle scheduler: idle_shutdown must be a positive duration up to 168h, or unset"
+	const want = "idle scheduler: idle_shutdown must be greater than zero and no more than 168h"
 	if errText(err) != want || server.IdleShutdown != 30*time.Minute {
 		t.Fatalf("error = %v, idle delay = %v, want %q and unchanged delay", err, server.IdleShutdown, want)
 	}
@@ -80,7 +82,7 @@ func loadIdleProfile(t *testing.T, setting string) (config.ServerProfile, error)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const line = "      idle_shutdown: null\n"
+	const line = "      idle_shutdown: 15m\n"
 	if !strings.Contains(string(data), line) {
 		t.Fatal("example config is missing the test's idle shutdown setting")
 	}

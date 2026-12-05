@@ -1,23 +1,17 @@
 package idlescheduler
 
 import (
-	"errors"
-	"time"
+	"fmt"
 
 	"github.com/amibamae/gameserver-controller/internal/config"
 )
 
 // ConfigureLifecycle applies the per-server policy from a controller config.
-// An omitted or null idle_shutdown disables automatic shutdown. This does not
-// cancel any shutdown that has already been requested.
+// Disabling idle shutdown does not cancel an already accepted shutdown.
 func (s *Server) ConfigureLifecycle(lifecycle config.ServerLifecycle) error {
-	var delay time.Duration
-	if lifecycle.IdleShutdown != "" {
-		parsed, err := time.ParseDuration(lifecycle.IdleShutdown)
-		if err != nil || parsed <= 0 || parsed > 7*24*time.Hour {
-			return errors.New("idle scheduler: idle_shutdown must be a positive duration up to 168h, or unset")
-		}
-		delay = parsed
+	delay, err := lifecycle.IdleShutdownDelay()
+	if err != nil {
+		return fmt.Errorf("idle scheduler: idle_shutdown %w", err)
 	}
 	s.IdleShutdown = delay
 	s.Scaling = lifecycle.Scaling
