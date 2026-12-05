@@ -60,6 +60,7 @@ type provisionPlanFixture struct {
 	hosting   *fakeadapter.Scripted
 	execution *fakeadapter.Scripted
 	game      *fakeadapter.Scripted
+	path      string // the bolt file, so a test can close and reopen it
 }
 
 func newProvisionPlanFixture(t *testing.T) provisionPlanFixture {
@@ -102,7 +103,8 @@ func newProvisionPlanFixture(t *testing.T) provisionPlanFixture {
 			t.Fatal(err)
 		}
 	}
-	s, err := store.OpenBolt(filepath.Join(t.TempDir(), "controller.db"))
+	path := filepath.Join(t.TempDir(), "controller.db")
+	s, err := store.OpenBolt(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +135,7 @@ func newProvisionPlanFixture(t *testing.T) provisionPlanFixture {
 		t.Fatal(err)
 	}
 	op := store.OperationRecord{OperationID: "provision-test-operation", OperationType: "server.provision", ProtocolVersion: version, Target: store.OperationTarget{ServerID: provisionTestServer, EnvironmentID: provisionTestEnv}, ActorID: "operator-1", IdempotencyKey: "provision-key", RequestFingerprint: "sha256:" + strings.Repeat("2", 64), RequestSnapshot: store.RequestSnapshot{OperationType: "server.provision", Parameters: request}}
-	return provisionPlanFixture{store: s, schemas: schemas, registry: registry, workflow: wf, operation: op, profile: profile, request: request, hosting: hosting, execution: execution, game: game}
+	return provisionPlanFixture{store: s, schemas: schemas, registry: registry, workflow: wf, operation: op, profile: profile, request: request, hosting: hosting, execution: execution, game: game, path: path}
 }
 
 func TestServerProvisionPlanPinsOrderedStepsAndExactBindings(t *testing.T) {

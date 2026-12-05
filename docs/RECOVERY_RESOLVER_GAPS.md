@@ -1,0 +1,24 @@
+# Recovery resolver gaps (issue #425)
+
+**Status:** gap analysis against `origin/main` 09aaa75. Nothing here is implemented. Reference implementation: closed PR #424 (`git fetch origin refs/pull/424/head:refs/remotes/origin/pr-424`). Citations written `#424:path:line` refer to that ref, not to main.
+
+## What main has
+
+- The interface only: `ServerDestroyBackupResolver.ResolveVerifiedServerBackup` (`internal/workflow/server_destroy.go:53-55`) returning `VerifiedServerBackup` (`server_destroy.go:39-48`).
+- The workflow-side checks on the returned struct: `verifiedBackup` (`server_destroy.go:222-236`) and `verifiedBackupBindsServer` (`server_destroy.go:240-249`). They run from `BuildPlan` (`server_destroy_plan.go:66`) and again from `CheckPreconditions` (`server_destroy.go:259`), always before the approval authorizer (`server_destroy_plan.go:70`).
+- Only test doubles implement the interface (`staticDestroyBackupResolver`, `server_destroy_test.go:30`). `NewServerDestroyWorkflow` (`server_destroy.go:117`) has no non-test caller, and `controller serve` registers only `server.define` (`internal/controllerruntime/runtime.go:26`, `runtime_build.go:98`).
+
+The new tests in `internal/workflow/server_destroy_readback_test.go` are therefore **interface-level**. They script a synthetic resolver and prove the workflow refuses when the resolver reports an error, `IntegrityVerified=false`, a zero or partial struct, or a non-offline mode. They do not prove any code detects a corrupt, truncated, wrong-version, or missing object.
+
+## Gaps for a production resolver
+
+1. **No concrete resolver at all.** Nothing derives `IntegrityVerified` from evidence. Reference: `StoredBackupResolver`, `#424:internal/workflow/server_destroy_backup_resolver.go:39` (constructor `:45`, `ResolveVerifiedServerBackup` `:52`).
+2. **No independent readback.** Main's `VerifiedServerBackup` carries a bare boolean; nothing re-reads storage. #424 defines `BackupObjectReader` / `BackupObjectReadback` (`#424:...server_destroy_backup_resolver.go:15-30`) and re-hashes each object in `recheckBackupObject` (`:203-228`), comparing size and SHA-256. Main has `internal/wasabistorage/object_get.go` (adapter capability) but no off-instance reader that hashes the full object outside the adapter's own claim.
+3. **No S3 reader.** #424's `internal/backupintegrity/wasabi.go` (`WasabiReader` `:26`, `Readback` `:57`) is absent from main, as is the AWS SDK use it needs (a THIRD_PARTY_NOTICES.md update goes with it).
+4. **Version pinning is incomplete even in #424.** `WasabiReader.Readback` pins `VersionId` only `if ref.VersionID != ""` (`#424:internal/backupintegrity/wasabi.go:69-70, :80`), and the returned `BackupObjectReadback` has no version field. A manifest object without a version ID is read at "current", which can be overwritten. A production resolver should require a version ID for every object (the adapter already has `RequireVersionIDs`, `internal/wasabistorage/adapter.go:46`), confirm bucket versioning, and reject manifests lacking one.
+5. **Final write boundary.** Main's offline check is just `ConsistencyMode == "offline"` supplied by the resolver (`server_destroy.go:232`). Nothing proves no write happened after the backup. #424 checks a stopped lifecycle boundary and rejects a later lifecycle operation (`#424:...resolver.go:131, :144`, and `docs/RECOVERY_POLICY.md:16` there). Production also needs controller ownership of all world writes and write fencing, which neither main nor #424 provides.
+6. **Binding evidence.** `SourceInstanceRef`, `DataGenerationID` and `StorageProfile` are asserted by the resolver and only compared by the workflow. A resolver must derive them from the persisted completed `server.backup` operation and schema-validated manifest (`#424:...resolver.go:88-131`), not from request parameters.
+7. **Unknown outcomes.** The interface has no tri-state. Timeout, partial read and "unknown" must map to an error. Today the workflow only catches them if the resolver chooses an error or `IntegrityVerified=false`. A zero-value struct with nil error is refused only because the binding check fails (pinned by `TestServerDestroyRefusesUnverifiedOrUnknownReadback`).
+8. **Retention awareness.** Nothing ties a resolved backup to the five-routine / five-pre-rollback retention pools (`docs/MINECRAFT_STAGING.md`), or protects the referenced backup from pruning while a destroy is pending.
+9. **Wiring.** No registration in `controller serve`, no credential resolution for a least-privilege staging Wasabi key (`internal/controllerruntime/adapter_wasabi.go` configures only the adapter), no `server.destroy` operation in `RegisteredOperationTypes`, and destruction must stay disabled by default.
+10. **Live proof.** None of this has run against real storage; see `docs/RECOVERY_STAGING_CHECKLIST.md`, scenario S7.
