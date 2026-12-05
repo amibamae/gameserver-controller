@@ -50,6 +50,8 @@ Reference profiles use `join_mode: none`. For `server.define`, use the server's 
 
 A successful provision starts the game and records readiness. To start that server again, first use the normal graceful stop path. The controller checks the attached instance, installed release and execution unit against the retained typed provision result before it plans a stop or start. Keep that result while its instance remains attached.
 
+Removing the reference profile disables lifecycle submissions and replays for that server. If a provider create was interrupted before the controller could record the result, the controller retains the operation's lock and suspends reconciliation for operator review.
+
 ### Network profile
 
 A server may add a `network` block saying how players reach it. It follows the [network profile requirements](../protocol/adapters/integrations.md#6-network-profile-requirements) in the protocol. Without the block the join mode is `none`.
