@@ -203,6 +203,7 @@ A contributed implementation SHOULD preserve the published protocol meaning. Gen
 - [unknown-provider-outcome.json](test-vectors/unknown-provider-outcome.json)
 - [staging-production-write-denied.json](test-vectors/staging-production-write-denied.json)
 - [backup-stale-generation-blocks-destroy.json](test-vectors/backup-stale-generation-blocks-destroy.json)
+- [backup-game-native-blocks-destroy.json](test-vectors/backup-game-native-blocks-destroy.json)
 - [restore-archive-entry-safety.json](test-vectors/restore-archive-entry-safety.json)
 - [operation-event-sequence.json](test-vectors/operation-event-sequence.json)
 - [operation-event-duplicate-delivery.json](test-vectors/operation-event-duplicate-delivery.json)

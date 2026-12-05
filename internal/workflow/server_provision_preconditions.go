@@ -70,7 +70,7 @@ func (w *ServerProvisionWorkflow) checkProvisionCreate(ctx context.Context, oper
 			return errors.New("provider create requires a complete compatible-backup result")
 		}
 	}
-	initial := server.LifecycleState == protocolstate.ServerUnprovisioned || server.LifecycleState == protocolstate.ServerProvisioning
+	initial := server.LifecycleState == protocolstate.ServerProvisioning || provisionStartRefusal(server, request) == ""
 	if !initial || len(server.InstanceRef) != 0 || step.Attempt != 0 {
 		return errors.New("provider create requires an unprovisioned logical server")
 	}
