@@ -25,8 +25,9 @@ type Step struct {
 }
 
 // Resolve copies bound values from succeeded earlier steps into absent object
-// members in the target step's input template. It never replaces a template
-// value and rejects duplicate or overlapping destinations.
+// members in the target step's input template, including members of objects
+// in existing arrays. It never replaces a template value or extends an array,
+// and it rejects duplicate or overlapping destinations.
 func Resolve(steps []Step, targetIndex int) (json.RawMessage, error) {
 	if targetIndex < 0 || targetIndex >= len(steps) {
 		return nil, errors.New("target step index is out of range")
@@ -207,34 +208,56 @@ func get(value any, path []string) (any, bool) {
 	return value, true
 }
 
+var errTargetParentNotObject = errors.New("target parent is not an object")
+
 func setAbsent(root map[string]any, path []string, value any) error {
-	current := root
+	var current any = root
 	for _, token := range path[:len(path)-1] {
-		next, exists := current[token]
-		if !exists {
-			child := make(map[string]any)
-			current[token] = child
-			current = child
-			continue
+		next, err := bindingTargetChild(current, token)
+		if err != nil {
+			return err
 		}
-		child, ok := next.(map[string]any)
-		if !ok {
-			return errors.New("target parent is not an object")
-		}
-		current = child
+		current = next
+	}
+	parent, ok := current.(map[string]any)
+	if !ok {
+		return errTargetParentNotObject
 	}
 	key := path[len(path)-1]
-	if _, exists := current[key]; exists {
+	if _, exists := parent[key]; exists {
 		return errors.New("target field already has a planned value")
 	}
-	current[key] = value
+	parent[key] = value
 	return nil
+}
+
+func bindingTargetChild(parent any, token string) (any, error) {
+	switch node := parent.(type) {
+	case map[string]any:
+		child, exists := node[token]
+		if !exists {
+			child = make(map[string]any)
+			node[token] = child
+		}
+		return child, nil
+	case []any:
+		index, ok := arrayIndex(token, len(node))
+		if !ok {
+			return nil, errors.New("target array index is invalid")
+		}
+		return node[index], nil
+	default:
+		return nil, errTargetParentNotObject
+	}
 }
 
 func arrayIndex(token string, length int) (int, bool) {
 	if token == "" || (len(token) > 1 && token[0] == '0') {
 		return 0, false
 	}
-	index, err := strconv.Atoi(token)
-	return index, err == nil && index >= 0 && index < length
+	index, err := strconv.ParseUint(token, 10, 64)
+	if err != nil || index >= uint64(length) {
+		return 0, false
+	}
+	return int(index), true
 }
