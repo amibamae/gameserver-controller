@@ -17,11 +17,11 @@ func TestIdleShutdownFromYAML(t *testing.T) {
 		delay   time.Duration
 		reason  string
 	}{
-		{"example default", "      idle_shutdown: 15m\n", 15 * time.Minute, "in_decision_window"},
-		{"omitted uses default", "", 15 * time.Minute, "in_decision_window"},
-		{"null uses default", "      idle_shutdown: null\n", 15 * time.Minute, "in_decision_window"},
+		{"example default", "      idle_shutdown: 15m\n", 15 * time.Minute, ReasonShutdownDue},
+		{"omitted uses default", "", 15 * time.Minute, ReasonShutdownDue},
+		{"null uses default", "      idle_shutdown: null\n", 15 * time.Minute, ReasonShutdownDue},
 		{"explicit opt-out", "      idle_shutdown: disabled\n", 0, ReasonIdleShutdownDisabled},
-		{"custom duration", "      idle_shutdown: 30m\n", 30 * time.Minute, "in_decision_window"},
+		{"custom duration", "      idle_shutdown: 30m\n", 30 * time.Minute, ReasonShutdownDue},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -37,9 +37,13 @@ func TestIdleShutdownFromYAML(t *testing.T) {
 			if server.IdleShutdown != tc.delay {
 				t.Fatalf("idle shutdown delay = %v, want %v", server.IdleShutdown, tc.delay)
 			}
-			h := newHarness(t, at(58.5), server)
-			got := h.tickOne(t)
+			h := newHarness(t, at(53), server)
 			wantRequest := tc.delay > 0
+			if wantRequest {
+				assertPlan(t, h, 55)
+				h.clock.set(at(55))
+			}
+			got := h.tickOne(t)
 			if got.Err != nil || got.Reason != tc.reason || got.ShutdownRequested != wantRequest {
 				t.Fatalf("outcome = %+v, want reason %q and requested %v", got, tc.reason, wantRequest)
 			}

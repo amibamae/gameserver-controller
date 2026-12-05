@@ -4,7 +4,8 @@
 // On every tick the scheduler reads each managed server's creation time and
 // idle evidence from an injected Inventory, asks
 // scalingpolicy.Policy.ScaleDown whether the server may be shut down now,
-// and, when it may, asks an injected ShutdownRequester to run the
+// and, after the decision window closes and eligibility is rechecked, asks
+// an injected ShutdownRequester to run the
 // stop → verified backup → destroy sequence. The scheduler never stops,
 // backs up or destroys a server itself.
 //
@@ -129,7 +130,8 @@ type Scheduler struct {
 	requester ShutdownRequester
 
 	mu       sync.Mutex
-	inFlight map[string]string // server ID -> idempotency key
+	planned  map[string]shutdownPlan // valid only across successful inventory ticks
+	inFlight map[string]string       // server ID -> idempotency key
 }
 
 // New returns a Scheduler over the injected dependencies.
@@ -151,6 +153,8 @@ func (s *Scheduler) Tick(ctx context.Context) Report {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
+	previous := s.planned
+	s.planned = make(map[string]shutdownPlan)
 	servers, err := s.inventory.ManagedServers(ctx)
 	if err != nil {
 		return Report{At: now, Err: fmt.Errorf("idle scheduler: list managed servers: %w", err)}
@@ -158,7 +162,7 @@ func (s *Scheduler) Tick(ctx context.Context) Report {
 	duplicates := duplicateIDs(servers)
 	report := Report{At: now, Outcomes: make([]Outcome, 0, len(servers))}
 	for _, server := range servers {
-		report.Outcomes = append(report.Outcomes, s.evaluate(ctx, server, now, duplicates))
+		report.Outcomes = append(report.Outcomes, s.evaluate(ctx, server, now, duplicates[server.ID], previous[server.ID]))
 	}
 	return report
 }
@@ -180,13 +184,13 @@ func (s *Scheduler) Release(serverID string) {
 	delete(s.inFlight, serverID)
 }
 
-func (s *Scheduler) evaluate(ctx context.Context, server Server, now time.Time, duplicates map[string]bool) Outcome {
+func (s *Scheduler) evaluate(ctx context.Context, server Server, now time.Time, duplicate bool, plan shutdownPlan) Outcome {
 	outcome := Outcome{ServerID: server.ID}
 	if server.ID == "" {
 		outcome.Reason = ReasonMissingServerID
 		return outcome
 	}
-	if duplicates[server.ID] {
+	if duplicate {
 		outcome.Reason = ReasonDuplicateServerID
 		return outcome
 	}
@@ -199,12 +203,7 @@ func (s *Scheduler) evaluate(ctx context.Context, server Server, now time.Time, 
 		outcome.Reason, outcome.Err = reason, err
 		return outcome
 	}
-	decision := policy.ScaleDown(server.CreatedAt, now, server.Idle.IdleSince, server.IdleShutdown)
-	if !decision.Allowed {
-		outcome.Reason, outcome.NotBefore = decision.Reason, decision.NotBefore
-		return outcome
-	}
-	return s.request(ctx, server, now, decision.Reason)
+	return s.evaluatePolicy(ctx, server, now, policy, plan)
 }
 
 func (s *Scheduler) request(ctx context.Context, server Server, now time.Time, reason string) Outcome {
