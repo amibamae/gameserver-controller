@@ -92,10 +92,7 @@ func TestBackendInspectVectorCasesThroughTheAdapter(t *testing.T) {
 // proxy reports the case's response as the backend observation.
 func stagingHarness(t *testing.T, c backendInspectCase) *harness {
 	t.Helper()
-	proxy := ResourceRef{AdapterID: "integration.velocity", EnvironmentID: "staging", ResourceKind: "proxy-instance", ExternalID: "velocity-staging-001"}
-	h := newHarnessFor(t, Config{AdapterID: "integration.velocity", EnvironmentID: "staging", ProxyInstanceRef: proxy}, c.Request.Target.BackendID)
-	h.ips["instance-paper-test-001"] = backendIP
-	h.ips["instance-paper-test-002"] = netip.MustParseAddr("203.0.113.21")
+	h := newStagingHarness(t, c.Request.Target.BackendID)
 	observedRef := c.Response.Target.InstanceRef
 	h.bridge.backends[c.Request.Target.BackendID] = BackendObservation{
 		Registration:   RegistrationState(c.Response.RegistrationState),
@@ -105,6 +102,18 @@ func stagingHarness(t *testing.T, c backendInspectCase) *harness {
 		ActiveSessions: c.Response.ActiveSessionCount,
 		ObservedAt:     c.Response.ObservedAt,
 	}
+	return h
+}
+
+// newStagingHarness builds an adapter for the published vectors' staging
+// environment. backendID resolves by instance IP, and the vectors' two
+// instances have addresses.
+func newStagingHarness(t *testing.T, backendID string) *harness {
+	t.Helper()
+	proxy := ResourceRef{AdapterID: "integration.velocity", EnvironmentID: "staging", ResourceKind: "proxy-instance", ExternalID: "velocity-staging-001"}
+	h := newHarnessFor(t, Config{AdapterID: "integration.velocity", EnvironmentID: "staging", ProxyInstanceRef: proxy}, backendID)
+	h.ips["instance-paper-test-001"] = backendIP
+	h.ips["instance-paper-test-002"] = netip.MustParseAddr("203.0.113.21")
 	return h
 }
 
