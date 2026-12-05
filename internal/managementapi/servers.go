@@ -23,6 +23,7 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/managementauth"
 	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
 	"github.com/amibamae/gameserver-controller/internal/store"
+	"github.com/amibamae/gameserver-controller/internal/workflow"
 )
 
 // Repository is the read side of the state store the routes use.
@@ -376,7 +377,9 @@ func (a *api) accept(w http.ResponseWriter, r *http.Request, principal authkey.P
 		writeProtocolProblem(w, http.StatusConflict, "Conflict", problemIdempotency)
 	case errors.Is(err, store.ErrIdempotencyExpired):
 		writeProtocolProblem(w, http.StatusConflict, "Conflict", problemIdempotencyExpired)
-	case errors.Is(err, store.ErrLogicalServerAlreadyExists), errors.Is(err, store.ErrResourceConflict):
+	case errors.Is(err, store.ErrLogicalServerAlreadyExists),
+		errors.Is(err, store.ErrResourceConflict),
+		errors.Is(err, workflow.ErrLifecycleConflict):
 		writeProtocolProblem(w, http.StatusConflict, "Conflict", problemConflict)
 	case errors.Is(err, store.ErrLogicalServerNotFound):
 		writeProblem(w, http.StatusNotFound, "Not Found")

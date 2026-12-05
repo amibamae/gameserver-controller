@@ -11,6 +11,15 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
+// ErrLifecycleConflict identifies a planning refusal based on the current
+// persisted server state.
+var ErrLifecycleConflict = errors.New("operation conflicts with the current server lifecycle state")
+
+type lifecycleConflict string
+
+func (e lifecycleConflict) Error() string { return string(e) }
+func (e lifecycleConflict) Unwrap() error { return ErrLifecycleConflict }
+
 // plannedRuntimeStep is one row of a runtime lifecycle plan: the step ID, the
 // exact capability it pins and the input it sends. server.start and
 // server.stop describe their plans as tables of these rows.
@@ -154,7 +163,7 @@ func loadPlannedServer(servers store.LifecycleOperationStore, operation store.Op
 	}
 	server := stored.Record
 	if server.LifecycleState != rule.state || len(server.InstanceRef) == 0 {
-		return store.LogicalServer{}, errors.New(rule.stateError)
+		return store.LogicalServer{}, lifecycleConflict(rule.stateError)
 	}
 	if err := bindPlannedInstance(operation.Target.InstanceRef, expectedInstance, server.InstanceRef); err != nil {
 		return store.LogicalServer{}, err

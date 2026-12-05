@@ -45,6 +45,7 @@ type testController struct {
 	keyring    *acceptance.Keyring
 	registered []string
 	network    map[string]bool
+	planner    acceptance.OperationPlanner
 }
 
 func (c *testController) SupportsOperation(t string) bool { return slices.Contains(c.registered, t) }
@@ -65,19 +66,24 @@ func (c *testController) Accept(ctx context.Context, principal authkey.Principal
 	if err != nil {
 		return store.StoredOperation{}, false, err
 	}
-	planner := acceptance.OperationPlanFunc(func(_ context.Context, record store.OperationRecord) ([]store.OperationStep, error) {
-		if record.OperationType == "server.define" {
-			return nil, nil
-		}
-		return []store.OperationStep{{StepID: "step-1", StepType: "adapter.invoke", Status: protocolstate.StepPending,
-			AdapterID: "execution.test", CapabilityName: "execution.unit.start", CapabilityVersion: "1", Input: json.RawMessage(`{}`)}}, nil
-	})
+	planner := c.planner
+	if planner == nil {
+		planner = acceptance.OperationPlanFunc(testOperationPlan)
+	}
 	service, err := acceptance.NewService(c.store, validator, testAuthorizer{principal: principal, controller: c}, acceptance.LogicalServerLockPolicy{}, planner, c.keyring)
 	if err != nil {
 		return store.StoredOperation{}, false, err
 	}
 	record.ProtocolVersion = c.schemas.ProtocolVersion()
 	return service.Accept(ctx, principal.ActorID, key, record)
+}
+
+func testOperationPlan(_ context.Context, record store.OperationRecord) ([]store.OperationStep, error) {
+	if record.OperationType == "server.define" {
+		return nil, nil
+	}
+	return []store.OperationStep{{StepID: "step-1", StepType: "adapter.invoke", Status: protocolstate.StepPending,
+		AdapterID: "execution.test", CapabilityName: "execution.unit.start", CapabilityVersion: "1", Input: json.RawMessage(`{}`)}}, nil
 }
 
 type testAuthorizer struct {

@@ -112,7 +112,7 @@ func (w *ServerProvisionWorkflow) loadProvisionPlan(ctx context.Context, operati
 	}
 	plan.server = stored.Record
 	if plan.server.LifecycleState != protocolstate.ServerUnprovisioned || len(plan.server.InstanceRef) != 0 {
-		return provisionPlan{}, errors.New("server.provision requires an unprovisioned logical server without an attached instance")
+		return provisionPlan{}, lifecycleConflict("server.provision requires an unprovisioned logical server without an attached instance")
 	}
 	if !provisionDefinitionMatches(plan.server, plan.request) {
 		return provisionPlan{}, errors.New("server.provision request does not match the persisted game and execution definition")

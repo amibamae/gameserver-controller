@@ -332,6 +332,20 @@ func TestServerProvisionR3BuildPlanErrors(t *testing.T) {
 	}
 }
 
+func TestProvisionPlanReportsLifecycleConflict(t *testing.T) {
+	f := newProvisionPlanFixture(t)
+	f.workflow.servers = provisionR3Servers{
+		LifecycleOperationStore: f.workflow.servers,
+		change: func(server *store.LogicalServer) {
+			server.LifecycleState = protocolstate.ServerProvisioning
+		},
+	}
+	steps, err := f.workflow.BuildPlan(context.Background(), f.operation)
+	if len(steps) != 0 || !errors.Is(err, ErrLifecycleConflict) {
+		t.Fatalf("provision during provisioning returned %d steps and %v, want lifecycle conflict", len(steps), err)
+	}
+}
+
 // TestServerProvisionR3ValidateProfile pins every rule of
 // validateProvisionProfile against the fixture request.
 func TestServerProvisionR3ValidateProfile(t *testing.T) {
