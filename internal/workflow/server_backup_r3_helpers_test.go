@@ -99,23 +99,31 @@ func backupR3Copy(operation store.OperationRecord) store.OperationRecord {
 
 // newBackupR3Fixture plans a backup of a ready server and records valid
 // outputs for every step. The validation step's input is resolved through
-// ResolveStepInput, as the engine does.
+// the same input bindings as the engine.
 func newBackupR3Fixture(t *testing.T, resume bool) backupR3Fixture {
 	t.Helper()
-	f := newBackupPreconditionFixture(t, resume)
+	return completeBackupR3Fixture(t, newBackupPreconditionFixture(t, resume), resume)
+}
+
+// newLegacyBackupR3Fixture is only for the historical direct resolver and
+// stream expectations, whose planned manifest carried a non-wire dataset ID.
+func newLegacyBackupR3Fixture(t *testing.T, resume bool) backupR3Fixture {
+	t.Helper()
+	return completeBackupR3Fixture(t, newLegacyBackupPreconditionFixture(t, resume), resume)
+}
+
+func completeBackupR3Fixture(t *testing.T, f backupPreconditionFixture, resume bool) backupR3Fixture {
+	t.Helper()
 	operation := backupR3Copy(f.operation)
 	last := backupVerifyStoppedStep
 	if resume {
 		last = backupReadinessStep
 	}
 	completeBackupThrough(t, &operation, last)
-	workflow := backupR3Fixture{backupPreconditionFixture: f}.backupR3Workflow(f.server, backupR3Streams{})
 	index := backupStepIndex(operation, backupValidateStep)
-	resolved, err := workflow.ResolveStepInput(context.Background(), operation, operation.Steps[index])
-	if err != nil {
-		t.Fatalf("resolve validation input: %v", err)
+	if len(operation.Steps[index].InputBindings) == 0 {
+		resolveLegacyBackupR3Validation(t, f, &operation, index)
 	}
-	operation.Steps[index].ResolvedInput = resolved
 	if resume {
 		succeedBackupStep(&operation, backupReadinessStep, backupJSON(t, map[string]any{
 			"server_id": "server-1", "environment_id": "staging", "instance_ref": json.RawMessage(backupTestInstance),
@@ -128,6 +136,16 @@ func newBackupR3Fixture(t *testing.T, resume bool) backupR3Fixture {
 		}))
 	}
 	return backupR3Fixture{backupPreconditionFixture: f, complete: operation}
+}
+
+func resolveLegacyBackupR3Validation(t *testing.T, f backupPreconditionFixture, operation *store.OperationRecord, index int) {
+	t.Helper()
+	workflow := backupR3Fixture{backupPreconditionFixture: f}.backupR3Workflow(f.server, backupR3Streams{})
+	resolved, err := workflow.ResolveStepInput(context.Background(), *operation, operation.Steps[index])
+	if err != nil {
+		t.Fatalf("resolve legacy validation input: %v", err)
+	}
+	operation.Steps[index].ResolvedInput = resolved
 }
 
 // backupR3SetInputField sets (or with nil deletes) one field of the step's

@@ -41,7 +41,7 @@ func backupR3PlannedInput(t *testing.T, f backupR3Fixture, stepID string, extra 
 }
 
 func TestBackupR3ResolveStepInputResults(t *testing.T) {
-	f := newBackupR3Fixture(t, false)
+	f := newLegacyBackupR3Fixture(t, false)
 	objectRef := stepField(operationStep(f.complete, backupR3Upload).Output, "object_ref")
 	checksum := map[string]any{"algorithm": "sha256", "digest": backupTestDigest}
 	manifest := decodeObject(stepField(operationStep(f.operation, backupValidateStep).Input, "manifest"))
@@ -67,7 +67,7 @@ func TestBackupR3ResolveStepInputResults(t *testing.T) {
 }
 
 func TestBackupR3ResolveStepInputGuards(t *testing.T) {
-	f := newBackupR3Fixture(t, false)
+	f := newLegacyBackupR3Fixture(t, false)
 	step := operationStep(f.complete, backupR3Capture)
 	workflow := f.backupR3Workflow(f.server, backupR3Streams{})
 	cancelled, cancel := context.WithCancel(context.Background())
@@ -126,7 +126,7 @@ func TestBackupR3ResolveStepInputRejections(t *testing.T) {
 	const validCapture = `error: data set "world" has no complete, bounded capture output`
 	const validUpload = `error: data set "world" has no exact completed upload`
 	const validReadback = `error: data set "world" has no exact completed storage readback`
-	f := newBackupR3Fixture(t, false)
+	f := newLegacyBackupR3Fixture(t, false)
 	withPlanned := func(stepID, field string, value any) func(*testing.T, *store.OperationRecord) {
 		return func(t *testing.T, o *store.OperationRecord) {
 			backupR3SetStep(o, stepID, func(s *store.OperationStep) {
@@ -232,7 +232,7 @@ func TestBackupR3ResolveStepInputRejections(t *testing.T) {
 }
 
 func TestBackupR3ResolveValidationInputWithoutConsistency(t *testing.T) {
-	f := newBackupR3Fixture(t, false)
+	f := newLegacyBackupR3Fixture(t, false)
 	operation := backupR3Copy(f.complete)
 	backupR3SetStep(&operation, backupValidateStep, func(s *store.OperationStep) {
 		input := decodeObject(s.Input)
@@ -336,7 +336,7 @@ func backupR3StreamOperation(t *testing.T, f backupR3Fixture) store.OperationRec
 }
 
 func TestBackupR3StreamExpectations(t *testing.T) {
-	f := newBackupR3Fixture(t, false)
+	f := newLegacyBackupR3Fixture(t, false)
 	operation := backupR3StreamOperation(t, f)
 	withObjects := func(objects ...any) func(*testing.T, *store.OperationRecord) {
 		return func(t *testing.T, o *store.OperationRecord) {
@@ -381,7 +381,7 @@ func TestBackupR3StreamExpectations(t *testing.T) {
 }
 
 func TestBackupR3StreamTransferChecks(t *testing.T) {
-	f := newBackupR3Fixture(t, false)
+	f := newLegacyBackupR3Fixture(t, false)
 	operation := backupR3StreamOperation(t, f)
 	const schema = "stream broker issued a handle that does not match the registered schema"
 	const unsafe = "stream broker issued a handle with an unsafe direction, bound, or expiry"

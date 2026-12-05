@@ -27,7 +27,7 @@ func TestBackupResolveStepInputTrustedEvidence(t *testing.T) {
 		{backupValidateStep, `"checksum_algorithm"`, "backup validation requires a completed, evidence-bearing preparation"},
 	} {
 		t.Run(tc.step, func(t *testing.T) {
-			f := newBackupPreconditionFixture(t, true)
+			f := newLegacyBackupPreconditionFixture(t, true)
 			w := backupRefactorPreconditionWorkflow(f, protocolstate.ServerBackingUp)
 			step := f.operation.Steps[backupStepIndex(f.operation, tc.step)]
 			operation := backupRefactorOperationThrough(t, f, tc.step)
@@ -53,8 +53,10 @@ func TestBackupBoundResolveUsesImmutableInputBindings(t *testing.T) {
 	operation := backupR3Copy(f.complete)
 	index := backupStepIndex(operation, backupR3Capture)
 	step := operation.Steps[index]
-	step.InputBindings = []inputbinding.Binding{{SourceStepID: backupPrepareStep, SourcePointer: "/preparation_id", TargetPointer: "/preparation_id"}}
-	operation.Steps[index] = step
+	if len(step.InputBindings) == 0 {
+		step.InputBindings = []inputbinding.Binding{{SourceStepID: backupPrepareStep, SourcePointer: "/preparation_id", TargetPointer: "/preparation_id"}}
+		operation.Steps[index] = step
+	}
 	w := f.backupR3Workflow(f.server, backupR3Streams{})
 	resolved, err := w.ResolveStepInput(context.Background(), operation, step)
 	if err != nil || stringValueMap(decodeObject(resolved), "preparation_id") != "preparation-1" {
@@ -155,8 +157,8 @@ func newBoundBackupValidationOperation(t *testing.T, f backupR3Fixture) store.Op
 	})
 	setBackupOutputField(t, &operation, backupPrepareStep, "data_set_ids", ids)
 
-	capture := boundBackupNetherCapture(t, operationStep(operation, backupR3Capture))
-	put := boundBackupNetherUpload(t, operationStep(operation, backupR3Upload))
+	capture := boundBackupNetherCapture(t, operationStep(operation, backupR3Capture), operation.OperationID)
+	put := boundBackupNetherUpload(t, operationStep(operation, backupR3Upload), operation.OperationID, operation.Target.ServerID)
 	validationIndex := backupStepIndex(operation, backupValidateStep)
 	operation.Steps = slices.Insert(operation.Steps, validationIndex, capture, put)
 	step := operationStep(operation, backupValidateStep)
@@ -166,12 +168,12 @@ func newBoundBackupValidationOperation(t *testing.T, f backupR3Fixture) store.Op
 	return operation
 }
 
-func boundBackupNetherCapture(t *testing.T, capture store.OperationStep) store.OperationStep {
+func boundBackupNetherCapture(t *testing.T, capture store.OperationStep, backupID string) store.OperationStep {
 	t.Helper()
 	capture.StepID = backupDataStepID("capture", "nether")
 	input := decodeObject(effectiveStepInput(capture))
 	input["data_set_id"] = "nether"
-	input["capture_id"] = backupCaptureID("backup-plan-false", "nether")
+	input["capture_id"] = backupCaptureID(backupID, "nether")
 	capture.ResolvedInput = backupJSON(t, input)
 	output := decodeObject(capture.Output)
 	output["data_set_id"] = input["data_set_id"]
@@ -182,12 +184,12 @@ func boundBackupNetherCapture(t *testing.T, capture store.OperationStep) store.O
 	return capture
 }
 
-func boundBackupNetherUpload(t *testing.T, put store.OperationStep) store.OperationStep {
+func boundBackupNetherUpload(t *testing.T, put store.OperationStep, backupID, serverID string) store.OperationStep {
 	t.Helper()
 	put.StepID = backupDataStepID("upload", "nether")
 	input := decodeObject(effectiveStepInput(put))
 	target := asStringMap(input["target"])
-	target["key"] = backupObjectKey("server-1", "backup-plan-false", "nether")
+	target["key"] = backupObjectKey(serverID, backupID, "nether")
 	put.ResolvedInput = backupJSON(t, input)
 	output := decodeObject(put.Output)
 	object := asStringMap(output["object_ref"])
