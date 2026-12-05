@@ -1,9 +1,13 @@
 package adapterprocess
 
 import (
+	"encoding/json"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
+
+	"github.com/amibamae/gameserver-controller/internal/adapter"
 )
 
 const (
@@ -34,4 +38,33 @@ func validLocalTransferID(id string) bool {
 
 func outsideLowerHex(character rune) bool {
 	return (character < '0' || character > '9') && (character < 'a' || character > 'f')
+}
+
+// Only successful claims require a completed byte stream. A typed refusal
+// can report a definitive outcome without consuming a transfer.
+func requiresCompletedLocalStreams(capability string, result adapter.InvokeResult) bool {
+	if result.Outcome != adapter.OutcomeCompleted {
+		return false
+	}
+	var outcome struct {
+		Capture    string `json:"outcome"`
+		Upload     string `json:"upload_state"`
+		Readback   string `json:"transfer_state"`
+		Validation string `json:"validation_result"`
+	}
+	if json.Unmarshal(result.Output, &outcome) != nil {
+		return true
+	}
+	switch capability {
+	case "game.backup.capture":
+		return !slices.Contains([]string{"rejected", "outcome_unknown"}, outcome.Capture)
+	case "storage.object.put":
+		return !slices.Contains([]string{"not_uploaded", "unknown"}, outcome.Upload)
+	case "storage.object.get":
+		return !slices.Contains([]string{"partial", "unknown"}, outcome.Readback)
+	case "game.backup.validate":
+		return !slices.Contains([]string{"invalid", "unknown"}, outcome.Validation)
+	default:
+		return true
+	}
 }
