@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/amibamae/gameserver-controller/internal/inputbinding"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -164,6 +167,83 @@ func TestServerBackupBuildPlanRefusals(t *testing.T) {
 	cancel()
 	if _, err := workflow.BuildPlan(cancelled, operation); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled context = %v", err)
+	}
+}
+
+func withBackupPlanDataSets(dataSetIDs []string) backupPlanVariant {
+	return func(w *ServerBackupWorkflow, _ *store.OperationRecord) {
+		resolver := w.profiles.(staticServerBackupProfileResolver)
+		dataSet := resolver.profile.DataSets[0]
+		resolver.profile.DataSets = make([]ServerBackupDataSet, 0, len(dataSetIDs))
+		for _, id := range dataSetIDs {
+			dataSet.DataSetID = id
+			resolver.profile.DataSets = append(resolver.profile.DataSets, dataSet)
+		}
+		w.profiles = resolver
+		adapters := w.adapters.(backupDescriptorRuntime)
+		descriptor := adapters.descriptors["game.fake"]
+		for i, capability := range descriptor.Capabilities {
+			if capability.Name == "game.data.describe" {
+				descriptor.Capabilities[i].Constraints = map[string]any{"persistent_data_sets": []any{map[string]any{
+					"game_release_id": resolver.profile.GameReleaseID, "data_set_ids": dataSetIDs,
+					"supported_consistency_modes": []string{"offline"},
+				}}}
+			}
+		}
+		adapters.descriptors["game.fake"] = descriptor
+	}
+}
+
+func TestServerBackupBuildPlanBindsValidationInPreparationOrder(t *testing.T) {
+	dataSetIDs := []string{"world-nether", "world-main"}
+	steps, err := planBackup(t, false, withBackupPlanDataSets(dataSetIDs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	operation := store.OperationRecord{Steps: steps}
+	if got := backupPlannedDataSetIDs(operation); !slices.Equal(got, dataSetIDs) {
+		t.Fatalf("planned preparation order = %v, want %v", got, dataSetIDs)
+	}
+	bindings := operationStep(operation, backupValidateStep).InputBindings
+	expected := []inputbinding.Binding{
+		{TargetPointer: "/manifest/consistency/evidence", SourceStepID: backupPrepareStep, SourcePointer: "/consistency_evidence"},
+	}
+	for index, id := range dataSetIDs {
+		expected = append(expected, expectedBackupValidationBindings(index, id)...)
+	}
+	if !slices.Equal(bindings, expected) {
+		t.Fatalf("validation bindings = %+v, want %+v", bindings, expected)
+	}
+}
+
+func expectedBackupValidationBindings(index int, dataSetID string) []inputbinding.Binding {
+	capture := backupDataStepID("capture", dataSetID)
+	upload := backupDataStepID("upload", dataSetID)
+	return []inputbinding.Binding{
+		{TargetPointer: fmt.Sprintf("/manifest/objects/%d/size_bytes", index), SourceStepID: capture, SourcePointer: "/size_bytes"},
+		{TargetPointer: fmt.Sprintf("/manifest/objects/%d/checksum", index), SourceStepID: capture, SourcePointer: "/checksum/digest"},
+		{TargetPointer: fmt.Sprintf("/manifest/objects/%d/object_ref", index), SourceStepID: upload, SourcePointer: "/object_ref"},
+		{TargetPointer: fmt.Sprintf("/object_streams/%d/object_ref", index), SourceStepID: upload, SourcePointer: "/object_ref"},
+	}
+}
+
+func TestServerBackupBuildPlanDataSetLimit(t *testing.T) {
+	ids := make([]string, 65)
+	for index := range ids {
+		ids[index] = fmt.Sprintf("world-%d", index)
+	}
+	steps, err := planBackup(t, false, withBackupPlanDataSets(ids[:64]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	validation := operationStep(store.OperationRecord{Steps: steps}, backupValidateStep)
+	if got := len(validation.InputBindings); got != 257 {
+		t.Fatalf("validation binding count = %d, want 257", got)
+	}
+	const want = "trusted backup profile must bind a release, offline consistency, bounded data sets/checks, and the server storage profile"
+	steps, err = planBackup(t, false, withBackupPlanDataSets(ids))
+	if errText(err) != want || steps != nil {
+		t.Fatalf("oversized plan = %d steps, %v; want %q", len(steps), err, want)
 	}
 }
 

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
+
 	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/inputbinding"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
-	"time"
 )
 
 type serverBackupParameters struct {
@@ -182,19 +184,9 @@ var (
 	backupObjectGet       = backupCapabilityRef{adapter.CategoryStorage, "storage.object.get", "storage:object-get-input", "storage:object-get-output", false}
 )
 
-// add appends a step whose input is checked against its capability's input
-// schema now.
-func (p *backupPlanner) add(stepID, adapterID string, capability backupCapabilityRef, input any) error {
-	return p.appendStep(stepID, adapterID, capability, input, false)
-}
-
-// addDynamic appends a step whose input is completed from earlier outputs
-// at dispatch time, so it is not checked against the schema now.
-func (p *backupPlanner) addDynamic(stepID, adapterID string, capability backupCapabilityRef, input any) error {
-	return p.appendStep(stepID, adapterID, capability, input, true)
-}
-
-func (p *backupPlanner) appendStep(stepID, adapterID string, ref backupCapabilityRef, input any, dynamic bool) error {
+// add appends a step and validates its input immediately when no bindings
+// are needed. The engine schema-checks bound inputs after resolving them.
+func (p *backupPlanner) add(stepID, adapterID string, ref backupCapabilityRef, input any, bindings ...inputbinding.Binding) error {
 	capability, err := exactCapability(p.workflow.adapters, adapterID, ref.category, ref.name,
 		"urn:gameserver-controller:"+p.version+":"+ref.input,
 		"urn:gameserver-controller:"+p.version+":"+ref.output, ref.mutating)
@@ -205,7 +197,7 @@ func (p *backupPlanner) appendStep(stepID, adapterID string, ref backupCapabilit
 	if err != nil {
 		return fmt.Errorf("encode %s input: %w", stepID, err)
 	}
-	if !dynamic {
+	if len(bindings) == 0 {
 		if err := p.workflow.schemas.ValidateJSON(capability.InputSchemaURI, encoded); err != nil {
 			return fmt.Errorf("planned %s input does not match its declared capability schema: %w", stepID, err)
 		}
@@ -213,7 +205,7 @@ func (p *backupPlanner) appendStep(stepID, adapterID string, ref backupCapabilit
 	p.steps = append(p.steps, store.OperationStep{
 		StepID: stepID, StepType: capability.Name, Status: protocolstate.StepPending,
 		AdapterID: adapterID, CapabilityName: capability.Name, CapabilityVersion: capability.Version,
-		Input: encoded,
+		Input: encoded, InputBindings: bindings,
 	})
 	return nil
 }
@@ -276,36 +268,57 @@ func (p *backupPlanner) prepareStep() error {
 // dataSetSteps capture, upload and read back each data set in order.
 func (p *backupPlanner) dataSetSteps() error {
 	for _, dataSet := range p.profile.DataSets {
-		objectTarget := p.objectTarget(dataSet.DataSetID)
-		captureInput := map[string]any{
-			"target": p.gameTarget(), "release_id": p.profile.GameReleaseID,
-			"backup_id": p.operation.OperationID, "data_generation_id": p.server.DataGenerationID,
-			"data_set_id": dataSet.DataSetID, "capture_id": backupCaptureID(p.operation.OperationID, dataSet.DataSetID),
-			"consistency_mode": p.profile.ConsistencyMode,
-		}
-		if err := p.addDynamic(backupDataStepID("capture", dataSet.DataSetID), p.server.GameAdapterID, backupCapture, captureInput); err != nil {
-			return err
-		}
-		if err := p.addDynamic(backupDataStepID("upload", dataSet.DataSetID), p.profile.StorageAdapterID, backupObjectPut,
-			map[string]any{"target": objectTarget}); err != nil {
-			return err
-		}
-		if err := p.addDynamic(backupDataStepID("readback", dataSet.DataSetID), p.profile.StorageAdapterID, backupObjectGet,
-			map[string]any{"object_ref": cloneStringAnyMap(objectTarget)}); err != nil {
+		if err := p.addDataSetSteps(dataSet.DataSetID); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+func (p *backupPlanner) addDataSetSteps(dataSetID string) error {
+	captureID := backupDataStepID("capture", dataSetID)
+	uploadID := backupDataStepID("upload", dataSetID)
+	readbackID := backupDataStepID("readback", dataSetID)
+	captureInput := map[string]any{
+		"target": p.gameTarget(), "release_id": p.profile.GameReleaseID,
+		"backup_id": p.operation.OperationID, "data_generation_id": p.server.DataGenerationID,
+		"data_set_id": dataSetID, "capture_id": backupCaptureID(p.operation.OperationID, dataSetID),
+		"consistency_mode": p.profile.ConsistencyMode,
+	}
+	if err := p.add(captureID, p.server.GameAdapterID, backupCapture, captureInput,
+		inputbinding.Binding{TargetPointer: "/preparation_id", SourceStepID: backupPrepareStep, SourcePointer: "/preparation_id"}); err != nil {
+		return err
+	}
+	expectedCapture := backupCapturedObjectBindings(captureID)
+	if err := p.add(uploadID, p.profile.StorageAdapterID, backupObjectPut,
+		map[string]any{"target": p.objectTarget(dataSetID)}, expectedCapture...); err != nil {
+		return err
+	}
+	readbackBindings := append(backupCapturedObjectBindings(captureID), inputbinding.Binding{
+		TargetPointer: "/object_ref", SourceStepID: uploadID, SourcePointer: "/object_ref",
+	})
+	return p.add(readbackID, p.profile.StorageAdapterID, backupObjectGet, map[string]any{}, readbackBindings...)
+}
+
+func backupCapturedObjectBindings(captureID string) []inputbinding.Binding {
+	return []inputbinding.Binding{
+		{TargetPointer: "/expected_size_bytes", SourceStepID: captureID, SourcePointer: "/size_bytes"},
+		{TargetPointer: "/expected_checksum", SourceStepID: captureID, SourcePointer: "/checksum"},
+	}
+}
+
 // validateStep has the game adapter validate the manifest and every object.
 func (p *backupPlanner) validateStep() error {
-	manifestObjects := make([]any, 0, len(p.profile.DataSets))
-	objectStreams := make([]any, 0, len(p.profile.DataSets))
-	for _, dataSet := range p.profile.DataSets {
-		objectRef := cloneStringAnyMap(p.objectTarget(dataSet.DataSetID))
-		manifestObjects = append(manifestObjects, map[string]any{"data_set_id": dataSet.DataSetID, "object_ref": objectRef})
-		objectStreams = append(objectStreams, map[string]any{"object_ref": cloneStringAnyMap(objectRef)})
+	manifestObjects := make([]map[string]any, len(p.profile.DataSets))
+	objectStreams := make([]map[string]any, len(p.profile.DataSets))
+	bindings := make([]inputbinding.Binding, 0, 1+4*len(p.profile.DataSets))
+	bindings = append(bindings, inputbinding.Binding{
+		TargetPointer: "/manifest/consistency/evidence", SourceStepID: backupPrepareStep, SourcePointer: "/consistency_evidence",
+	})
+	for index, dataSet := range p.profile.DataSets {
+		manifestObjects[index] = map[string]any{"checksum_algorithm": "sha256"}
+		objectStreams[index] = map[string]any{}
+		bindings = append(bindings, backupValidationObjectBindings(index, dataSet.DataSetID)...)
 	}
 	manifest := map[string]any{
 		"manifest_version": backupManifestVersion, "backup_id": p.operation.OperationID,
@@ -323,10 +336,23 @@ func (p *backupPlanner) validateStep() error {
 	for _, requirement := range p.profile.ValidationChecks {
 		checkIDs = append(checkIDs, requirement.CheckID)
 	}
-	return p.addDynamic(backupValidateStep, p.server.GameAdapterID, backupValidate, map[string]any{
+	return p.add(backupValidateStep, p.server.GameAdapterID, backupValidate, map[string]any{
 		"backup_id": p.operation.OperationID, "environment_id": p.server.EnvironmentID,
 		"manifest": manifest, "object_streams": objectStreams, "required_check_ids": checkIDs,
-	})
+	}, bindings...)
+}
+
+func backupValidationObjectBindings(index int, dataSetID string) []inputbinding.Binding {
+	manifestPath := fmt.Sprintf("/manifest/objects/%d", index)
+	streamPath := fmt.Sprintf("/object_streams/%d", index)
+	captureID := backupDataStepID("capture", dataSetID)
+	uploadID := backupDataStepID("upload", dataSetID)
+	return []inputbinding.Binding{
+		{TargetPointer: manifestPath + "/size_bytes", SourceStepID: captureID, SourcePointer: "/size_bytes"},
+		{TargetPointer: manifestPath + "/checksum", SourceStepID: captureID, SourcePointer: "/checksum/digest"},
+		{TargetPointer: manifestPath + "/object_ref", SourceStepID: uploadID, SourcePointer: "/object_ref"},
+		{TargetPointer: streamPath + "/object_ref", SourceStepID: uploadID, SourcePointer: "/object_ref"},
+	}
 }
 
 // finishSteps either restart the server and confirm readiness, or confirm
