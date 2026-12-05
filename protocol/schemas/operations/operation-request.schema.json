@@ -8,7 +8,7 @@
   "required": ["operation_type", "parameters"],
   "properties": {
     "operation_type": {
-      "enum": ["server.define", "server.provision", "server.start", "server.stop", "server.backup", "server.restore", "server.destroy"]
+      "enum": ["server.define", "server.provision", "server.start", "server.stop", "server.backup", "server.restore", "server.destroy", "server.recover"]
     },
     "parameters": {"type": "object"},
     "deadline": {"type": "string", "format": "date-time"}
@@ -20,6 +20,7 @@
     {"properties": {"operation_type": {"const": "server.stop"}, "parameters": {"$ref": "urn:gameserver-controller:0.21.0-draft:operations:stop-parameters"}}},
     {"properties": {"operation_type": {"const": "server.backup"}, "parameters": {"$ref": "urn:gameserver-controller:0.21.0-draft:operations:backup-parameters"}}},
     {"properties": {"operation_type": {"const": "server.restore"}, "parameters": {"$ref": "urn:gameserver-controller:0.21.0-draft:operations:restore-parameters"}}},
-    {"properties": {"operation_type": {"const": "server.destroy"}, "parameters": {"$ref": "urn:gameserver-controller:0.21.0-draft:operations:destroy-parameters"}}}
+    {"properties": {"operation_type": {"const": "server.destroy"}, "parameters": {"$ref": "urn:gameserver-controller:0.21.0-draft:operations:destroy-parameters"}}},
+    {"properties": {"operation_type": {"const": "server.recover"}, "parameters": {"$ref": "urn:gameserver-controller:0.21.0-draft:operations:recover-parameters"}}}
   ]
 }

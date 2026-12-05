@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gameserver-controller:0.21.0-draft:operations:recover-parameters",
+  "title": "Server recover parameters",
+  "description": "Opt-in, same-instance recovery of a running game runtime. The request names the exact instance it expects; the controller selects every adapter, unit, release, readiness check set, grace period, and retry budget from a trusted recovery profile. Force stop and instance replacement are not expressible.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["expected_instance_ref"],
+  "properties": {
+    "expected_instance_ref": {"$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"}
+  }
+}
