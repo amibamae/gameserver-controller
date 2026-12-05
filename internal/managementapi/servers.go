@@ -36,7 +36,7 @@ type Repository interface {
 // implemented by *controllerruntime.Runtime.
 type Controller interface {
 	Accept(ctx context.Context, principal authkey.Principal, idempotencyKey string, record store.OperationRecord) (store.StoredOperation, bool, error)
-	SupportsOperation(operationType string) bool
+	SupportsServerOperation(operationType, serverID, environmentID string) bool
 	CheckNetwork(serverID string) error
 	Descriptors() []adapter.Descriptor
 }
@@ -279,6 +279,11 @@ func readOperationRequest(r *http.Request) (operationRequest, bool) {
 	return request, true
 }
 
+func readServerAction(r *http.Request) (operationRequest, bool) {
+	request, valid := readOperationRequest(r)
+	return request, valid && request.OperationType != "server.define" && strings.HasPrefix(request.OperationType, "server.")
+}
+
 func idempotencyKey(r *http.Request) (string, bool) {
 	key := r.Header.Get("Idempotency-Key")
 	return key, idempotencyKeyPattern.MatchString(key)
@@ -333,8 +338,8 @@ func (a *api) submitOperation(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "Not Found")
 		return
 	}
-	request, validBody := readOperationRequest(r)
-	if !validBody || request.OperationType == "server.define" || !strings.HasPrefix(request.OperationType, "server.") {
+	request, validBody := readServerAction(r)
+	if !validBody {
 		writeProtocolProblem(w, http.StatusBadRequest, "Bad Request", problemInvalidRequest)
 		return
 	}
@@ -342,7 +347,7 @@ func (a *api) submitOperation(w http.ResponseWriter, r *http.Request) {
 		writeProtocolProblem(w, http.StatusForbidden, "Forbidden", problemDenied)
 		return
 	}
-	if !a.config.Controller.SupportsOperation(request.OperationType) {
+	if !a.config.Controller.SupportsServerOperation(request.OperationType, server.ServerID, server.EnvironmentID) {
 		writeProtocolProblem(w, http.StatusUnprocessableEntity, "Unprocessable Content", problemUnsupported)
 		return
 	}

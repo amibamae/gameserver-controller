@@ -48,7 +48,9 @@ type testController struct {
 	planner    acceptance.OperationPlanner
 }
 
-func (c *testController) SupportsOperation(t string) bool { return slices.Contains(c.registered, t) }
+func (c *testController) SupportsServerOperation(operationType, _, _ string) bool {
+	return slices.Contains(c.registered, operationType)
+}
 
 func (c *testController) CheckNetwork(serverID string) error {
 	if !c.network[serverID] {
