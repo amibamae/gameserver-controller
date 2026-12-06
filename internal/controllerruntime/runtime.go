@@ -20,11 +20,6 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/workflow"
 )
 
-// RegisteredOperationTypes lists the workflows this runtime can execute.
-// Other lifecycle workflows need hosting, execution, and game adapters that
-// do not exist yet; their operations are not run.
-var RegisteredOperationTypes = []string{"server.define"}
-
 // Options carries process-level inputs that are not part of the config file.
 type Options struct {
 	// CredentialDirectory is systemd's CREDENTIALS_DIRECTORY. It is required
@@ -36,12 +31,14 @@ type Options struct {
 
 // Runtime owns the services built from configuration. Close releases them.
 type Runtime struct {
-	Store     *store.BoltStore
-	Schemas   *schemaregistry.Registry
-	Registry  *adapter.Registry
-	Engine    *workflow.Engine
-	processes []*adapterprocess.Process
-	adapters  []string
+	definitions       *workflow.Definitions
+	referenceProfiles *referenceProfiles
+	Store             *store.BoltStore
+	Schemas           *schemaregistry.Registry
+	Registry          *adapter.Registry
+	Engine            *workflow.Engine
+	processes         []*adapterprocess.Process
+	adapters          []string
 	// unreachableProxies are Velocity adapters whose bridge did not answer at
 	// startup. They are registered, but every proxy call is refused until the
 	// bridge passes its identity check.

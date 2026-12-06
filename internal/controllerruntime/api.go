@@ -33,7 +33,25 @@ func PermissionFor(operationType string) string { return operationType }
 // SupportsOperation reports whether this runtime can run operations of the
 // given type to completion.
 func (r *Runtime) SupportsOperation(operationType string) bool {
-	return slices.Contains(RegisteredOperationTypes, operationType)
+	definition, ok := r.definitions.Lookup(operationType)
+	if operationType == "server.define" {
+		return ok
+	}
+	_, supported := definition.(acceptance.OperationPlanner)
+	return supported && r.referenceProfiles != nil && len(r.referenceProfiles.servers) != 0
+}
+
+// SupportsServerOperation checks support for a particular server, including
+// whether its validated deployment profile opts into reference operations.
+func (r *Runtime) SupportsServerOperation(operationType, serverID, environmentID string) bool {
+	if !r.SupportsOperation(operationType) {
+		return false
+	}
+	if operationType == "server.define" {
+		return true
+	}
+	profile, configured := r.referenceProfiles.servers[serverID]
+	return configured && profile.server.EnvironmentID == environmentID
 }
 
 // Descriptors returns the registered adapter descriptors, sorted by ID.
@@ -84,18 +102,35 @@ func (r *Runtime) Accept(ctx context.Context, principal authkey.Principal, idemp
 }
 
 // plan builds the trusted step plan. server.define has no adapter steps.
-// Other operation types are refused until their workflows are registered,
-// after the network profile check of integrations section 6.
-func (r *Runtime) plan(_ context.Context, record store.OperationRecord) ([]store.OperationStep, error) {
-	if record.OperationType != "server.define" {
-		if err := r.CheckNetwork(record.Target.ServerID); err != nil {
-			return nil, err
-		}
+func (r *Runtime) plan(ctx context.Context, record store.OperationRecord) ([]store.OperationStep, error) {
+	if err := r.checkPlanAvailability(record.OperationType, record.Target); err != nil {
+		return nil, err
 	}
-	if !r.SupportsOperation(record.OperationType) {
+	if record.OperationType == "server.define" {
+		return nil, nil
+	}
+	definition, _ := r.definitions.Lookup(record.OperationType)
+	planner, ok := definition.(acceptance.OperationPlanner)
+	if !ok {
 		return nil, ErrUnsupportedOperation
 	}
-	return nil, nil
+	return planner.BuildPlan(ctx, record)
+}
+
+func (r *Runtime) checkPlanAvailability(operationType string, target store.OperationTarget) error {
+	if operationType == "server.define" {
+		if !r.SupportsOperation(operationType) {
+			return ErrUnsupportedOperation
+		}
+		return nil
+	}
+	if _, configured := r.servers[target.ServerID]; !configured {
+		return r.CheckNetwork(target.ServerID)
+	}
+	if !r.SupportsServerOperation(operationType, target.ServerID, target.EnvironmentID) {
+		return ErrUnsupportedOperation
+	}
+	return r.CheckNetwork(target.ServerID)
 }
 
 // scopeAuthorizer checks the principal's exact scopes, as in
@@ -116,7 +151,7 @@ func (a scopeAuthorizer) AuthorizeOperation(ctx context.Context, actorID string,
 	if err := a.AuthorizeTarget(ctx, actorID, record); err != nil {
 		return err
 	}
-	if !a.runtime.SupportsOperation(record.OperationType) {
+	if !a.runtime.SupportsServerOperation(record.OperationType, record.Target.ServerID, record.Target.EnvironmentID) {
 		return ErrUnsupportedOperation
 	}
 	return nil
@@ -158,4 +193,11 @@ func buildKeyring(keys config.IdempotencyKeys, credentialDirectory string) (*acc
 		return nil, fmt.Errorf("controller.idempotency_keys: %w", err)
 	}
 	return keyring, nil
+}
+
+func (a scopeAuthorizer) AuthorizeReplay(ctx context.Context, actorID string, record store.OperationRecord) error {
+	if err := a.AuthorizeTarget(ctx, actorID, record); err != nil {
+		return err
+	}
+	return a.runtime.checkPlanAvailability(record.OperationType, record.Target)
 }

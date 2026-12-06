@@ -35,6 +35,23 @@ The validator requires `schema_version: 1`, local controller mode, a bbolt state
 
 Adapter profiles use one of five protocol categories: `hosting`, `storage`, `execution`, `game`, or `integration`. Their IDs must use the matching category prefix. Each server points to an existing environment and hosting, storage, execution, and game profile. Integration is optional.
 
+### Reference lifecycle profile
+
+The optional `servers[].lifecycle.reference` block pins the choices the controller may use for deployment. Give each profile:
+
+- `provider`, `capacity_group`, `capacity_limit`, and `capacity_group_limit` for durable capacity accounting.
+- `region_id`, `plan_id`, `os`, and `bootstrap` for the selected host and pinned bootstrap artifact.
+- `game_release_id`, `release_channel`, `artifact_uri`, `artifact_checksum`, `unit_id`, and `execution_profile` for the selected release and execution unit.
+- `readiness_check_set_id` and `required_checks`. Each check names its `check_id` and `check_version`.
+
+Use the protocol objects for `os`, `bootstrap`, and `artifact_checksum`, including exact artifact digests. Keep credentials in the configured secret-reference mechanism. The deployment pins and server adapter bindings come from the operator's configuration.
+
+Reference profiles use `join_mode: none`. For `server.define`, use the server's configured hosting and storage adapter IDs as `hosting_profile` and `storage_profile`. Use the same release channel and execution profile as `lifecycle.reference`.
+
+A successful provision starts the game and records readiness. To start that server again, first use the normal graceful stop path. The controller checks the attached instance, installed release and execution unit against the retained typed provision result before it plans a stop or start. Keep that result while its instance remains attached.
+
+Removing the reference profile disables lifecycle submissions and replays for that server. If a provider create was interrupted before the controller could record the result, the controller retains the operation's lock and suspends reconciliation for operator review.
+
 ### Network profile
 
 A server may add a `network` block saying how players reach it. It follows the [network profile requirements](../protocol/adapters/integrations.md#6-network-profile-requirements) in the protocol. Without the block the join mode is `none`.

@@ -112,7 +112,7 @@ func (w *ServerProvisionWorkflow) loadProvisionPlan(ctx context.Context, operati
 	}
 	plan.server = stored.Record
 	if refusal := provisionStartRefusal(plan.server, plan.request); refusal != "" {
-		return provisionPlan{}, errors.New(refusal)
+		return provisionPlan{}, lifecycleConflict(refusal)
 	}
 	if !provisionDefinitionMatches(plan.server, plan.request) {
 		return provisionPlan{}, errors.New("server.provision request does not match the persisted game and execution definition")
