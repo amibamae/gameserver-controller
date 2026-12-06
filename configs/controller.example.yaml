@@ -17,6 +17,11 @@ controller:
     active: v1
     versions:
       v1: systemd-credential://controller-idempotency-key-v1
+  # Required when a server uses lifecycle.reference; see docs/CONFIGURATION.md.
+  # release_manifest:
+  #   path: releases.json
+  #   trusted_keys:
+  #     - {key_id: release-2026, public_key: "<base64 Ed25519 public key>"}
   defaults:
     operation_timeout: 15m
     retry_limit: 2

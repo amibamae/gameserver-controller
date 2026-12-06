@@ -127,7 +127,7 @@ func newProvisionPlanFixture(t *testing.T) provisionPlanFixture {
 	if _, err := s.UpdateOperation(defined.Revision, defined.Record); err != nil {
 		t.Fatal(err)
 	}
-	profile := ServerProvisionProfile{Provider: "vultr", CapacityGroup: "shared_nonproduction", CapacityLimit: 2, CapacityGroupLimit: 1, RegionID: "sea", PlanID: "vc2-1c-1gb", OS: json.RawMessage(`{"provider_os_id":"debian-13","distribution":"debian","version":"13","architecture":"x86_64"}`), Bootstrap: json.RawMessage(`{"source_uri":"https://example.invalid/bootstrap.sh","revision":"bootstrap-1","digest":"sha256:` + strings.Repeat("a", 64) + `","inputs":{}}`), GameReleaseID: "paper-test-1", ArtifactURI: "https://example.invalid/paper.jar", ArtifactChecksum: json.RawMessage(`{"algorithm":"sha256","digest":"` + strings.Repeat("b", 64) + `"}`), UnitRef: json.RawMessage(provisionTestUnit), ReadinessCheckSetID: "paper.test:checks-v1", RequiredChecks: checks}
+	profile := ServerProvisionProfile{Provider: "vultr", CapacityGroup: "shared_nonproduction", CapacityLimit: 2, CapacityGroupLimit: 1, RegionID: "sea", PlanID: "vc2-1c-1gb", OS: json.RawMessage(`{"provider_os_id":"debian-13","distribution":"debian","version":"13","architecture":"x86_64"}`), Bootstrap: json.RawMessage(`{"source_uri":"https://example.invalid/bootstrap.sh","revision":"bootstrap-1","digest":"sha256:` + strings.Repeat("a", 64) + `","inputs":{}}`), GameReleaseID: "paper-test-1", ArtifactURI: "https://example.invalid/paper.jar", ArtifactChecksum: json.RawMessage(`{"algorithm":"sha256","digest":"` + strings.Repeat("b", 64) + `"}`), UnitRef: json.RawMessage(provisionTestUnit), ReadinessCheckSetID: "paper.test:checks-v1", RequiredChecks: checks, GameReleaseDescription: provisionTestRelease()}
 	request := json.RawMessage(`{"server_id":"provision-test","environment_id":"staging","hosting_adapter_id":"hosting.fake","region_id":"sea","plan_id":"vc2-1c-1gb","os":{"provider_os_id":"debian-13","distribution":"debian","version":"13","architecture":"x86_64"},"bootstrap":{"source_uri":"https://example.invalid/bootstrap.sh","revision":"bootstrap-1","digest":"sha256:` + strings.Repeat("a", 64) + `","inputs":{}},"game":{"adapter_id":"game.paper","release_ref":"paper-test-1"},"execution":{"adapter_id":"execution.fake","profile":"paper-test"}}`)
 	resolver := &staticProvisionProfileResolver{profile: profile}
 	wf, err := NewServerProvisionWorkflow(s, s, registry, schemas, resolver, time.Minute)
@@ -245,15 +245,8 @@ func provisionRestoreSetup(t *testing.T, f *provisionPlanFixture) (*staticProvis
 		"completed_steps": []any{}, "failed_steps": []any{}, "warnings": []any{}, "unresolved_conditions": []any{}, "audit_event_ids": []any{}, "partial": false,
 		"operation_data": map[string]any{"backup_id": "backup-123", "environment_id": provisionTestEnv, "data_generation_id": "gen-source",
 			"manifest": json.RawMessage(manifest), "verified_at": time.Now().UTC().Format(time.RFC3339Nano), "final_lifecycle_state": "stopped"}})
-	release, _ := json.Marshal(map[string]any{"game_adapter_id": "game.paper", "game_name": "Paper", "release_id": "paper-test-1", "game_version": "1.21.4",
-		"targets":              []any{map[string]any{"os_family": "linux", "architecture": "x86_64"}},
-		"artifacts":            []any{map[string]any{"artifact_id": "server-jar", "artifact_uri": "https://example.invalid/paper.jar", "checksum": map[string]any{"algorithm": "sha256", "digest": strings.Repeat("a", 64)}}},
-		"runtime_requirements": []any{map[string]any{"runtime_id": "java", "version_requirement": "21"}}, "configuration_schema_uri": "https://example.invalid/config.schema.json",
-		"configuration_schema_checksum": map[string]any{"algorithm": "sha256", "digest": strings.Repeat("b", 64)},
-		"data_format":                   map[string]any{"format_id": "paper-world", "version": "1"}, "required_execution_capabilities": []string{"systemd"}})
 	f.profile.BackupStorageProfileID = "staging-storage"
 	f.profile.BackupStorageAdapterID = "storage.fake"
-	f.profile.GameReleaseDescription = release
 	f.profile.RequiredCompatibilityCheckIDs = []string{"world-format.check"}
 	f.profile.RequiredRestoreCheckIDs = []string{"world-load.check"}
 	backupResolver := &staticProvisionBackupResolver{result: result, data: objectData, object: objectRef}
@@ -633,4 +626,19 @@ func toBindingSteps(steps []store.OperationStep) []inputbinding.Step {
 		out[i] = inputbinding.Step{StepID: step.StepID, Status: string(protocolstate.StepPending), Input: step.Input, Output: step.Output, Binding: step.InputBindings}
 	}
 	return out
+}
+
+// provisionTestRelease is the trusted release description the test profile
+// pins: one server-jar artifact with SHA-256 "a"*64.
+func provisionTestRelease() json.RawMessage {
+	release, err := json.Marshal(map[string]any{"game_adapter_id": "game.paper", "game_name": "Paper", "release_id": "paper-test-1", "game_version": "1.21.4",
+		"targets":              []any{map[string]any{"os_family": "linux", "architecture": "x86_64"}},
+		"artifacts":            []any{map[string]any{"artifact_id": "server-jar", "artifact_uri": "https://example.invalid/paper.jar", "checksum": map[string]any{"algorithm": "sha256", "digest": strings.Repeat("a", 64)}}},
+		"runtime_requirements": []any{map[string]any{"runtime_id": "java", "version_requirement": "21"}}, "configuration_schema_uri": "https://example.invalid/config.schema.json",
+		"configuration_schema_checksum": map[string]any{"algorithm": "sha256", "digest": strings.Repeat("b", 64)},
+		"data_format":                   map[string]any{"format_id": "paper-world", "version": "1"}, "required_execution_capabilities": []string{"systemd"}})
+	if err != nil {
+		panic(err) // a constant map of strings always marshals
+	}
+	return release
 }
