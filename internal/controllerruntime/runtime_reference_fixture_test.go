@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -38,6 +39,9 @@ const (
 	referenceVMLedger     = "provider-vm.json"
 	referenceReleaseFile  = "release-create"
 	referenceProviderExit = "provider-exited.json"
+	// referenceInstallReplyFile, when present, holds members that replace the
+	// fixture game.install reply, so a test can script a contradictory result.
+	referenceInstallReplyFile = "install-reply.json"
 )
 
 type referenceDocument = map[string]any
@@ -361,12 +365,7 @@ func (p *referenceProvider) changeUnit(unit referenceUnitState, result reference
 func (p *referenceProvider) game(capability string, input referenceDocument, now string) (referenceDocument, error) {
 	switch capability {
 	case "game.install":
-		checksum := referenceArtifactChecksum()
-		return referenceDocument{"target": input["target"], "release_id": referenceRelease, "outcome": "installed",
-			"artifact_verification": "verified", "installation_started": true, "observed_at": now,
-			"artifact_results": []referenceDocument{{
-				"artifact_id": "server-jar", "result": "verified", "expected_checksum": checksum, "observed_checksum": checksum,
-			}}}, nil
+		return p.installReply(input, now)
 	case "game.readiness.check":
 		return p.gameReadiness(now)
 	case "game.save.request":
@@ -374,6 +373,25 @@ func (p *referenceProvider) game(capability string, input referenceDocument, now
 	default:
 		return nil, fmt.Errorf("unexpected game capability %q", capability)
 	}
+}
+
+func (p *referenceProvider) installReply(input referenceDocument, now string) (referenceDocument, error) {
+	checksum := referenceArtifactChecksum()
+	reply := referenceDocument{"target": input["target"], "release_id": referenceRelease, "outcome": "installed",
+		"artifact_verification": "verified", "installation_started": true, "observed_at": now,
+		"artifact_results": []referenceDocument{{
+			"artifact_id": "server-jar", "result": "verified", "expected_checksum": checksum, "observed_checksum": checksum,
+		}}}
+	var override referenceDocument
+	err := referenceReadJSON(filepath.Join(p.directory, referenceInstallReplyFile), &override)
+	if errors.Is(err, os.ErrNotExist) {
+		return reply, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(reply, override)
+	return reply, nil
 }
 
 func (p *referenceProvider) gameReadiness(now string) (referenceDocument, error) {
