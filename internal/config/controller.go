@@ -26,6 +26,9 @@ type Controller struct {
 	// ReleaseManifest is the signed source of trusted game release pins.
 	// Required when any server uses lifecycle.reference.
 	ReleaseManifest ReleaseManifest `yaml:"release_manifest"`
+	// BackupStaging is the private directory for backup streams. Required
+	// when any server sets lifecycle.reference.backup.
+	BackupStaging BackupStaging `yaml:"backup_staging"`
 }
 
 // IdempotencyKeys names the active key version and every version still

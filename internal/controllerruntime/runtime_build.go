@@ -110,7 +110,11 @@ func (b *runtimeBuild) registerDefinitions() error {
 		return err
 	}
 	b.runtime.referenceProfiles = profiles
-	return registerReferenceOperations(b.definitions, b.runtime, profiles)
+	broker, err := newReferenceBackupBroker(b.value.Controller.BackupStaging, b.configPath)
+	if err != nil {
+		return err
+	}
+	return registerReferenceOperations(b.definitions, b.runtime, profiles, broker)
 }
 
 func (b *runtimeBuild) newEngine() (err error) {
