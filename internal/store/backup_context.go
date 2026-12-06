@@ -52,7 +52,6 @@ func captureBackupInitialState(tx *bolt.Tx, operationID string, expectedRevision
 	if current.Record.BackupInitialLifecycleState != "" {
 		return current, nil
 	}
-	current.Record.Target = target
 	return writeBackupInitialState(operations, key, current, server.LifecycleState)
 }
 
@@ -74,18 +73,27 @@ func readBackupCaptureOperation(value []byte, expectedRevision uint64) (StoredOp
 	return current, nil
 }
 
-// backupCaptureTarget returns the exact target the capture binds. A backup
-// accepted without an instance binds the instance its trusted plan inspects;
-// the capture then requires the server to still hold that instance.
+// backupCaptureTarget returns the effective target the capture checks. The
+// accepted target and its replay proof stay unchanged: a backup accepted
+// without an instance is checked against the instance its trusted plan
+// inspects, and an explicit instance must equal that planned instance. The
+// capture then requires the server to still hold the effective instance.
 func backupCaptureTarget(record OperationRecord) (OperationTarget, error) {
 	target := record.Target
+	planned := plannedBackupInstance(record.Steps)
 	if len(target.InstanceRef) == 0 {
-		target.InstanceRef = plannedBackupInstance(record.Steps)
+		target.InstanceRef = planned
 	}
-	if !validBackupCaptureTarget(target) {
+	if !plannedInstanceAgrees(target.InstanceRef, planned) || !validBackupCaptureTarget(target) {
 		return OperationTarget{}, ErrLogicalServerTargetMismatch
 	}
 	return target, nil
+}
+
+// plannedInstanceAgrees reports whether the effective instance equals the
+// plan's inspected instance; a plan without an inspection adds no constraint.
+func plannedInstanceAgrees(effective, planned json.RawMessage) bool {
+	return len(planned) == 0 || equalCanonicalJSON(effective, planned)
 }
 
 // plannedBackupInstance returns the instance_ref of the plan's first
