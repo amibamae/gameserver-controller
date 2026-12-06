@@ -46,7 +46,7 @@ func TestBuildReadinessAssertionReportsWhyEvidenceIsRejected(t *testing.T) {
 		{"zero clock", "readiness assertion clock is required", func(_ *store.OperationRecord, _ *store.LogicalServer, _ *store.OperationStep, now *time.Time) {
 			*now = time.Time{}
 		}},
-		{"wrong operation type", "readiness assertions are only valid for start, provision, restore, and recover operations", func(op *store.OperationRecord, _ *store.LogicalServer, _ *store.OperationStep, _ *time.Time) {
+		{"wrong operation type", "readiness assertions are only valid for start, provision, restore, recover, and backup operations", func(op *store.OperationRecord, _ *store.LogicalServer, _ *store.OperationStep, _ *time.Time) {
 			op.OperationType = "server.stop"
 		}},
 		{"protocol version not loaded", "readiness operation protocol version is not loaded by the schema registry", func(op *store.OperationRecord, _ *store.LogicalServer, _ *store.OperationStep, _ *time.Time) {
