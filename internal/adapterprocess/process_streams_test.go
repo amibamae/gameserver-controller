@@ -112,7 +112,14 @@ func (f localProcessFixture) sendBackup(ctx adapter.RequestContext, id string) (
 		return nil, err
 	}
 	return map[string]any{"object_ref": fixtureStreamObject(true), "transfer_state": "complete",
-		"bytes_sent": len(streamTestBody)}, nil
+		"bytes_sent": len(streamTestBody), "computed_checksum": fixtureStreamChecksum()}, nil
+}
+
+// fixtureStreamChecksum is the SHA-256 of the synthetic body. The put input
+// and a completed get output must both carry it.
+func fixtureStreamChecksum() map[string]string {
+	digest := sha256.Sum256([]byte(streamTestBody))
+	return map[string]string{"algorithm": "sha256", "digest": hex.EncodeToString(digest[:])}
 }
 
 func fixtureStreamObject(versioned bool) map[string]string {
@@ -128,9 +135,7 @@ func fixtureStreamObject(versioned bool) map[string]string {
 
 func fixtureStreamRequest(t *testing.T, version, method string, reference capturestream.Reference) adapter.InvokeRequest {
 	t.Helper()
-	digest := sha256.Sum256([]byte(streamTestBody))
-	input := map[string]any{"expected_size_bytes": len(streamTestBody),
-		"expected_checksum": map[string]string{"algorithm": "sha256", "digest": hex.EncodeToString(digest[:])}}
+	input := map[string]any{"expected_size_bytes": len(streamTestBody), "expected_checksum": fixtureStreamChecksum()}
 	if method == "put" {
 		input["target"] = fixtureStreamObject(false)
 	} else {
@@ -198,15 +203,7 @@ func startLocalProcessFixture(t *testing.T, mode string) (*Process, *adapter.Reg
 	if !supportsLocalStreamTransport() {
 		t.Skip("pathname Unix socket transport is enabled only on Linux")
 	}
-	root, err := os.MkdirTemp("/tmp", "gsc-process-test-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Remove(root); err != nil {
-			t.Error(err)
-		}
-	})
+	root := privateStreamTestRoot(t)
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

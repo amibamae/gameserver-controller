@@ -373,12 +373,29 @@ func (s *testGatedStreamSink) unblock() { s.releaseOnce.Do(func() { close(s.rele
 func newTestLocalStreamSession(t *testing.T) *localStreamSession {
 	t.Helper()
 	requireLinuxLocalStreams(t)
-	session, err := newLocalStreamSession(t.TempDir())
+	session, err := newLocalStreamSession(privateStreamTestRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(session.Close)
 	return session
+}
+
+// privateStreamTestRoot returns a short owner-only root. t.TempDir is
+// group- and world-readable, and its long path can exceed the socket endpoint
+// limit, so the production root check correctly refuses it.
+func privateStreamTestRoot(t *testing.T) string {
+	t.Helper()
+	root, err := os.MkdirTemp("/tmp", "gsc-stream-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(root); err != nil {
+			t.Error(err)
+		}
+	})
+	return root
 }
 
 func requireLinuxLocalStreams(t *testing.T) {
