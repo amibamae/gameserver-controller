@@ -125,6 +125,13 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
+	return newHarnessFor(t, Config{AdapterID: "integration.velocity", EnvironmentID: "test", ProxyInstanceRef: proxyInstance}, "paper-main")
+}
+
+// newHarnessFor builds a harness whose adapter has config and resolves
+// backendID by instance IP.
+func newHarnessFor(t *testing.T, config Config, backendID string) *harness {
+	t.Helper()
 	schemas, err := schemaregistry.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +143,7 @@ func newHarness(t *testing.T) *harness {
 	bridge := newFakeBridge()
 	ips := map[string]netip.Addr{instance.ExternalID: backendIP, otherInstance.ExternalID: netip.MustParseAddr("203.0.113.21")}
 	addresses := ConfiguredAddresses{
-		Backends: map[string]BackendAddressConfig{"paper-main": {Mode: AddressInstanceIP, Port: 25565}},
+		Backends: map[string]BackendAddressConfig{backendID: {Mode: AddressInstanceIP, Port: 25565}},
 		LookupIP: func(_ context.Context, ref ResourceRef) (netip.Addr, error) {
 			ip, ok := ips[ref.ExternalID]
 			if !ok {
@@ -145,7 +152,7 @@ func newHarness(t *testing.T) *harness {
 			return ip, nil
 		},
 	}
-	impl, err := newAdapter(Config{AdapterID: "integration.velocity", EnvironmentID: "test", ProxyInstanceRef: proxyInstance}, schemas.ProtocolVersion(), bridge, addresses, func() time.Time { return testNow })
+	impl, err := newAdapter(config, schemas.ProtocolVersion(), bridge, addresses, func() time.Time { return testNow })
 	if err != nil {
 		t.Fatal(err)
 	}

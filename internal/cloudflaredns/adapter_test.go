@@ -41,6 +41,8 @@ type fakeCloudflare struct {
 	records   map[string]dnsRecord
 	next      int
 	mutations []string
+	// requests counts every call, reads included.
+	requests int
 	// failMutation makes the Nth mutating call (1-based) reply with status.
 	failMutation int
 	failStatus   int
@@ -74,6 +76,7 @@ func (f *fakeCloudflare) values(name, recordType string) []string {
 func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.requests++
 	if r.Header.Get("Authorization") != "Bearer "+testToken {
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -175,6 +178,21 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) invoke(capability string, input any) (adapter.InvokeResponse, map[string]any, error) {
 	h.t.Helper()
+	request := h.request(capability, input)
+	response, err := h.registry.Invoke(context.Background(), "integration.cloudflare-dns", request)
+	if err != nil {
+		return response, nil, err
+	}
+	var output map[string]any
+	if err := json.Unmarshal(response.Result.Output, &output); err != nil {
+		h.t.Fatal(err)
+	}
+	return response, output, nil
+}
+
+// request builds an adapter.invoke request carrying the token reference.
+func (h *harness) request(capability string, input any) adapter.InvokeRequest {
+	h.t.Helper()
 	encoded, err := json.Marshal(input)
 	if err != nil {
 		h.t.Fatal(err)
@@ -185,15 +203,7 @@ func (h *harness) invoke(capability string, input any) (adapter.InvokeResponse, 
 			OperationID: "operation-1", StepID: "step-1", Deadline: time.Now().Add(time.Minute).UTC(),
 			SecretRefs: []adapter.SecretReference{{SecretRef: tokenRef, Purpose: "Cloudflare DNS edit"}}},
 	}}
-	response, err := h.registry.Invoke(context.Background(), "integration.cloudflare-dns", request)
-	if err != nil {
-		return response, nil, err
-	}
-	var output map[string]any
-	if err := json.Unmarshal(response.Result.Output, &output); err != nil {
-		h.t.Fatal(err)
-	}
-	return response, output, nil
+	return request
 }
 
 func (h *harness) mustInvoke(capability string, input any) (adapter.InvokeResponse, map[string]any) {

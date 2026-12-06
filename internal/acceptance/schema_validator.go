@@ -91,8 +91,11 @@ func (v *SchemaRequestValidator) validateSecretReferences(ctx context.Context, r
 		if err != nil {
 			return fmt.Errorf("encode secret reference %d: %w", index, err)
 		}
-		if err := v.schemas.ValidateJSON(secretSchema, value); err != nil {
-			return fmt.Errorf("secret reference %d does not match the protocol schema: %w", index, err)
+		if v.schemas.ValidateJSON(secretSchema, value) != nil {
+			// The schema error quotes the rejected value, which may be the
+			// secret itself (security.md section 5), so report only which
+			// reference failed.
+			return fmt.Errorf("secret reference %d does not match the protocol schema", index)
 		}
 	}
 	return nil

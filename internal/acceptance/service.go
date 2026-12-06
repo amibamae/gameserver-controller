@@ -25,6 +25,7 @@ var (
 )
 
 type OperationStore interface {
+	LookupOperationReplay(actor string, proof store.IdempotencyProof) (store.StoredOperation, bool, error)
 	AcceptOperation(record store.OperationRecord, proof store.IdempotencyProof, lockScopes []string) (store.StoredOperation, bool, error)
 }
 
@@ -81,67 +82,85 @@ func NewService(operationStore OperationStore, validator RequestValidator, autho
 // authenticated actor and canonical request, then atomically stores the
 // operation and resource reservations before any worker can dispatch it.
 func (s *Service) Accept(ctx context.Context, authenticatedActorID, idempotencyKey string, record store.OperationRecord) (store.StoredOperation, bool, error) {
-	if ctx == nil {
-		return store.StoredOperation{}, false, errors.New("context is required")
-	}
-	if authenticatedActorID == "" {
-		return store.StoredOperation{}, false, ErrUnauthorized
-	}
-	if err := ctx.Err(); err != nil {
+	if err := s.prepareRequest(ctx, authenticatedActorID, idempotencyKey, &record); err != nil {
 		return store.StoredOperation{}, false, err
 	}
-	if idempotencyKey == "" {
-		return store.StoredOperation{}, false, errors.New("Idempotency-Key is required")
+	proof, err := s.requestProof(record)
+	if err != nil {
+		return store.StoredOperation{}, false, err
 	}
-	if len(record.Steps) != 0 {
-		return store.StoredOperation{}, false, ErrCallerSuppliedPlan
+	if prior, found, err := s.authorizedReplay(ctx, record, proof); found || err != nil {
+		return prior, found, err
+	}
+	return s.planAndAccept(ctx, record, proof)
+}
+
+func (s *Service) prepareRequest(ctx context.Context, authenticatedActorID, idempotencyKey string, record *store.OperationRecord) error {
+	if err := validateSubmission(ctx, authenticatedActorID, idempotencyKey, len(record.Steps)); err != nil {
+		return err
 	}
 	operationID, err := NewOperationID()
 	if err != nil {
-		return store.StoredOperation{}, false, fmt.Errorf("create operation ID: %w", err)
+		return fmt.Errorf("create operation ID: %w", err)
 	}
 	record.OperationID = operationID
 	record.ActorID = authenticatedActorID
 	record.IdempotencyKey = idempotencyKey
 	record.Target, err = canonicalTarget(record.Target)
 	if err != nil {
-		return store.StoredOperation{}, false, fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
-	if err := s.validator.ValidateOperationRequest(ctx, record); err != nil {
-		return store.StoredOperation{}, false, fmt.Errorf("%w: validate operation request: %w", ErrInvalidRequest, err)
+	if err := s.validator.ValidateOperationRequest(ctx, *record); err != nil {
+		return fmt.Errorf("%w: validate operation request: %w", ErrInvalidRequest, err)
 	}
 	fingerprint, err := RequestFingerprint(record.RequestSnapshot.Parameters)
 	if err != nil {
-		return store.StoredOperation{}, false, fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
 	if record.RequestFingerprint != "" && record.RequestFingerprint != fingerprint {
-		return store.StoredOperation{}, false, fmt.Errorf("%w: %w", ErrInvalidRequest, ErrFingerprintMismatch)
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, ErrFingerprintMismatch)
 	}
 	record.RequestFingerprint = fingerprint
-	if err := s.authorizer.AuthorizeTarget(ctx, authenticatedActorID, record); err != nil {
-		return store.StoredOperation{}, false, fmt.Errorf("authorize target: %w", err)
+	if err := s.authorizer.AuthorizeTarget(ctx, authenticatedActorID, *record); err != nil {
+		return fmt.Errorf("authorize target: %w", err)
 	}
+	return nil
+}
+
+func validateSubmission(ctx context.Context, actorID, idempotencyKey string, suppliedSteps int) error {
+	if ctx == nil {
+		return errors.New("context is required")
+	}
+	if actorID == "" {
+		return ErrUnauthorized
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if idempotencyKey == "" {
+		return errors.New("Idempotency-Key is required")
+	}
+	if suppliedSteps != 0 {
+		return ErrCallerSuppliedPlan
+	}
+	return nil
+}
+
+func (s *Service) planAndAccept(ctx context.Context, record store.OperationRecord, proof store.IdempotencyProof) (store.StoredOperation, bool, error) {
 	steps, err := s.planner.BuildPlan(ctx, record)
 	if err != nil {
+		// Another submit may have completed while this planner read changed lifecycle state.
+		if prior, found, lookupErr := s.authorizedReplay(ctx, record, proof); found || lookupErr != nil {
+			return prior, found, lookupErr
+		}
 		return store.StoredOperation{}, false, fmt.Errorf("build trusted operation plan: %w", err)
 	}
-	if record.OperationType == "server.define" && len(steps) != 0 {
-		return store.StoredOperation{}, false, fmt.Errorf("%w: server.define must not dispatch adapter steps", ErrInvalidPlan)
-	}
-	if strings.HasPrefix(record.OperationType, "server.") && record.OperationType != "server.define" && len(steps) == 0 {
-		return store.StoredOperation{}, false, fmt.Errorf("%w: mutating server operation has no steps", ErrInvalidPlan)
-	}
-	record.Steps = append([]store.OperationStep(nil), steps...)
-	if err := s.authorizer.AuthorizeOperation(ctx, authenticatedActorID, record); err != nil {
-		return store.StoredOperation{}, false, fmt.Errorf("authorize operation: %w", err)
-	}
-	binding, err := requestBinding(record)
-	if err != nil {
+	if err := validateTrustedPlan(record.OperationType, len(steps)); err != nil {
 		return store.StoredOperation{}, false, err
 	}
-	proof, err := s.keyring.Proof(authenticatedActorID, idempotencyKey, binding)
-	if err != nil {
-		return store.StoredOperation{}, false, fmt.Errorf("prepare idempotency verifier: %w", err)
+	record.Steps = append([]store.OperationStep(nil), steps...)
+	if err := s.authorizer.AuthorizeOperation(ctx, record.ActorID, record); err != nil {
+		return store.StoredOperation{}, false, fmt.Errorf("authorize operation: %w", err)
 	}
 	scopes, err := s.locks.LockScopes(record)
 	if err != nil {
@@ -155,6 +174,19 @@ func (s *Service) Accept(ctx context.Context, authenticatedActorID, idempotencyK
 		return store.StoredOperation{}, false, err
 	}
 	return accepted, replayed, nil
+}
+
+func validateTrustedPlan(operationType string, stepCount int) error {
+	if operationType == "server.define" {
+		if stepCount != 0 {
+			return fmt.Errorf("%w: server.define must not dispatch adapter steps", ErrInvalidPlan)
+		}
+		return nil
+	}
+	if strings.HasPrefix(operationType, "server.") && stepCount == 0 {
+		return fmt.Errorf("%w: mutating server operation has no steps", ErrInvalidPlan)
+	}
+	return nil
 }
 
 func NewOperationID() (string, error) {

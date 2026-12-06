@@ -274,7 +274,7 @@ func TestServeNegotiatesVersionAndRejectsStreamsAndMismatchedVersions(t *testing
 	responses := serveLines(t, scriptedFake(t, version, 0),
 		`{"jsonrpc":"2.0","id":"init0","method":"adapter.initialize","params":{"protocol_versions":["0.0.1-draft"],"controller":{"implementation_id":"test","implementation_version":"1"}}}`,
 		initializeLine(version), string(ok), string(badVersion))
-	if responses[0].Error == nil || !bytes.Contains(responses[0].Error.Data, []byte("adapterprocess.unsupported_protocol_version")) {
+	if responses[0].Error == nil || !bytes.Contains(responses[0].Error.Data, []byte(`"code":"core.compatibility.unsupported_version"`)) {
 		t.Fatalf("unsupported version not rejected: %+v", responses[0])
 	}
 	if responses[1].Error != nil || responses[2].Error != nil || !bytes.Contains(responses[2].Result, []byte("vm-1")) {

@@ -3,7 +3,7 @@
 //
 //	coordination <command> [flags]
 //
-// Commands: register, status, available, claim, reserve, update, block,
+// Commands: register, create-task, status, available, claim, reserve, update, block,
 // handoff, release, complete, validate, reconcile. "coordination --register
 // ..." is accepted as a spelling of "coordination register ...".
 //
@@ -35,18 +35,19 @@ func main() {
 type command func(c *cli, args []string) error
 
 var commands = map[string]command{
-	"register":  cmdRegister,
-	"status":    cmdStatus,
-	"available": cmdAvailable,
-	"claim":     cmdClaim,
-	"reserve":   cmdReserve,
-	"update":    cmdUpdate,
-	"block":     cmdBlock,
-	"handoff":   cmdHandoff,
-	"release":   cmdRelease,
-	"complete":  cmdComplete,
-	"validate":  cmdValidate,
-	"reconcile": cmdReconcile,
+	"create-task": cmdCreateTask,
+	"register":    cmdRegister,
+	"status":      cmdStatus,
+	"available":   cmdAvailable,
+	"claim":       cmdClaim,
+	"reserve":     cmdReserve,
+	"update":      cmdUpdate,
+	"block":       cmdBlock,
+	"handoff":     cmdHandoff,
+	"release":     cmdRelease,
+	"complete":    cmdComplete,
+	"validate":    cmdValidate,
+	"reconcile":   cmdReconcile,
 }
 
 // cli carries the output streams and the process environment, so tests

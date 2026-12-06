@@ -1,0 +1,36 @@
+{
+  "fixture_id": "safety.destroy.blocked-game-native-backup",
+  "protocol_version": "0.21.0-draft",
+  "contract": "server.destroy",
+  "purpose": "A verified game-native backup from the current data generation still cannot authorize destruction, because the draft defines no write-watermark verifier.",
+  "initial_state": {
+    "lifecycle_state": "stopped",
+    "data_generation_id": "generation-current-003",
+    "data_generation_status": "known",
+    "backup": {
+      "exists": true,
+      "uploaded": true,
+      "verified": true,
+      "data_generation_id": "generation-current-003",
+      "consistency_mode": "game_native",
+      "write_watermark": {
+        "data_generation_id": "generation-current-003",
+        "value": "example-save-position-000042",
+        "observed_at": "2026-01-01T00:00:00Z"
+      }
+    },
+    "instance_ref": {
+      "adapter_id": "hosting.example",
+      "environment_id": "staging",
+      "resource_kind": "instance",
+      "external_id": "instance-staging-example"
+    }
+  },
+  "requested_action": "destroy",
+  "expected": {
+    "accepted": false,
+    "error_code": "core.safety.backup_recovery_only",
+    "provider_destroy_calls": 0,
+    "logical_server_state": "stopped"
+  }
+}

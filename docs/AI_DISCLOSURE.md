@@ -1,7 +1,7 @@
 # AI Use and Development Transparency
 
 **Status:** Public project disclosure  
-**Last reviewed:** 2026-11-12
+**Last reviewed:** 2026-12-04
 
 ## Why I disclose this
 
@@ -11,29 +11,15 @@ I do not want AI use hidden, overstated, or mistaken for a dependency of the con
 
 ## How much AI is used
 
-Nearly all of the repository was written by AI coding agents working from my instructions. That includes the Go controller and its tests, the protocol schemas, examples and conformance vectors, the Java Velocity plugin, the Rust conformance consumer (`conformance-rs/`), the CI workflows, and the docs.
+AI coding agents have written most of this project under my direction, including controller code, tests, protocol artifacts, the Velocity plugin, CI, and documentation. I use OpenAI Codex, Anthropic Claude Code, and OpenCode.
 
-Measured from the git history and GitHub on 2026-11-12, from the first commit (2026-11-07):
+Some examples of AI-assisted work:
 
-| Measure | Count |
-|---|---|
-| Merged pull requests | 166 |
-| From `codex/…` branches (OpenAI Codex agent) | 154 |
-| From `claude/…` branches (Anthropic Claude Code agent) | 11 |
-| From other branches | 1 |
-| Non-merge commits on `main` | 201 |
-| Commits with a `Co-Authored-By: Claude …` trailer | 37 |
+- **Codex** helped add [tests for workflow result validation (#530)](https://github.com/amibamae/gameserver-controller/pull/530).
+- **Claude Code** helped implement the [offline-backup requirement for destruction (#528)](https://github.com/amibamae/gameserver-controller/pull/528) and run [SSH handoff tests against a real SSH server in CI (#529)](https://github.com/amibamae/gameserver-controller/pull/529).
+- **OpenCode** contributed to [Wasabi storage integration (#472)](https://github.com/amibamae/gameserver-controller/pull/472) and [tests for retries with retained operation keys (#507)](https://github.com/amibamae/gameserver-controller/pull/507), as well as local development, testing, and handoffs.
 
-Codex commits are recorded under my name without a trailer, so the commit authors alone understate AI use. Treat the branch prefix as the marker. Claude Code commits carry the `Co-Authored-By` trailer.
-
-To refresh the counts:
-
-```bash
-git log origin/main --no-merges --oneline | wc -l
-git log origin/main --no-merges -i --grep='Co-Authored-By: Claude' --oneline | wc -l
-```
-
-The branch counts come from the repository's closed pull requests on GitHub.
+These examples are not an exhaustive attribution. Tools sometimes work on the same change, and Git does not capture every contribution or tell me how much work each tool did.
 
 ## What AI does and what I do
 

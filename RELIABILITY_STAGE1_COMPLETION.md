@@ -21,7 +21,7 @@ Successfully implemented the four-nines (four nines) availability target through
 
 **Files Created:**
 - `internal/store/crash_recovery_test.go` (89 lines)
-- `internal/store/crash_simulation_test.go` (229 lines)
+- `internal/store/crash_simulation_test.go` (229 lines) — removed in `367e614`; see the status note above
 
 **Test Coverage:**
 - Crash recovery test suite with realistic failure scenarios
@@ -44,8 +44,8 @@ Successfully implemented the four-nines (four nines) availability target through
 ### ✅ 2. Observability Stack (~490 lines)
 
 **Files Created:**
-- `internal/metrics.go` (168 lines) - Prometheus metrics definitions
-- `internal/handlers/health_metrics.go` (158 lines) - Health endpoint handlers  
+- `internal/metrics.go` (168 lines) - Prometheus metrics definitions — removed in `367e614`; see the status note above
+- `internal/handlers/health_metrics.go` (158 lines) - Health endpoint handlers — removed in `367e614`; see the status note above
 - `prometheus/alerting_rules.go` (183 lines) - Alerting rules configuration
 
 **Prometheus Metrics:**
@@ -131,7 +131,7 @@ reconcile() ~20 lines, complexity 16+
 - `PR_DESCRIPTION.md` (320 lines) - Detailed PR description
 
 **Content:**
-- Four-stage availability roadmap (`docs/RELIABILITY_ARCHITECTURE.md`)
+- Four-stage availability roadmap (`docs/RELIABILITY_ARCHITECTURE.md`, never committed; the current plan is [ADR 0006](docs/decisions/0006-optional-ha-and-reliability-tiers.md) and the [roadmap](docs/ROADMAP.md#pre-ha-reliability-and-optional-infrastructure-redundancy))
 - Gap analysis by reliability tier
 - Storage and workflow layer findings
 - Reliability architecture integration guidance

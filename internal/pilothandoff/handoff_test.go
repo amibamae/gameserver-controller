@@ -96,7 +96,7 @@ func startSSHD(t *testing.T, dir, name, hostKey, authorizedKeys string) int {
 	sshd, err := exec.LookPath("sshd")
 	if err != nil {
 		if _, statErr := os.Stat("/usr/sbin/sshd"); statErr != nil {
-			t.Skip("sshd is not installed")
+			missingSSHTool(t, "sshd is not installed")
 		}
 		sshd = "/usr/sbin/sshd"
 	}
@@ -125,7 +125,7 @@ LogLevel ERROR
 	var logs strings.Builder
 	cmd.Stderr = &logs
 	if err := cmd.Start(); err != nil {
-		t.Skipf("could not start sshd: %v", err)
+		missingSSHTool(t, "could not start sshd: %v", err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
 	for i := 0; i < 100; i++ {
@@ -136,7 +136,7 @@ LogLevel ERROR
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Skipf("sshd did not start: %s", logs.String())
+	missingSSHTool(t, "sshd did not start: %s", logs.String())
 	return 0
 }
 
@@ -156,7 +156,7 @@ type world struct {
 func newWorld(t *testing.T, impostorFirst, impostorAfter bool) *world {
 	t.Helper()
 	if _, err := exec.LookPath("ssh"); err != nil {
-		t.Skip("ssh is not installed")
+		missingSSHTool(t, "ssh is not installed")
 	}
 	dir := t.TempDir()
 	current, err := user.Current()

@@ -7,9 +7,19 @@ import (
 	"fmt"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/inputbinding"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
+
+// ErrLifecycleConflict identifies a planning refusal based on the current
+// persisted server state.
+var ErrLifecycleConflict = errors.New("operation conflicts with the current server lifecycle state")
+
+type lifecycleConflict string
+
+func (e lifecycleConflict) Error() string { return string(e) }
+func (e lifecycleConflict) Unwrap() error { return ErrLifecycleConflict }
 
 // plannedRuntimeStep is one row of a runtime lifecycle plan: the step ID, the
 // exact capability it pins and the input it sends. server.start and
@@ -22,6 +32,10 @@ type plannedRuntimeStep struct {
 	schemaStem string
 	mutating   bool
 	input      any
+	// binding fills absent input members from earlier step outputs. A bound
+	// input is a template; the engine checks the resolved input against the
+	// capability schema before dispatch.
+	binding []inputbinding.Binding
 }
 
 // capabilitySchemaURI names one protocol schema of a capability, for example
@@ -46,8 +60,9 @@ func resolvePlannedCapabilities(registry adapterRuntime, version string, rows []
 	return resolved, nil
 }
 
-// encodePlannedSteps encodes every row's input, checks it against the
-// resolved capability's input schema and returns the pending durable steps.
+// encodePlannedSteps encodes every row's input, checks an unbound input
+// against the resolved capability's input schema and returns the pending
+// durable steps with their bindings.
 func encodePlannedSteps(schemas schemaRuntime, rows []plannedRuntimeStep, capabilities []adapter.Capability) ([]store.OperationStep, error) {
 	steps := make([]store.OperationStep, len(rows))
 	for i, row := range rows {
@@ -55,16 +70,29 @@ func encodePlannedSteps(schemas schemaRuntime, rows []plannedRuntimeStep, capabi
 		if err != nil {
 			return nil, fmt.Errorf("encode %s input: %w", row.id, err)
 		}
-		if err := schemas.ValidateJSON(capabilities[i].InputSchemaURI, encoded); err != nil {
-			return nil, fmt.Errorf("planned %s input does not match its declared capability schema: %w", row.id, err)
+		if err := validateUnboundInput(schemas, capabilities[i], row, encoded); err != nil {
+			return nil, err
 		}
 		steps[i] = store.OperationStep{
 			StepID: row.id, StepType: capabilities[i].Name, Status: protocolstate.StepPending,
 			AdapterID: row.adapterID, CapabilityName: capabilities[i].Name,
-			CapabilityVersion: capabilities[i].Version, Input: encoded,
+			CapabilityVersion: capabilities[i].Version, Input: encoded, InputBindings: row.binding,
 		}
 	}
 	return steps, nil
+}
+
+// validateUnboundInput checks a complete planned input against its
+// capability schema. A bound input is only a template until the engine
+// resolves it, so it is checked then.
+func validateUnboundInput(schemas schemaRuntime, capability adapter.Capability, row plannedRuntimeStep, encoded json.RawMessage) error {
+	if len(row.binding) > 0 {
+		return nil
+	}
+	if err := schemas.ValidateJSON(capability.InputSchemaURI, encoded); err != nil {
+		return fmt.Errorf("planned %s input does not match its declared capability schema: %w", row.id, err)
+	}
+	return nil
 }
 
 // lifecycleRuntimeReady reports whether the dependencies every runtime
@@ -154,7 +182,7 @@ func loadPlannedServer(servers store.LifecycleOperationStore, operation store.Op
 	}
 	server := stored.Record
 	if server.LifecycleState != rule.state || len(server.InstanceRef) == 0 {
-		return store.LogicalServer{}, errors.New(rule.stateError)
+		return store.LogicalServer{}, lifecycleConflict(rule.stateError)
 	}
 	if err := bindPlannedInstance(operation.Target.InstanceRef, expectedInstance, server.InstanceRef); err != nil {
 		return store.LogicalServer{}, err

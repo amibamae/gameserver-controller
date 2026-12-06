@@ -331,8 +331,8 @@ func (s *BoltStore) GetLogicalServer(environmentID, serverID string) (StoredLogi
 		if result.Revision == 0 || result.Record.EnvironmentID != environmentID || result.Record.ServerID != serverID {
 			return fmt.Errorf("%w: logical server key or revision mismatch", ErrCorruptStore)
 		}
-		if err := validatePersistedLogicalServer(result.Record); err != nil {
-			return fmt.Errorf("%w: invalid logical server record", ErrCorruptStore)
+		if validatePersistedLogicalServer(result.Record) != nil {
+			return corruptLogicalServer(result.Record)
 		}
 		return nil
 	})
@@ -355,8 +355,8 @@ func (s *BoltStore) ListLogicalServers() ([]StoredLogicalServer, error) {
 			if stored.Revision == 0 || !bytes.Equal(key, logicalServerKey(stored.Record.EnvironmentID, stored.Record.ServerID)) {
 				return fmt.Errorf("%w: logical server key or revision mismatch", ErrCorruptStore)
 			}
-			if err := validatePersistedLogicalServer(stored.Record); err != nil {
-				return fmt.Errorf("%w: invalid logical server record", ErrCorruptStore)
+			if validatePersistedLogicalServer(stored.Record) != nil {
+				return corruptLogicalServer(stored.Record)
 			}
 			result = append(result, stored)
 		}

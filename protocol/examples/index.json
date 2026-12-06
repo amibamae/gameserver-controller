@@ -414,6 +414,10 @@
       "schema_id": "urn:gameserver-controller:0.21.0-draft:operations:server-define-result"
     },
     {
+      "path": "server-recover-result.succeeded.json",
+      "schema_id": "urn:gameserver-controller:0.21.0-draft:operations:server-recover-result"
+    },
+    {
       "path": "server-start-result.succeeded.json",
       "schema_id": "urn:gameserver-controller:0.21.0-draft:operations:server-start-result"
     },
