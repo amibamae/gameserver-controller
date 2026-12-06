@@ -49,6 +49,18 @@ The management API decides each define or submit request in this order, and stop
 6. Key reuse behaves as for define: replay (202), 409 `core.operation.idempotency_conflict`, or 409 `core.operation.idempotency_key_expired` for a retained tombstone after full-record expiry.
 7. Otherwise the operation is accepted (202).
 
+### 2.2 Cancel decisions
+
+`POST /operations/{operation_id}/cancel` uses no separate cancel permission. The controller decides each request in this order and stops at the first rule that applies. The rules are checked by [management-operations-cancel-decision.json](../conformance/test-vectors/management-operations-cancel-decision.json).
+
+1. The operation does not exist, or the actor lacks `server.inspect` for its server and environment: 404. An inaccessible operation is indistinguishable from a missing one.
+2. The actor lacks the operation type's own permission (for example `server.provision`) for that server and environment: 403, `core.authorization.denied`.
+3. The operation already has a recorded `cancellation_requested_at`: 202 with the operation's current representation. Nothing is written; the recorded status or outcome is returned, including a terminal one.
+4. The operation is terminal, is `needs_operator`, is a `server.define`, or has passed its point of no return ([operation-catalog.md section 3.9](../operation-catalog.md#39-cancellation-boundaries)): 409, `core.operation.not_cancellable`. Nothing is written.
+5. Otherwise the controller durably records `cancellation_requested_at` before it answers. A `pending`, `running` or `waiting` operation becomes `cancellation_requested`; a `reconciling` operation stays `reconciling` with the request recorded. The answer is 202 with the operation's representation.
+
+A 202 acknowledges the request, not its completion. Only the `cancelled` status reports a completed cancellation.
+
 ## 3. Evaluate before accepting and dispatching
 
 Before accepting an operation, the core checks:

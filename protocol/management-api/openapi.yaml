@@ -217,17 +217,33 @@ paths:
     post:
       operationId: cancelOperation
       summary: Request cancellation where operation semantics permit it
-      description: Cancellation is a request, not a rollback. The operation may enter cancellation_requested or reconciliation.
+      description: |
+        Cancellation is a request, not a rollback. It requires the operation
+        type's own permission on the same server and environment. The decision
+        order is in authorization.md section 2.2 and the per-operation
+        boundaries in operation-catalog.md section 3.9. A 202 acknowledges the
+        request: the operation carries cancellation_requested_at and may be
+        cancellation_requested or reconciling. Only the cancelled status
+        reports a completed cancellation.
       responses:
         "202":
-          description: Cancellation request durably recorded.
+          description: Cancellation request durably recorded, or an earlier accepted request whose recorded status or outcome is returned unchanged.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Operation" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Conflict"
+          description: core.operation.not_cancellable. The operation is terminal, needs an operator, is a server.define, or has passed its point of no return. Nothing is recorded.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "501":
+          description: Cancellation is not supported by this controller (core.api.not_implemented); nothing is recorded.
 components:
   securitySchemes:
     bearerAuth:

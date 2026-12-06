@@ -88,6 +88,23 @@ After the restart, a unit inspection MUST report a `runtime_id` different from t
 
 An unknown outcome of a drain, save, restart or registration MUST NOT be replayed. An uncertain restart is reconciled only by inspecting the exact unit; when inspection cannot prove the outcome, the operation needs an operator. Lifecycle states follow `draining`, `stopping`, `stopped`, `starting`, `validating` and `ready`, because the transition table does not allow `stopping` to `starting` directly.
 
+### 3.9 Cancellation boundaries
+
+Cancellation follows [operations.md section 9](operations.md#9-cancellation). The controller applies it only at a step boundary and never interrupts an adapter call. A step is mutating when its capability descriptor declares `mutating: true`. The point of no return is the dispatch of the named step: once that step's dispatch is recorded, a new cancellation request is refused with 409 `core.operation.not_cancellable`, and a cancellation recorded before that dispatch prevents it.
+
+| Operation | Cancellable | Point of no return | Effect when applied |
+|---|---|---|---|
+| `server.define` | Never | Acceptance | Not applicable. Every request is refused with 409 `core.operation.not_cancellable`. |
+| `server.provision` | At every step boundary | None | Before `hosting.instance.create` is dispatched, the server returns to the state it held before the operation. After a confirmed create, the instance reference stays recorded and the server becomes `failed`. |
+| `server.start` | At every step boundary | None | Before `execution.unit.start` is dispatched, the server returns to `stopped`. After a confirmed start, the server becomes `failed`. |
+| `server.stop` | At every step boundary | None | Before the first drain, save or stop step is dispatched, the server returns to the state it held before the operation (`ready` or `degraded`). After any of them is confirmed, the server becomes `failed`. |
+| `server.backup` | At every step boundary | None | Before the first save, stop, capture or object write is dispatched, the server returns to the lifecycle state captured before the backup. After any of them is confirmed, the server becomes `failed`; objects already written stay recorded and are not reported as a verified backup. |
+| `server.restore` | Until `game.restore` is dispatched | `game.restore` | Before that dispatch, the server returns to the state it held before the operation, with game data unchanged. |
+| `server.destroy` | Until `hosting.instance.destroy` is dispatched | `hosting.instance.destroy` | Before that dispatch, the server returns to the state it held before the operation, and the instance is untouched. A backup this operation verified stays recorded. |
+| `server.recover` (optional) | At every step boundary | None | Before the drain is dispatched, the server returns to the state it held before the operation. After a confirmed drain, save or restart, the server becomes `failed`. |
+
+[lifecycle.md section 4.1](lifecycle.md#41-lifecycle-effect-of-cancellation) defines these lifecycle effects. An uncertain outcome of a dispatched step is reconciled before cancellation is applied; while it stays unknown, the operation needs an operator and is not `cancelled`.
+
 ## 4. Required postconditions
 
 An operation MUST NOT become `succeeded` until its listed postconditions are confirmed.

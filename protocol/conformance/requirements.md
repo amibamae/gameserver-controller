@@ -71,7 +71,7 @@ Fixtures MUST contain synthetic identifiers and credentials only. They MUST NOT 
 - Same key and changed request is conflict.
 - A matching actor/key with an expired operation record and retained tombstone returns `core.operation.idempotency_key_expired`; the old operation is not replayed and no new operation or side effect is created.
 - Unknown external outcome enters reconciliation.
-- Cancellation does not imply rollback. An undispatched step with no possible external effect can be cancelled without a provider call; a mutating call that may have been dispatched without a definitive response remains `reconciling` or `needs_operator`, is not reported `cancelled`, and is not retried before reconciliation.
+- Cancellation does not imply rollback. An undispatched step with no possible external effect can be cancelled without a provider call; a mutating call that may have been dispatched without a definitive response remains `reconciling` or `needs_operator`, is not reported `cancelled`, and is not retried before reconciliation. A controller that supports cancellation decides each cancel request in the order of management-api authorization section 2.2, with the operation type's own permission on the same server and environment; durably records `cancellation_requested_at` before acknowledging; returns the recorded status or outcome for an authorized repeat; refuses a new request with `core.operation.not_cancellable` once the operation is terminal, needs an operator, is a `server.define`, or has passed its point of no return; applies cancellation only at a step boundary without interrupting an adapter call; and leaves the server in the lifecycle state that lifecycle section 4.1 gives, with no rollback.
 - Controller restart preserves non-terminal operations and resource locks; an unresolved non-terminal operation restores its owned lock before conflicting work can dispatch, and elapsed time alone does not release that lock.
 - Partial effects remain visible.
 
@@ -215,6 +215,10 @@ A contributed implementation SHOULD preserve the published protocol meaning. Gen
 - [management-authentication-credential-profiles.json](test-vectors/management-authentication-credential-profiles.json)
 - [management-pagination-cursor-scope.json](test-vectors/management-pagination-cursor-scope.json)
 - [management-operations-submit-decision.json](test-vectors/management-operations-submit-decision.json)
+- [management-operations-cancel-decision.json](test-vectors/management-operations-cancel-decision.json)
+- [operations-cancellation-before-dispatch.json](test-vectors/operations-cancellation-before-dispatch.json)
+- [operations-cancellation-unknown-after-dispatch.json](test-vectors/operations-cancellation-unknown-after-dispatch.json)
+- [operations-cancellation-lifecycle-effect.json](test-vectors/operations-cancellation-lifecycle-effect.json)
 - [readiness-required-before-transfer.json](test-vectors/readiness-required-before-transfer.json)
 - [readiness-target-mismatch-before-transfer.json](test-vectors/readiness-target-mismatch-before-transfer.json)
 - [readiness-server-mismatch-before-transfer.json](test-vectors/readiness-server-mismatch-before-transfer.json)

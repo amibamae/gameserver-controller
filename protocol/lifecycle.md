@@ -67,6 +67,8 @@ Only the following transitions are permitted in this draft. A transition MUST be
 | `unprovisioned` | `provisioning` | Authorized provision operation accepted. |
 | `provisioning` | `preparing` | Exact instance creation/adoption is confirmed and recorded. |
 | `provisioning` | `failed` | Provisioning definitively failed or requires operator intervention. |
+| `provisioning` | `unprovisioned` | Cancellation was applied before any mutating step of the operation was dispatched; the server returns to the state it held before the operation (see section 4.1). |
+| `provisioning` | `destroyed` | Cancellation was applied before any mutating step of the operation was dispatched; the server returns to the state it held before the operation (see section 4.1). |
 | `preparing` | `restoring` | A specific backup was requested and restore prerequisites passed. |
 | `preparing` | `starting` | No restore is required and preparation postconditions passed. |
 | `preparing` | `failed` | Preparation cannot safely continue. |
@@ -75,6 +77,7 @@ Only the following transitions are permitted in this draft. A transition MUST be
 | `restoring` | `failed` | Restore or integrity validation failed. |
 | `starting` | `validating` | Execution adapter confirms the start request reached its defined start postcondition. |
 | `starting` | `failed` | Start definitively failed or outcome requires operator intervention. |
+| `starting` | `stopped` | Cancellation was applied before any mutating step of the operation was dispatched; the server returns to the state it held before the operation (see section 4.1). |
 | `validating` | `ready` | All required readiness checks passed. |
 | `validating` | `degraded` | Runtime exists but a required health/readiness condition failed or became uncertain. |
 | `validating` | `failed` | Validation cannot safely continue. |
@@ -86,11 +89,14 @@ Only the following transitions are permitted in this draft. A transition MUST be
 | `degraded` | `stopping` | Explicit recovery/shutdown policy permits stopping without a successful drain. |
 | `degraded` | `failed` | Recovery is unsafe or cannot proceed automatically. |
 | `draining` | `ready` | Drain was safely aborted and routing eligibility is revalidated. |
+| `draining` | `degraded` | Cancellation was applied before any mutating step of the operation was dispatched; the server returns to the state it held before the operation (see section 4.1). |
 | `draining` | `stopping` | Drain completed or policy-defined drain deadline expired and its outcome was recorded. |
 | `draining` | `failed` | Drain cannot be resolved safely. |
 | `stopping` | `backing_up` | Runtime stop/save postconditions passed and backup is required. |
 | `stopping` | `stopped` | Runtime is confirmed stopped and no backup step is required by this operation. |
 | `stopping` | `failed` | Runtime stop outcome is failed or uncertain after reconciliation. |
+| `stopping` | `ready` | Cancellation was applied before any mutating step of the operation was dispatched; the server returns to the state it held before the operation (see section 4.1). |
+| `stopping` | `degraded` | Cancellation was applied before any mutating step of the operation was dispatched; the server returns to the state it held before the operation (see section 4.1). |
 | `backing_up` | `starting` | Backup is verified and the operation requested the server to return to service. |
 | `backing_up` | `stopped` | Backup is verified and the requested final state is stopped. |
 | `backing_up` | `destroying` | Backup is verified and all destroy checks are repeated successfully. |
@@ -101,6 +107,7 @@ Only the following transitions are permitted in this draft. A transition MUST be
 | `stopped` | `destroying` | Required backup and destruction checks passed. |
 | `destroying` | `destroyed` | Exact provider instance absence is confirmed. |
 | `destroying` | `failed` | Destruction failed or its outcome remains uncertain. |
+| `destroying` | `stopped` | Cancellation was applied before any mutating step of the operation was dispatched; the server returns to the state it held before the operation (see section 4.1). |
 | `destroyed` | `provisioning` | Authorized replacement/reprovision operation accepted for the same logical server. |
 | `failed` | `provisioning` | Operator-authorized retry or replacement after reconciliation. |
 | `failed` | `preparing` | Operator-authorized preparation recovery against a confirmed existing instance. |
@@ -111,6 +118,16 @@ Only the following transitions are permitted in this draft. A transition MUST be
 Any transition not listed MUST be rejected with a structured conflict or invalid-transition error. An implementation MAY add internal substates, but MUST map them to the public states without changing the meaning of the public state.
 
 A `failed` state is not an automatic retry state. Recovery requires a new, authorized operation that states the intended recovery action.
+
+### 4.1 Lifecycle effect of cancellation
+
+Cancellation follows [operations.md section 9](operations.md#9-cancellation) and the per-operation boundaries in [operation-catalog.md section 3.9](operation-catalog.md#39-cancellation-boundaries). When the controller applies a cancellation, the server's lifecycle state is decided by what the operation dispatched:
+
+- **No mutating step was dispatched.** The server returns to the lifecycle state it held immediately before this operation's first lifecycle transition, using the cancellation transitions in the table above. If the operation has not changed the lifecycle state, the state is unchanged. A step is mutating when its capability descriptor declares `mutating: true`.
+- **A mutating step was dispatched and its outcome is confirmed.** The server transitions to `failed`. Confirmed effects remain recorded on the operation and visible through the API. The controller MUST NOT roll them back silently; reversing them requires a new, authorized operation.
+- **A dispatched mutating step's outcome is uncertain.** The operation reconciles that step first. While the outcome stays unknown, the operation becomes `needs_operator` and the lifecycle state follows the operation's normal uncertain-outcome rules. It is not `cancelled`.
+
+When no step remains after the last dispatched step succeeds and the operation's postconditions are confirmed, the operation completes as it would have without cancellation, and its lifecycle state follows the operation's normal success rules.
 
 ## 5. Required workflow semantics
 

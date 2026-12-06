@@ -1,0 +1,44 @@
+{
+  "fixture_id": "operations.cancellation.lifecycle-effect",
+  "protocol_version": "0.21.0-draft",
+  "contract_area": "operations.cancellation",
+  "purpose": "An applied cancellation returns the server to the state it held before the operation when no mutating step was dispatched, marks it failed with confirmed effects left visible when one was, needs an operator while a dispatched outcome stays unknown, and never rolls back or dispatches more work.",
+  "input": {
+    "evaluations": [
+      {"case_id": "provision-before-create-from-unprovisioned", "operation_type": "server.provision", "lifecycle_before_operation": "unprovisioned", "lifecycle_at_cancellation": "provisioning", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "provision-before-create-from-destroyed", "operation_type": "server.provision", "lifecycle_before_operation": "destroyed", "lifecycle_at_cancellation": "provisioning", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "provision-before-create-from-failed", "operation_type": "server.provision", "lifecycle_before_operation": "failed", "lifecycle_at_cancellation": "provisioning", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "provision-after-confirmed-create", "operation_type": "server.provision", "lifecycle_before_operation": "unprovisioned", "lifecycle_at_cancellation": "provisioning", "dispatched_mutating_steps": [{"capability": "hosting.instance.create", "outcome": "confirmed"}], "steps_remaining": true},
+      {"case_id": "start-before-unit-start", "operation_type": "server.start", "lifecycle_before_operation": "stopped", "lifecycle_at_cancellation": "starting", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "start-before-any-lifecycle-change", "operation_type": "server.start", "lifecycle_before_operation": "stopped", "lifecycle_at_cancellation": "stopped", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "stop-before-drain-from-degraded", "operation_type": "server.stop", "lifecycle_before_operation": "degraded", "lifecycle_at_cancellation": "draining", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "stop-before-save-without-drain", "operation_type": "server.stop", "lifecycle_before_operation": "ready", "lifecycle_at_cancellation": "stopping", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "stop-after-confirmed-drain", "operation_type": "server.stop", "lifecycle_before_operation": "ready", "lifecycle_at_cancellation": "draining", "dispatched_mutating_steps": [{"capability": "proxy.backend.drain", "outcome": "confirmed"}], "steps_remaining": true},
+      {"case_id": "backup-before-capture-from-stopped", "operation_type": "server.backup", "lifecycle_before_operation": "stopped", "lifecycle_at_cancellation": "backing_up", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "restore-before-game-restore", "operation_type": "server.restore", "lifecycle_before_operation": "stopped", "lifecycle_at_cancellation": "restoring", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "destroy-before-instance-destroy", "operation_type": "server.destroy", "lifecycle_before_operation": "stopped", "lifecycle_at_cancellation": "destroying", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "destroy-before-instance-destroy-from-failed", "operation_type": "server.destroy", "lifecycle_before_operation": "failed", "lifecycle_at_cancellation": "destroying", "dispatched_mutating_steps": [], "steps_remaining": true},
+      {"case_id": "start-unit-start-outcome-unknown", "operation_type": "server.start", "lifecycle_before_operation": "stopped", "lifecycle_at_cancellation": "starting", "dispatched_mutating_steps": [{"capability": "execution.unit.start", "outcome": "unknown"}], "steps_remaining": true},
+      {"case_id": "start-last-step-completed-before-cancellation", "operation_type": "server.start", "lifecycle_before_operation": "stopped", "lifecycle_at_cancellation": "validating", "dispatched_mutating_steps": [{"capability": "execution.unit.start", "outcome": "confirmed"}], "steps_remaining": false, "success_lifecycle_state": "ready"}
+    ]
+  },
+  "expected": {
+    "evaluations": [
+      {"case_id": "provision-before-create-from-unprovisioned", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "unprovisioned", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "provision-before-create-from-destroyed", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "destroyed", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "provision-before-create-from-failed", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "failed", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "provision-after-confirmed-create", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "failed", "partial_effects_visible": true, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "start-before-unit-start", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "stopped", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "start-before-any-lifecycle-change", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "stopped", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "stop-before-drain-from-degraded", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "degraded", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "stop-before-save-without-drain", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "ready", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "stop-after-confirmed-drain", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "failed", "partial_effects_visible": true, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "backup-before-capture-from-stopped", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "stopped", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "restore-before-game-restore", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "stopped", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "destroy-before-instance-destroy", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "stopped", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "destroy-before-instance-destroy-from-failed", "operation_status": "cancelled", "cancelled": true, "server_lifecycle_state": "failed", "partial_effects_visible": false, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "start-unit-start-outcome-unknown", "operation_status": "needs_operator", "cancelled": false, "server_lifecycle_state": null, "partial_effects_visible": true, "rollback_performed": false, "additional_dispatches": 0},
+      {"case_id": "start-last-step-completed-before-cancellation", "operation_status": "succeeded", "cancelled": false, "server_lifecycle_state": "ready", "partial_effects_visible": true, "rollback_performed": false, "additional_dispatches": 0}
+    ]
+  }
+}

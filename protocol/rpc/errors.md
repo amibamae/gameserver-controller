@@ -65,6 +65,7 @@ Initial codes include:
 - `core.operation.conflict` (category `conflict`)
 - `core.operation.idempotency_conflict`
 - `core.operation.idempotency_key_expired` (category `conflict`)
+- `core.operation.not_cancellable` (category `conflict`): the operation cannot accept a new cancellation request because it is terminal, needs an operator, is a `server.define`, or has passed its point of no return.
 - `core.operation.outcome_unknown`
 - `core.operation.unsupported_type` (category `unsupported_capability`): the controller has no runnable workflow for the requested operation type.
 - `core.network.capability_missing` (category `unsupported_capability`): the server's network profile needs an integration capability no adapter in its environment advertises (integrations section 6).

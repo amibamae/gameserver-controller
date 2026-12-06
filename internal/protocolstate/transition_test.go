@@ -8,18 +8,18 @@ import (
 func TestServerTransitionsMatchDraftTable(t *testing.T) {
 	valid := [][2]ServerState{
 		{ServerUnprovisioned, ServerProvisioning},
-		{ServerProvisioning, ServerPreparing}, {ServerProvisioning, ServerFailed},
+		{ServerProvisioning, ServerPreparing}, {ServerProvisioning, ServerFailed}, {ServerProvisioning, ServerUnprovisioned}, {ServerProvisioning, ServerDestroyed},
 		{ServerPreparing, ServerRestoring}, {ServerPreparing, ServerStarting}, {ServerPreparing, ServerFailed},
 		{ServerRestoring, ServerStarting}, {ServerRestoring, ServerStopped}, {ServerRestoring, ServerFailed},
-		{ServerStarting, ServerValidating}, {ServerStarting, ServerFailed},
+		{ServerStarting, ServerValidating}, {ServerStarting, ServerFailed}, {ServerStarting, ServerStopped},
 		{ServerValidating, ServerReady}, {ServerValidating, ServerDegraded}, {ServerValidating, ServerFailed},
 		{ServerReady, ServerDegraded}, {ServerReady, ServerDraining}, {ServerReady, ServerStopping},
 		{ServerDegraded, ServerValidating}, {ServerDegraded, ServerDraining}, {ServerDegraded, ServerStopping}, {ServerDegraded, ServerFailed},
-		{ServerDraining, ServerReady}, {ServerDraining, ServerStopping}, {ServerDraining, ServerFailed},
-		{ServerStopping, ServerBackingUp}, {ServerStopping, ServerStopped}, {ServerStopping, ServerFailed},
+		{ServerDraining, ServerReady}, {ServerDraining, ServerStopping}, {ServerDraining, ServerFailed}, {ServerDraining, ServerDegraded},
+		{ServerStopping, ServerBackingUp}, {ServerStopping, ServerStopped}, {ServerStopping, ServerFailed}, {ServerStopping, ServerReady}, {ServerStopping, ServerDegraded},
 		{ServerBackingUp, ServerStarting}, {ServerBackingUp, ServerStopped}, {ServerBackingUp, ServerDestroying}, {ServerBackingUp, ServerFailed},
 		{ServerStopped, ServerStarting}, {ServerStopped, ServerRestoring}, {ServerStopped, ServerBackingUp}, {ServerStopped, ServerDestroying},
-		{ServerDestroying, ServerDestroyed}, {ServerDestroying, ServerFailed},
+		{ServerDestroying, ServerDestroyed}, {ServerDestroying, ServerFailed}, {ServerDestroying, ServerStopped},
 		{ServerDestroyed, ServerProvisioning},
 		{ServerFailed, ServerProvisioning}, {ServerFailed, ServerPreparing}, {ServerFailed, ServerRestoring}, {ServerFailed, ServerStopping}, {ServerFailed, ServerDestroying},
 	}

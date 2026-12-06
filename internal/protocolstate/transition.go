@@ -72,18 +72,18 @@ func (e *TransitionError) Unwrap() error { return ErrIllegalTransition }
 
 var serverTransitions = map[ServerState]map[ServerState]struct{}{
 	ServerUnprovisioned: transitions(ServerProvisioning),
-	ServerProvisioning:  transitions(ServerPreparing, ServerFailed),
+	ServerProvisioning:  transitions(ServerPreparing, ServerFailed, ServerUnprovisioned, ServerDestroyed),
 	ServerPreparing:     transitions(ServerRestoring, ServerStarting, ServerFailed),
 	ServerRestoring:     transitions(ServerStarting, ServerStopped, ServerFailed),
-	ServerStarting:      transitions(ServerValidating, ServerFailed),
+	ServerStarting:      transitions(ServerValidating, ServerFailed, ServerStopped),
 	ServerValidating:    transitions(ServerReady, ServerDegraded, ServerFailed),
 	ServerReady:         transitions(ServerDegraded, ServerDraining, ServerStopping),
 	ServerDegraded:      transitions(ServerValidating, ServerDraining, ServerStopping, ServerFailed),
-	ServerDraining:      transitions(ServerReady, ServerStopping, ServerFailed),
-	ServerStopping:      transitions(ServerBackingUp, ServerStopped, ServerFailed),
+	ServerDraining:      transitions(ServerReady, ServerStopping, ServerFailed, ServerDegraded),
+	ServerStopping:      transitions(ServerBackingUp, ServerStopped, ServerFailed, ServerReady, ServerDegraded),
 	ServerBackingUp:     transitions(ServerStarting, ServerStopped, ServerDestroying, ServerFailed),
 	ServerStopped:       transitions(ServerStarting, ServerRestoring, ServerBackingUp, ServerDestroying),
-	ServerDestroying:    transitions(ServerDestroyed, ServerFailed),
+	ServerDestroying:    transitions(ServerDestroyed, ServerFailed, ServerStopped),
 	ServerDestroyed:     transitions(ServerProvisioning),
 	ServerFailed:        transitions(ServerProvisioning, ServerPreparing, ServerRestoring, ServerStopping, ServerDestroying),
 }
