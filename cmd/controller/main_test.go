@@ -36,9 +36,8 @@ func serveTestHTTPS(ctx context.Context, value config.Config, configPath string,
 	if err != nil {
 		return err
 	}
-	// These listener tests inspect operations only. Submission and its systemd
-	// credential are exercised through the production startup path on Unix.
-	value.Controller.IdempotencyKeys = config.IdempotencyKeys{}
+	// Use the fixture certificate on Windows while retaining the same
+	// configured idempotency keys and durable recovery as on Unix.
 	return serveHTTPS(ctx, value, configPath, out, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}})
 }
 

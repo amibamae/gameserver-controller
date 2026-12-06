@@ -80,19 +80,6 @@ func prepareAcceptance(record OperationRecord, proof IdempotencyProof, lockScope
 	return prepared, scopes, nil
 }
 
-// requireVerifierForEveryKeyVersion fails unless the proof carries a verifier
-// for every key version the store has recorded, so a replay under a rotated
-// key is still found.
-func requireVerifierForEveryKeyVersion(tx *bolt.Tx, proof IdempotencyProof) error {
-	cursor := tx.Bucket(keyVersionsBucket).Cursor()
-	for version, _ := cursor.First(); version != nil; version, _ = cursor.Next() {
-		if _, ok := findVerifier(proof, string(version)); !ok {
-			return fmt.Errorf("%w: %s", ErrKeyVersionMissing, version)
-		}
-	}
-	return nil
-}
-
 // findReplayedOperation returns the operation an earlier identical request
 // created, or nil when no verifier candidate is recorded. A recorded verifier
 // for a different request is a conflict; one whose operation is gone has

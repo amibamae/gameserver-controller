@@ -327,14 +327,18 @@ controller:
       v1: systemd-credential://controller-idempotency-key-v1
 ```
 
-`active` names the version used for new operations. Older versions stay listed
-so that retries of earlier requests still verify; remove a version only after
-its operations are no longer retained. Version names match
+`active` names the version used for new operations. Keep every previously
+used version and its original credential for the lifetime of the installation,
+including when restoring its state from backup. An expired operation can
+still leave a tombstone that uses the older key. Add a new version whenever
+you rotate the key. Version names match
 `[A-Za-z0-9._-]{1,64}`, and each value is a `systemd-credential://` reference to
 a credential of at least 32 bytes. Create one with
 `controller-setup credentials generate --config <file> --name <credential>`,
 which stores 64 random hex characters and never displays them. The controller
-does not start if a configured key is missing or too short.
+refuses startup before adapter registration or operation recovery if a
+configured key is unavailable or too short, or a previously used version is
+absent from the configuration. Restore the original key to resume recovery.
 
 ## Optional log forwarding and bootstrap failures
 

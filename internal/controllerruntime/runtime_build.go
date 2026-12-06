@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -30,13 +32,13 @@ type runtimeBuild struct {
 var runtimeBuildSteps = []func(*runtimeBuild) error{
 	(*runtimeBuild).loadSchemas,
 	(*runtimeBuild).openStore,
+	(*runtimeBuild).loadKeyring,
 	(*runtimeBuild).newRegistry,
 	(*runtimeBuild).loadMonitorPolicy,
 	(*runtimeBuild).registerAdapters,
 	(*runtimeBuild).registerDefinitions,
 	(*runtimeBuild).newEngine,
 	(*runtimeBuild).recoverOperations,
-	(*runtimeBuild).loadKeyring,
 }
 
 // newRuntimeBuild starts a build with an empty runtime that knows the
@@ -144,7 +146,15 @@ func (b *runtimeBuild) recoverOperations() error {
 	return nil
 }
 
-func (b *runtimeBuild) loadKeyring() (err error) {
-	b.runtime.keyring, err = buildKeyring(b.value.Controller.IdempotencyKeys, b.options.CredentialDirectory)
-	return err
+func (b *runtimeBuild) loadKeyring() error {
+	configured := b.value.Controller.IdempotencyKeys
+	keyring, err := buildKeyring(configured, b.options.CredentialDirectory)
+	if err != nil {
+		return err
+	}
+	if err := b.runtime.Store.RequireIdempotencyKeyVersions(slices.Collect(maps.Keys(configured.Versions))); err != nil {
+		return fmt.Errorf("check retained idempotency key versions: %w", err)
+	}
+	b.runtime.keyring = keyring
+	return nil
 }
