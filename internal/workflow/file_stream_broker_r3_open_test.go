@@ -138,12 +138,11 @@ func TestBrokerR3IssueOpensSourceStreamsInExpectationOrder(t *testing.T) {
 		_, metaPath := brokerR3Paths(t, broker, operation.OperationID, step, expectation.DataSetID)
 		brokerR3WantRecord(t, metaPath,
 			broker.newRecord(operation, step, expectation, brokerR3Source, transfer.Reference.ExpiresAt, false))
+		brokerR3WantErr(t, transfer.Verify(), brokerR3ErrInvocation)
 		readback := operationStep(operation, backupDataStepID("readback", expectation.DataSetID))
 		source, _ := brokerR3Paths(t, broker, operation.OperationID, readback, expectation.DataSetID)
 		brokerR3DrainSource(t, transfer, source, string(brokerR3Data(expectation.DataSetID)))
-		// Verify re-validates the step input against this single stream, so a
-		// multi-object manifest is reported as a count mismatch (current behaviour).
-		brokerR3WantErr(t, transfer.Verify(), brokerR3ErrGameCount)
+		brokerR3WantResult(t, transfer.Verify(), "")
 	}
 }
 

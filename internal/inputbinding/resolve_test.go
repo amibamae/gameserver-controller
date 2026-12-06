@@ -2,6 +2,7 @@ package inputbinding
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -64,5 +65,62 @@ func TestResolveRejectsOutOfRangeArrayPointerWithoutOverflow(t *testing.T) {
 	}
 	if _, err := Resolve(steps, 1); err == nil {
 		t.Fatal("Resolve accepted an out-of-range array index")
+	}
+}
+
+func TestResolveFillsAbsentMembersWithinPlannedArrayObjects(t *testing.T) {
+	steps := []Step{
+		{StepID: "upload", Status: "succeeded", Output: json.RawMessage(`{"object_ref":{"version_id":"v1"}}`)},
+		{
+			StepID: "validate", Status: "pending",
+			Input: json.RawMessage(`{"manifest":{"objects":[{"data_set_id":"world"},{"data_set_id":"plugins"}]}}`),
+			Binding: []Binding{{
+				TargetPointer: "/manifest/objects/1/object_ref", SourceStepID: "upload", SourcePointer: "/object_ref",
+			}},
+		},
+	}
+	got, err := Resolve(steps, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"manifest":{"objects":[{"data_set_id":"world"},{"data_set_id":"plugins","object_ref":{"version_id":"v1"}}]}}`
+	if string(got) != want {
+		t.Fatalf("resolved input = %s, want %s", got, want)
+	}
+}
+
+func TestResolveRejectsUnsafeArrayMemberTargets(t *testing.T) {
+	tests := []struct {
+		name   string
+		target string
+		refuse string
+	}{
+		{"replace array element", "/objects/0", "target parent is not an object"},
+		{"replace planned field", "/objects/0/key", "target field already has a planned value"},
+		{"scalar element", "/objects/1/object_ref", "target parent is not an object"},
+		{"null element", "/objects/2/object_ref", "target parent is not an object"},
+		{"out of range", "/objects/3/object_ref", "target array index is invalid"},
+		{"append position", "/objects/-/object_ref", "target array index is invalid"},
+		{"leading zero", "/objects/00/object_ref", "target array index is invalid"},
+		{"leading sign", "/objects/+0/object_ref", "target array index is invalid"},
+		{"negative", "/objects/-1/object_ref", "target array index is invalid"},
+		{"exceeds int", "/objects/9223372036854775808/object_ref", "target array index is invalid"},
+		{"overflow", "/objects/18446744073709551616/object_ref", "target array index is invalid"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			steps := []Step{
+				{StepID: "upload", Status: "succeeded", Output: json.RawMessage(`{"key":"uploaded"}`)},
+				{
+					StepID: "validate", Status: "pending", Input: json.RawMessage(`{"objects":[{"key":"planned"},"scalar",null]}`),
+					Binding: []Binding{{TargetPointer: test.target, SourceStepID: "upload", SourcePointer: "/key"}},
+				},
+			}
+			want := fmt.Sprintf("binding target %q: %s", test.target, test.refuse)
+			got, err := Resolve(steps, 1)
+			if got != nil || err == nil || err.Error() != want {
+				t.Fatalf("resolved input = %s, error = %v, want %q", got, err, want)
+			}
+		})
 	}
 }

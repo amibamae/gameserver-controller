@@ -30,7 +30,11 @@ func brokerR3ReadbackInvocation(t *testing.T) brokerR3Invocation {
 }
 
 func (c brokerR3Invocation) verify(broker *FileServerBackupTransferBroker) error {
-	return broker.verifyInvocationStream(c.operation, c.step, c.expectation, c.direction, c.storesBytes)
+	issue := &streamIssue{
+		operation: c.operation, step: c.step, direction: c.direction, sink: c.storesBytes,
+		expectations: []ServerBackupStreamExpectation{c.expectation},
+	}
+	return broker.verifyInvocationStream(issue, c.expectation)
 }
 
 func TestBrokerR3VerifyInvocationStreamGuardsAndInput(t *testing.T) {
@@ -111,6 +115,25 @@ func TestBrokerR3VerifyInvocationSourceNeedsNoBytes(t *testing.T) {
 	brokerR3WantResult(t, call.verify(broker), "")
 	call.storesBytes = true
 	brokerR3WantErr(t, call.verify(broker), brokerR3ErrInvocation)
+}
+
+func TestBrokerVerifyInvocationRetainsAllValidationExpectations(t *testing.T) {
+	broker := brokerR3New(t, 64)
+	operation := newBoundBackupValidationOperation(t, newBackupR3Fixture(t, false))
+	step := operationStep(operation, backupValidateStep)
+	step.Status, step.Attempt = protocolstate.StepRunning, 1
+	expectations := []ServerBackupStreamExpectation{
+		{DataSetID: "nether", SizeBytes: 7, MaximumBytes: 7, SHA256: backupR3OtherDigest},
+		{DataSetID: "world", SizeBytes: 32, MaximumBytes: 32, SHA256: backupTestDigest},
+	}
+	issue := &streamIssue{operation: operation, step: step, expectations: expectations, direction: brokerR3Source}
+	for _, expectation := range expectations {
+		_, metaPath := brokerR3Paths(t, broker, operation.OperationID, step, expectation.DataSetID)
+		brokerR3WriteRecord(t, metaPath, brokerR3CompleteRecord(broker, operation, step, expectation, false))
+		brokerR3WantResult(t, broker.invocationVerifier(issue, expectation)(), "")
+	}
+	issue.expectations = []ServerBackupStreamExpectation{expectations[1], expectations[0]}
+	brokerR3WantErr(t, broker.invocationVerifier(issue, expectations[0])(), brokerR3ErrGameObject)
 }
 
 // brokerR3Completed holds the arguments of one VerifyStepStreams call.

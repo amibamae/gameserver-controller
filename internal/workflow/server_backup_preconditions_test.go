@@ -58,6 +58,27 @@ func newBackupPreconditionFixture(t *testing.T, resume bool) backupPreconditionF
 	return backupPreconditionFixture{workflow: workflow, operation: operation, server: stored.Record}
 }
 
+// newLegacyBackupPreconditionFixture reconstructs the old unbound plan for
+// tests that pin the direct resolver API's historical input and error text.
+func newLegacyBackupPreconditionFixture(t *testing.T, resume bool) backupPreconditionFixture {
+	t.Helper()
+	f := newBackupPreconditionFixture(t, resume)
+	operation := &f.operation
+	for index := range operation.Steps {
+		operation.Steps[index].InputBindings = nil
+	}
+	object := stepField(operationStep(*operation, backupR3Upload).Input, "target")
+	readback := &operation.Steps[backupStepIndex(*operation, backupR3Readback)]
+	readback.Input = backupJSON(t, map[string]any{"object_ref": object})
+	validate := &operation.Steps[backupStepIndex(*operation, backupValidateStep)]
+	input := decodeObject(validate.Input)
+	manifest := asStringMap(input["manifest"])
+	manifest["objects"] = []any{map[string]any{"data_set_id": "world", "object_ref": object}}
+	input["object_streams"] = []any{map[string]any{"object_ref": object}}
+	validate.Input = backupJSON(t, input)
+	return f
+}
+
 func backupNow() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 func backupGameTarget() json.RawMessage {
@@ -157,28 +178,39 @@ func completeBackupThrough(t *testing.T, operation *store.OperationRecord, stepI
 		}},
 	}
 	for _, step := range outputs {
-		if step.id == capture {
-			// The engine resolves the preparation ID into the capture input.
-			index := backupStepIndex(*operation, capture)
-			input := decodeObject(operation.Steps[index].Input)
-			input["preparation_id"] = "preparation-1"
-			operation.Steps[index].ResolvedInput = backupJSON(t, input)
-		}
-		if step.id == readback {
-			// The engine binds the readback to the uploaded object version.
-			index := backupStepIndex(*operation, readback)
-			operation.Steps[index].ResolvedInput = backupJSON(t, map[string]any{"object_ref": objectRef})
-		}
-		if step.id == stepID {
-			return
-		}
 		if operationStep(*operation, step.id).StepID == "" {
 			continue // a step this plan does not include
+		}
+		resolveRecordedBackupInput(t, operation, step.id, objectRef)
+		if step.id == stepID {
+			return
 		}
 		succeedBackupStep(operation, step.id, step.output())
 	}
 	if operationStep(*operation, stepID).StepID == "" {
 		t.Fatalf("the plan has no step %q", stepID)
+	}
+}
+
+func resolveRecordedBackupInput(t *testing.T, operation *store.OperationRecord, stepID string, objectRef json.RawMessage) {
+	t.Helper()
+	index := backupStepIndex(*operation, stepID)
+	step := &operation.Steps[index]
+	if len(step.InputBindings) > 0 {
+		resolved, err := resolveStepInput(operation.Steps, index)
+		if err != nil {
+			t.Fatalf("resolve recorded %s input: %v", stepID, err)
+		}
+		step.ResolvedInput = resolved
+		return
+	}
+	switch step.CapabilityName {
+	case "game.backup.capture":
+		input := decodeObject(step.Input)
+		input["preparation_id"] = "preparation-1"
+		step.ResolvedInput = backupJSON(t, input)
+	case "storage.object.get":
+		step.ResolvedInput = backupJSON(t, map[string]any{"object_ref": objectRef})
 	}
 }
 

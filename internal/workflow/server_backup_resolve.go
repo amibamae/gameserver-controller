@@ -16,6 +16,13 @@ func (w *ServerBackupWorkflow) ResolveStepInput(ctx context.Context, operation s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if len(step.InputBindings) > 0 {
+		return resolveBackupBoundStepInput(operation, step.StepID)
+	}
+	return w.resolveUnboundBackupStepInput(ctx, operation, step)
+}
+
+func (w *ServerBackupWorkflow) resolveUnboundBackupStepInput(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (json.RawMessage, error) {
 	resolved := make(map[string]any)
 	if err := json.Unmarshal(step.Input, &resolved); err != nil || resolved == nil {
 		return nil, fmt.Errorf("decode planned %s input", step.StepID)
@@ -32,6 +39,16 @@ func (w *ServerBackupWorkflow) ResolveStepInput(ctx context.Context, operation s
 		return nil, fmt.Errorf("encode resolved %s input: %w", step.StepID, err)
 	}
 	return encoded, nil
+}
+
+// The engine uses these same immutable bindings for new durable plans.
+func resolveBackupBoundStepInput(operation store.OperationRecord, stepID string) (json.RawMessage, error) {
+	for index, planned := range operation.Steps {
+		if planned.StepID == stepID && len(planned.InputBindings) != 0 {
+			return resolveStepInput(operation.Steps, index)
+		}
+	}
+	return nil, fmt.Errorf("bound backup step %q is not part of the accepted plan", stepID)
 }
 
 func (w *ServerBackupWorkflow) bindBackupStepInput(ctx context.Context, operation store.OperationRecord, step store.OperationStep, profile ServerBackupProfile, resolved map[string]any) error {

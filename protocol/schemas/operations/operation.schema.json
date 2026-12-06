@@ -197,7 +197,7 @@
           },
           "input_bindings": {
             "type": "array",
-            "maxItems": 100,
+            "maxItems": 257,
             "items": {
               "type": "object",
               "additionalProperties": false,

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -85,7 +86,7 @@ func (b *FileServerBackupTransferBroker) planStreamIssue(
 		return nil, errors.New("stream invocation deadline has expired")
 	}
 	return &streamIssue{
-		operation: operation, step: step, expectations: expectations,
+		operation: operation, step: step, expectations: slices.Clone(expectations),
 		direction: direction, sink: sink, now: now, expiresAt: expiresAt,
 	}, nil
 }
@@ -289,7 +290,7 @@ func (b *FileServerBackupTransferBroker) openSinkStream(
 		closeAbandoned(file)
 		return adapter.StreamTransfer{}, err
 	}
-	return adapter.StreamTransfer{Reference: target.reference, Sink: writer, Verify: b.invocationVerifier(issue, expectation, true)}, nil
+	return adapter.StreamTransfer{Reference: target.reference, Sink: writer, Verify: b.invocationVerifier(issue, expectation)}, nil
 }
 
 // openSourceStream opens the verified staged bytes of the step's source.
@@ -315,7 +316,7 @@ func (b *FileServerBackupTransferBroker) openSourceStream(
 		closeAbandoned(readerFile)
 		return adapter.StreamTransfer{}, err
 	}
-	return adapter.StreamTransfer{Reference: target.reference, Source: reader, Verify: b.invocationVerifier(issue, expectation, false)}, nil
+	return adapter.StreamTransfer{Reference: target.reference, Source: reader, Verify: b.invocationVerifier(issue, expectation)}, nil
 }
 
 // recordOpenedStream writes a stream's initial record. If that fails, it
@@ -334,10 +335,9 @@ func recordOpenedStream(file *os.File, target streamTarget, discard ...string) e
 
 // invocationVerifier binds the running-step verification for one stream.
 func (b *FileServerBackupTransferBroker) invocationVerifier(
-	issue *streamIssue, expectation ServerBackupStreamExpectation, storesBytes bool,
+	issue *streamIssue, expectation ServerBackupStreamExpectation,
 ) func() error {
-	operation, step, direction := issue.operation, issue.step, issue.direction
-	return func() error { return b.verifyInvocationStream(operation, step, expectation, direction, storesBytes) }
+	return func() error { return b.verifyInvocationStream(issue, expectation) }
 }
 
 // abandon closes every stream opened so far, then removes the staging paths

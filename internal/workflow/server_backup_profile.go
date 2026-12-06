@@ -39,10 +39,10 @@ func backupProfileReleaseBound(requestedID string, profile ServerBackupProfile) 
 }
 
 // backupProfileSetsBounded reports whether the profile selects offline
-// consistency with 1-128 data sets and 1-64 validation checks.
+// consistency with 1-64 data sets and 1-64 validation checks.
 func backupProfileSetsBounded(profile ServerBackupProfile) bool {
 	return profile.ConsistencyMode == "offline" &&
-		backupCountInBounds(len(profile.DataSets), 128) &&
+		backupCountInBounds(len(profile.DataSets), 64) &&
 		backupCountInBounds(len(profile.ValidationChecks), 64)
 }
 
@@ -233,14 +233,6 @@ func backupDataStepID(action, dataSetID string) string {
 func backupCaptureID(operationID, dataSetID string) string {
 	digest := sha256.Sum256([]byte(operationID + "\x00" + dataSetID))
 	return "capture-" + hex.EncodeToString(digest[:])
-}
-
-func cloneStringAnyMap(value map[string]any) map[string]any {
-	result := make(map[string]any, len(value))
-	for key, item := range value {
-		result[key] = item
-	}
-	return result
 }
 
 func (w *ServerBackupWorkflow) loadProfile(ctx context.Context, operation store.OperationRecord) (store.StoredLogicalServer, ServerBackupProfile, error) {

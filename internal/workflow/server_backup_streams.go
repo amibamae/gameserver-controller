@@ -105,6 +105,9 @@ func (w *ServerBackupWorkflow) expectedStreamTransfers(ctx context.Context, oper
 	case "storage.object.put", "storage.object.get":
 		return w.expectedStorageBackupStream(ctx, operation, step, input)
 	case "game.backup.validate":
+		if len(step.InputBindings) > 0 {
+			return expectedBoundValidationBackupStreams(operation, input)
+		}
 		return expectedValidationBackupStreams(input)
 	default:
 		return nil, "", nil
@@ -136,6 +139,73 @@ func (w *ServerBackupWorkflow) expectedStorageBackupStream(ctx context.Context, 
 	return []ServerBackupStreamExpectation{{DataSetID: dataSet.DataSetID, SizeBytes: size, MaximumBytes: maxInt64(size, 1), SHA256: stringValueMap(checksum, "digest")}}, direction, nil
 }
 
+// boundBackupValidationInput is the wire shape needed to correlate validation
+// streams with the durable captures. Data set IDs live in the accepted plan.
+type boundBackupValidationInput struct {
+	Manifest struct {
+		Objects []boundBackupValidationObject `json:"objects"`
+	} `json:"manifest"`
+	ObjectStreams []struct {
+		ObjectRef json.RawMessage `json:"object_ref"`
+	} `json:"object_streams"`
+}
+
+type boundBackupValidationObject struct {
+	ObjectRef         json.RawMessage `json:"object_ref"`
+	SizeBytes         *int64          `json:"size_bytes"`
+	ChecksumAlgorithm string          `json:"checksum_algorithm"`
+	Checksum          string          `json:"checksum"`
+}
+
+func expectedBoundValidationBackupStreams(operation store.OperationRecord, input json.RawMessage) ([]ServerBackupStreamExpectation, string, error) {
+	var decoded boundBackupValidationInput
+	if err := json.Unmarshal(input, &decoded); err != nil {
+		return nil, "", err
+	}
+	ids := backupPlannedDataSetIDs(operation)
+	objects := decoded.Manifest.Objects
+	streams := decoded.ObjectStreams
+	if len(ids) == 0 || len(ids) != len(objects) || len(ids) != len(streams) || !uniqueBackupStrings(ids) {
+		return nil, "", errors.New("validation object and stream lists do not cover the accepted data sets")
+	}
+	expectations := make([]ServerBackupStreamExpectation, 0, len(ids))
+	for index, id := range ids {
+		expectation, err := boundBackupValidationExpectation(operation, id, objects[index], streams[index].ObjectRef)
+		if err != nil {
+			return nil, "", err
+		}
+		expectations = append(expectations, expectation)
+	}
+	return expectations, "controller_to_adapter", nil
+}
+
+func boundBackupValidationExpectation(operation store.OperationRecord, id string, object boundBackupValidationObject, streamRef json.RawMessage) (ServerBackupStreamExpectation, error) {
+	capture, err := backupCaptureOutput(operation, id)
+	if err != nil || capture.DataSetID != id {
+		return ServerBackupStreamExpectation{}, fmt.Errorf("validation data set %q has no exact completed capture", id)
+	}
+	put, err := backupPutOutput(operation, id)
+	if err != nil || !backupUploadMatchesCapture(put, capture) {
+		return ServerBackupStreamExpectation{}, fmt.Errorf("validation data set %q has no exact completed upload", id)
+	}
+	if !equalJSON(object.ObjectRef, put.ObjectRef) || !equalJSON(streamRef, put.ObjectRef) {
+		return ServerBackupStreamExpectation{}, fmt.Errorf("validation object and stream for data set %q do not match the exact uploaded object", id)
+	}
+	if !object.matchesCapture(capture) {
+		return ServerBackupStreamExpectation{}, fmt.Errorf("validation manifest size or checksum for data set %q does not match the exact capture", id)
+	}
+	return ServerBackupStreamExpectation{
+		DataSetID: id, SizeBytes: capture.SizeBytes, MaximumBytes: maxInt64(capture.SizeBytes, 1), SHA256: capture.Checksum.Digest,
+	}, nil
+}
+
+func (object boundBackupValidationObject) matchesCapture(capture backupCaptureObservation) bool {
+	return object.SizeBytes != nil && *object.SizeBytes == capture.SizeBytes &&
+		object.ChecksumAlgorithm == capture.Checksum.Algorithm && object.Checksum == capture.Checksum.Digest
+}
+
+// Unbound plans used the embedded data-set identifier to describe test
+// streams. The engine's strict input schema still applies before dispatch.
 func expectedValidationBackupStreams(input json.RawMessage) ([]ServerBackupStreamExpectation, string, error) {
 	var decoded map[string]any
 	if err := json.Unmarshal(input, &decoded); err != nil {
