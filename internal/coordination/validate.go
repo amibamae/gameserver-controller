@@ -26,7 +26,7 @@ func (f Finding) String() string {
 
 var (
 	taskStatuses  = map[string]bool{StatusAvailable: true, StatusClaimed: true, StatusBlocked: true, StatusCompleted: true}
-	agentStatuses = map[string]bool{AgentIdle: true, AgentAvailable: true, AgentActive: true}
+	agentStatuses = map[string]bool{AgentIdle: true, AgentAvailable: true, AgentActive: true, AgentRetired: true}
 )
 
 type validator struct {
@@ -146,7 +146,14 @@ func (v *validator) heldTask(t *Task) {
 	if expired, err := ClaimExpired(t, v.now); err == nil && expired {
 		v.add(LevelWarning, t.ID, "claim by %s expired at %s; run reconcile", owner, *t.ExpiresAt)
 	}
-	if a := v.st.Agent(owner); a != nil && deref(a.CurrentTask) != t.ID {
+	a := v.st.Agent(owner)
+	if a == nil {
+		return
+	}
+	if a.Status == AgentRetired {
+		v.add(LevelError, t.ID, "task is held by retired agent %s", owner)
+	}
+	if deref(a.CurrentTask) != t.ID {
 		v.add(LevelWarning, t.ID, "claimed by %s, but that agent's currentTask is %q", owner, deref(a.CurrentTask))
 	}
 }
@@ -157,6 +164,7 @@ func (v *validator) agent(a *Agent) {
 	}
 	v.knownAgent(a.ID, "handoffFrom", a.HandoffFrom)
 	v.stamp(a.ID, "lastHeartbeat", deref(a.LastHeartbeat))
+	v.stamp(a.ID, "retiredAt", a.RetiredAt)
 	cur := deref(a.CurrentTask)
 	if cur == "" {
 		return

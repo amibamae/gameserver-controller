@@ -33,6 +33,7 @@ const (
 	AgentIdle      = "idle"
 	AgentAvailable = "available"
 	AgentActive    = "active"
+	AgentRetired   = "retired"
 )
 
 // State file names inside the coordination directory.
@@ -90,6 +91,7 @@ type Agent struct {
 	SessionID     string   `json:"sessionId,omitempty"`
 	Version       string   `json:"version,omitempty"`
 	RegisteredAt  string   `json:"registeredAt,omitempty"`
+	RetiredAt     string   `json:"retiredAt,omitempty"`
 }
 
 // AgentRegistry is .agents.json.

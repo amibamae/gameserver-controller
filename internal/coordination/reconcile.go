@@ -52,9 +52,9 @@ func reconcileClaims(st *State, actor string, now time.Time) ([]Event, error) {
 }
 
 // markIdle sets an agent whose claim was reconciled away to idle, unless it
-// has since moved on to another task.
+// has since moved on to another task or retired.
 func (s *State) markIdle(agent string) {
-	if a := s.Agent(agent); a != nil && a.CurrentTask == nil {
+	if a := s.Agent(agent); a != nil && a.CurrentTask == nil && a.Status != AgentRetired {
 		a.Status = AgentIdle
 	}
 }

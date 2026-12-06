@@ -105,6 +105,15 @@ func cmdComplete(c *cli, args []string) error {
 	return o.apply(coordination.Complete(agent, *task, *pr))
 }
 
+func cmdRetire(c *cli, args []string) error {
+	o := c.newOptions("retire", true)
+	agent := o.fs.String("agent", "", "registered agent to retire (required)")
+	if err := o.parse(args, required{"agent", agent}); err != nil {
+		return err
+	}
+	return o.apply(coordination.MarkRetired(*agent))
+}
+
 // reconcileActor names reconcile in the audit log when no agent is given:
 // reconcile is maintenance an operator may run without registering.
 const reconcileActor = "operator"

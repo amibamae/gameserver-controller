@@ -33,10 +33,14 @@ func (s *State) requireTask(id string) (*Task, error) {
 }
 
 func (s *State) requireAgent(id string) (*Agent, error) {
-	if a := s.Agent(id); a != nil {
-		return a, nil
+	a := s.Agent(id)
+	if a == nil {
+		return nil, fmt.Errorf("agent %q is not registered; run register first", id)
 	}
-	return nil, fmt.Errorf("agent %q is not registered; run register first", id)
+	if a.Status == AgentRetired {
+		return nil, fmt.Errorf("agent %q is retired and cannot act", id)
+	}
+	return a, nil
 }
 
 // isHeld reports whether t is claimed or blocked, the two owned statuses.
@@ -135,7 +139,9 @@ func (s *State) freeAgent(agent, task string) {
 		return
 	}
 	a.CurrentTask = nil
-	a.Status = AgentAvailable
+	if a.Status != AgentRetired {
+		a.Status = AgentAvailable
+	}
 }
 
 // clearClaim returns t to the pool and frees its owner and reservations.
