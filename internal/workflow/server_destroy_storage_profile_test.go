@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -65,14 +64,7 @@ func TestRecoveredDestroyDoesNotDispatchWithBackupOutsideServerStorageProfile(t 
 
 func recoverLegacyDestroy(t *testing.T, fixture serverDestroyFixture) *Engine {
 	t.Helper()
-	definitions := NewDefinitions()
-	if err := definitions.Register("server.destroy", fixture.workflow); err != nil {
-		t.Fatal(err)
-	}
-	engine, err := NewEngine(fixture.base.store, fixture.base.registry, fixture.base.schemas, definitions, &testResumeAuthorizer{}, time.Minute, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	engine := newDestroyTestEngine(t, fixture.base, fixture.workflow)
 	id := fixture.operation.Record.OperationID
 	recovered, err := engine.Recover(context.Background())
 	if err != nil || len(recovered) != 1 || recovered[0].Record.OperationID != id {
