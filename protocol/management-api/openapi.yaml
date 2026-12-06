@@ -224,10 +224,14 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Operation" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "501":
+          description: Cancellation is not supported by this controller.
 components:
   securitySchemes:
     bearerAuth:

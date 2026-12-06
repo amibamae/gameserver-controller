@@ -420,6 +420,9 @@ func TestCapabilitiesAndUnimplementedRoutes(t *testing.T) {
 		if response.Code != http.StatusNotImplemented || protocolCode(t, response) != "core.api.not_implemented" {
 			t.Errorf("%s %s = %d %s", route[0], route[1], response.Code, response.Body)
 		}
+		if response := f.do(route[0], route[1], "unknown", "", ""); response.Code != http.StatusUnauthorized {
+			t.Errorf("unauthenticated %s %s = %d, want 401", route[0], route[1], response.Code)
+		}
 	}
 	if response := f.do(http.MethodGet, "/v1/capabilities", "unknown", "", ""); response.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated capabilities = %d", response.Code)
