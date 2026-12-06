@@ -96,13 +96,10 @@ func Validate(value config.Config) error {
 	return nil
 }
 
-// Build composes the runtime: schemas, store, adapter registry, monitoring
-// policy, adapters (creating the credential resolver when one first needs
-// it), workflow definitions, engine, recovery, and the idempotency keyring,
-// in that order (see runtimeBuildSteps). On any failure it closes what it
-// already built. Startup recovery marks steps left running by a previous
-// process as outcome_unknown; it makes no adapter calls. A recovery failure
-// stops startup, because serving with unrecoverable durable state is unsafe.
+// Build loads schemas, opens the store, and verifies retained idempotency key
+// versions before it starts adapters or recovers work (see runtimeBuildSteps).
+// It closes the resources it already built after any failure. Recovery marks
+// interrupted steps outcome_unknown without calling adapters.
 func Build(ctx context.Context, value config.Config, configPath string, options Options) (*Runtime, error) {
 	if ctx == nil || options.ControllerVersion == "" {
 		return nil, errors.New("context and controller version are required")
