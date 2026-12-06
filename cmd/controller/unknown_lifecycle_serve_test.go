@@ -31,9 +31,16 @@ const (
 // store file afterwards.
 func startStoppable(t *testing.T, value config.Config, configPath string) (*http.Client, func()) {
 	t.Helper()
+	return startStoppableWithLog(t, value, configPath, io.Discard)
+}
+
+// startStoppableWithLog is startStoppable with the controller's log written
+// to out.
+func startStoppableWithLog(t *testing.T, value config.Config, configPath string, out io.Writer) (*http.Client, func()) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serveTestHTTPS(ctx, value, configPath, io.Discard) }()
+	go func() { done <- serveTestHTTPS(ctx, value, configPath, out) }()
 	client := testHTTPSClient(t, value.Controller.ManagementAPI.TLSCertificate)
 	stop := func() {
 		t.Helper()
