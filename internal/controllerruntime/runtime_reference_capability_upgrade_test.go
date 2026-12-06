@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	recordedCreateVersion = "1"
 	upgradedCreateVersion = "2"
 	createCapability      = "hosting.instance.create"
 )
@@ -33,11 +34,11 @@ func TestReferenceControllerSuspendsInterruptedCreateAfterCapabilityUpgrade(t *t
 	defer cancel()
 	f, operationID, providerKey := prepareReferenceInterruptedCreate(t, ctx)
 
-	controller := openReferenceWithUpgradedHosting(t, f)
+	controller := openReferenceWithUpgradedHosting(t, f, "TestHelperUpgradedReferenceHosting")
 	cleanupReferenceController(t, controller)
-	assertUpgradedCreateDescriptor(t, controller)
+	assertUpgradedCreateDescriptor(t, controller, upgradedCreateVersion)
 	recovered := assertReferenceRecoveredCreate(t, controller, operationID)
-	if step := referenceStep(t, recovered, "create-instance"); step.CapabilityVersion != "1" {
+	if step := referenceStep(t, recovered, "create-instance"); step.CapabilityVersion != recordedCreateVersion {
 		t.Fatalf("recovered create version = %q, want the accepted version 1", step.CapabilityVersion)
 	}
 
@@ -49,10 +50,35 @@ func TestReferenceControllerSuspendsInterruptedCreateAfterCapabilityUpgrade(t *t
 	assertReferenceNoRestartDispatch(t, f.dir, providerKey)
 }
 
-func openReferenceWithUpgradedHosting(t *testing.T, f referenceFixture) *Runtime {
+// A newer adapter implementation can reconcile using the exact contract
+// recorded by the interrupted operation when it still offers that version.
+func TestReferenceControllerReconcilesInterruptedCreateAfterCompatibleUpgrade(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("reference process adapters require Unix executable file modes")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	f, operationID, providerKey := prepareReferenceInterruptedCreate(t, ctx)
+
+	controller := openReferenceWithUpgradedHosting(t, f, "TestHelperCompatibleReferenceHosting")
+	cleanupReferenceController(t, controller)
+	assertUpgradedCreateDescriptor(t, controller, recordedCreateVersion)
+	recovered := assertReferenceRecoveredCreate(t, controller, operationID)
+
+	controller.StartRunner(ctx, nil)
+	completed := waitReferenceOperation(t, ctx, controller, operationID)
+	assertReferenceUpgradeIdentity(t, recovered, completed)
+	if step := referenceStep(t, completed, "create-instance"); step.CapabilityVersion != recordedCreateVersion {
+		t.Fatalf("reconciled create version = %q, want the recorded version %s", step.CapabilityVersion, recordedCreateVersion)
+	}
+	assertReferenceReady(t, controller, completed)
+	assertReferenceCreateReconciled(t, controller, f.dir, completed, providerKey)
+}
+
+func openReferenceWithUpgradedHosting(t *testing.T, f referenceFixture, testHelper string) *Runtime {
 	t.Helper()
 	hosting := f.processAdapterYAML(t, referenceHosting, "hosting", false)
-	replacement := strings.Replace(hosting, "^TestHelperReferenceAdapter$", "^TestHelperUpgradedReferenceHosting$", 1)
+	replacement := strings.Replace(hosting, "^TestHelperReferenceAdapter$", "^"+testHelper+"$", 1)
 	configText := f.configText(t, false)
 	if replacement == hosting || !strings.Contains(configText, hosting) {
 		t.Fatal("reference fixture does not contain the original hosting process")
@@ -60,7 +86,7 @@ func openReferenceWithUpgradedHosting(t *testing.T, f referenceFixture) *Runtime
 	return f.openConfig(t, strings.Replace(configText, hosting, replacement, 1))
 }
 
-func assertUpgradedCreateDescriptor(t *testing.T, controller *Runtime) {
+func assertUpgradedCreateDescriptor(t *testing.T, controller *Runtime, version string) {
 	t.Helper()
 	descriptor, err := controller.Registry.Descriptor(referenceHosting)
 	if err != nil {
@@ -69,17 +95,14 @@ func assertUpgradedCreateDescriptor(t *testing.T, controller *Runtime) {
 	idx := slices.IndexFunc(descriptor.Capabilities, func(capability adapter.Capability) bool {
 		return capability.Name == createCapability
 	})
-	if idx < 0 || descriptor.Capabilities[idx].Version != upgradedCreateVersion {
-		t.Fatalf("restarted hosting process did not advertise create version %s", upgradedCreateVersion)
+	if descriptor.ImplementationVersion != "test-2" || idx < 0 || descriptor.Capabilities[idx].Version != version {
+		t.Fatalf("restarted hosting process did not advertise implementation test-2 and create version %s", version)
 	}
 }
 
 func assertReferenceCapabilityUpgradeSuspension(t *testing.T, before, after store.OperationRecord) {
 	t.Helper()
-	if after.OperationID != before.OperationID || after.ProtocolVersion != before.ProtocolVersion ||
-		after.SchemaPackageRevision != before.SchemaPackageRevision || after.IdempotencyKey != before.IdempotencyKey {
-		t.Fatal("capability upgrade changed the accepted operation identity or protocol contract")
-	}
+	assertReferenceUpgradeIdentity(t, before, after)
 	if !reflect.DeepEqual(after.Steps, before.Steps) || len(after.Result) != 0 || after.CompletedAt != nil {
 		t.Fatal("capability upgrade changed a recovered step or recorded a terminal result")
 	}
@@ -98,7 +121,24 @@ func assertReferenceCapabilityUpgradeSuspension(t *testing.T, before, after stor
 	}
 }
 
+func assertReferenceUpgradeIdentity(t *testing.T, before, after store.OperationRecord) {
+	t.Helper()
+	if after.OperationID != before.OperationID || after.ProtocolVersion != before.ProtocolVersion ||
+		after.SchemaPackageRevision != before.SchemaPackageRevision || after.IdempotencyKey != before.IdempotencyKey {
+		t.Fatal("capability upgrade changed the accepted operation identity or protocol contract")
+	}
+}
+
 func TestHelperUpgradedReferenceHosting(t *testing.T) {
+	serveReferenceHostingUpgrade(t, upgradedCreateVersion)
+}
+
+func TestHelperCompatibleReferenceHosting(t *testing.T) {
+	serveReferenceHostingUpgrade(t, recordedCreateVersion)
+}
+
+func serveReferenceHostingUpgrade(t *testing.T, createVersion string) {
+	t.Helper()
 	if os.Getenv(referenceAdapterEnv) != referenceHosting {
 		return
 	}
@@ -110,7 +150,7 @@ func TestHelperUpgradedReferenceHosting(t *testing.T) {
 	descriptor.ImplementationVersion = "test-2"
 	for index, capability := range descriptor.Capabilities {
 		if capability.Name == createCapability {
-			descriptor.Capabilities[index].Version = upgradedCreateVersion
+			descriptor.Capabilities[index].Version = createVersion
 		}
 	}
 	provider := &referenceProvider{
