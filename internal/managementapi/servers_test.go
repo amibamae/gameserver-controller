@@ -241,11 +241,18 @@ func TestSubmitDecisionsMatchThePublishedVector(t *testing.T) {
 	if err := json.Unmarshal(raw, &vector); err != nil {
 		t.Fatal(err)
 	}
+	if len(vector.Input.Evaluations) != len(vector.Expected.Evaluations) {
+		t.Fatal("submit decision inputs and expected outcomes have different counts")
+	}
 	for i, c := range vector.Input.Evaluations {
 		want := vector.Expected.Evaluations[i]
 		caseID := c["case_id"].(string)
 		t.Run(caseID, func(t *testing.T) {
-			f := newAPIFixture(t)
+			if want["case_id"] != caseID {
+				t.Fatalf("expected case %v for input %q", want["case_id"], caseID)
+			}
+			databasePath := filepath.Join(t.TempDir(), "controller.db")
+			f := newAPIFixtureAt(t, databasePath)
 			f.controller.registered, f.controller.network = vector.Input.Registered, vector.Input.Network
 			for _, server := range vector.Input.Servers {
 				f.define(t, server.ServerID, server.EnvironmentID)
@@ -262,41 +269,20 @@ func TestSubmitDecisionsMatchThePublishedVector(t *testing.T) {
 				body = `{"operation_type":"` + operationType + `","parameters":{}}`
 				otherBody = `{"operation_type":"` + operationType + `","parameters":{"expected_instance_ref":{"adapter_id":"hosting.vultr","environment_id":"staging","resource_kind":"instance","external_id":"i-1"}}}`
 			}
-			token := f.as("case", scopesOf(c["actor_scopes"].([]any))...)
+			scopes := scopesOf(c["actor_scopes"].([]any))
+			request := submitDecisionRequest{path: path, key: key, body: body, changedBody: otherBody}
 			priorID := ""
-			if prior, ok := c["prior_use"].(string); ok {
-				priorBody := body
-				if prior == "different_request" {
-					priorBody = otherBody
-				}
-				response := f.do(http.MethodPost, path, token, key, priorBody)
-				if response.Code != http.StatusAccepted {
-					t.Fatalf("prior request = %d %s", response.Code, response.Body)
-				}
-				var operation store.OperationRecord
-				_ = json.Unmarshal(response.Body.Bytes(), &operation)
-				priorID = operation.OperationID
+			prior, _ := c["prior_use"].(string)
+			if prior != "" {
+				priorID = request.acceptPrior(t, f, f.as("case", scopes...), prior)
 			}
-			response := f.do(http.MethodPost, path, token, key, body)
-			if float64(response.Code) != want["status"].(float64) {
-				t.Fatalf("status = %d, want %v: %s", response.Code, want["status"], response.Body)
+			if prior == "expired_key" {
+				expirePriorSubmitDecision(t, f, databasePath, priorID, operationType)
+				f = newAPIFixtureAt(t, databasePath)
+				f.controller.registered, f.controller.network = vector.Input.Registered, vector.Input.Network
 			}
-			if response.Code == http.StatusAccepted {
-				var operation store.OperationRecord
-				if err := json.Unmarshal(response.Body.Bytes(), &operation); err != nil || operation.OperationID == "" {
-					t.Fatalf("accepted body = %s", response.Body)
-				}
-				if got := response.Header().Get("Location"); got != "/v1/operations/"+operation.OperationID {
-					t.Fatalf("Location = %q", got)
-				}
-				if replayed := operation.OperationID == priorID; replayed != want["replayed"].(bool) {
-					t.Fatalf("replayed = %v, want %v", replayed, want["replayed"])
-				}
-				return
-			}
-			if got := protocolCode(t, response); got != want["error_code"] {
-				t.Fatalf("error code = %v, want %v", got, want["error_code"])
-			}
+			response := f.do(http.MethodPost, path, f.as("case", scopes...), key, body)
+			assertSubmitDecisionOutcome(t, f, response, want, priorID)
 		})
 	}
 }
