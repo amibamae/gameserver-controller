@@ -20,7 +20,7 @@ func TestRuntimeR6BuildStepsRunInCompositionOrder(t *testing.T) {
 	for _, step := range runtimeBuildSteps {
 		names = append(names, runtimeR6StepName(step))
 	}
-	const want = "loadSchemas,openStore,newRegistry,loadMonitorPolicy,registerAdapters,registerDefinitions,newEngine,recoverOperations,loadKeyring"
+	const want = "loadSchemas,openStore,loadKeyring,newRegistry,loadMonitorPolicy,registerAdapters,registerDefinitions,newEngine,recoverOperations"
 	if got := strings.Join(names, ","); got != want {
 		t.Fatalf("build steps = %s, want %s", got, want)
 	}

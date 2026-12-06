@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,33 @@ import (
 )
 
 const keyRotationDefineKey = "define-before-key-rotation"
+
+func TestReferenceControllerRefusesInterruptedCreateWithoutRecordedKeyVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("reference process adapters require Unix executable file modes")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	f, operationID, providerKey := prepareReferenceInterruptedCreate(t, ctx)
+
+	exitLog := runtimeR6ExitLog(f.fixture)
+	restartAdapter := runtimeR6Process{id: "execution.local", reports: "execution.local"}
+	incomplete := f.load(t, runtimeR6ConfigText(f.fixture, exitLog, restartAdapter))
+	assertMissingRecordedKeyRefusesStartup(t, f.fixture, incomplete)
+	if exits := runtimeR6Exits(t, f.fixture); exits != "" {
+		t.Fatalf("startup with a missing key started an adapter: %q", exits)
+	}
+	assertReferenceInterruptedCreate(t, f.dir, operationID, providerKey)
+	assertReferenceNoRestartDispatch(t, f.dir, providerKey)
+
+	controller := f.open(t, false)
+	cleanupReferenceController(t, controller)
+	assertReferenceRecoveredCreate(t, controller, operationID)
+	controller.StartRunner(ctx, nil)
+	completed := waitReferenceOperation(t, ctx, controller, operationID)
+	assertReferenceReady(t, controller, completed)
+	assertReferenceCreateReconciled(t, controller, f.dir, completed, providerKey)
+}
 
 func TestBuildRefusesRecoveryWithoutRecordedIdempotencyKeyVersion(t *testing.T) {
 	f := newFixture(t)
