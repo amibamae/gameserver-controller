@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -20,6 +19,14 @@ func acceptedBackupWithoutInstance(t *testing.T, steps []OperationStep) (*BoltSt
 	s, op := backupContextFixture(t)
 	op.Record.Target.InstanceRef = nil
 	op.Record.Steps = steps
+	rewriteBackupOperation(t, s, op)
+	return s, op
+}
+
+// rewriteBackupOperation stores op.Record in place without the update rules,
+// the way a record accepted by an earlier controller would already exist.
+func rewriteBackupOperation(t *testing.T, s *BoltStore, op StoredOperation) {
+	t.Helper()
 	encoded, err := json.Marshal(operationEnvelope{Record: op.Record, Revision: op.Revision})
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +36,6 @@ func acceptedBackupWithoutInstance(t *testing.T, steps []OperationStep) (*BoltSt
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return s, op
 }
 
 func backupInspectStep(instance string) OperationStep {
@@ -41,7 +47,7 @@ func backupAdapterStep(id, capability, input string) OperationStep {
 		AdapterID: "fake", Status: protocolstate.StepPending, Input: json.RawMessage(input)}
 }
 
-func TestBackupCaptureBindsThePlannedInstance(t *testing.T) {
+func TestBackupCaptureChecksThePlannedInstanceWithoutRewritingTheTarget(t *testing.T) {
 	s, op := acceptedBackupWithoutInstance(t, []OperationStep{backupInspectStep(backupContextVM)})
 	captured, err := s.CaptureBackupInitialState(op.Record.OperationID, op.Revision)
 	if err != nil {
@@ -50,17 +56,25 @@ func TestBackupCaptureBindsThePlannedInstance(t *testing.T) {
 	if captured.Record.BackupInitialLifecycleState != protocolstate.ServerStopped {
 		t.Fatalf("captured state = %q", captured.Record.BackupInitialLifecycleState)
 	}
-	if !bytes.Equal(captured.Record.Target.InstanceRef, []byte(backupContextVM)) {
-		t.Fatalf("captured target instance = %s", captured.Record.Target.InstanceRef)
-	}
 	stored, err := s.GetOperation(op.Record.OperationID)
-	if err != nil || !bytes.Equal(stored.Record.Target.InstanceRef, []byte(backupContextVM)) {
-		t.Fatalf("durable target instance = %s, %v", stored.Record.Target.InstanceRef, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	next := stored.Record
-	next.Target.InstanceRef = json.RawMessage(`{"adapter_id":"hosting.fake","environment_id":"staging","resource_kind":"instance","external_id":"other"}`)
-	if _, err := s.UpdateOperation(stored.Revision, next); !errors.Is(err, ErrImmutableFields) {
-		t.Fatalf("rebinding the captured instance returned %v", err)
+	if len(captured.Record.Target.InstanceRef) != 0 || len(stored.Record.Target.InstanceRef) != 0 {
+		t.Fatalf("capture rewrote the accepted target: %s / %s", captured.Record.Target.InstanceRef, stored.Record.Target.InstanceRef)
+	}
+	if stored.Record.BackupInitialLifecycleState != protocolstate.ServerStopped {
+		t.Fatalf("durable captured state = %q", stored.Record.BackupInitialLifecycleState)
+	}
+}
+
+func TestBackupCaptureRefusesAnExplicitInstanceThePlanDoesNotInspect(t *testing.T) {
+	other := `{"adapter_id":"hosting.fake","environment_id":"staging","resource_kind":"instance","external_id":"replacement"}`
+	s, op := acceptedBackupWithoutInstance(t, []OperationStep{backupInspectStep(other)})
+	op.Record.Target.InstanceRef = json.RawMessage(backupContextVM)
+	rewriteBackupOperation(t, s, op)
+	if _, err := s.CaptureBackupInitialState(op.Record.OperationID, op.Revision); !errors.Is(err, ErrLogicalServerTargetMismatch) {
+		t.Fatalf("capture error = %v, want ErrLogicalServerTargetMismatch", err)
 	}
 }
 
