@@ -42,7 +42,7 @@ func TestReferenceControllerBacksUpThroughLocalStreams(t *testing.T) {
 		provisioned := provisionReferenceBackupServer(t, ctx, controller)
 		assertReferenceBackupProfileRefused(t, ctx, controller, f.dir)
 		backup := runReferenceOperation(t, ctx, controller, "server.backup", referenceBackupRequest())
-		server := assertReferenceResult(t, controller, backup, protocolstate.ServerStopped)
+		server := assertReferenceResult(t, controller, backup, protocolstate.ServerReady)
 		if server.DataGenerationID != provisioned.DataGenerationID {
 			t.Fatalf("offline backup changed the data generation: %q -> %q", provisioned.DataGenerationID, server.DataGenerationID)
 		}
@@ -81,7 +81,7 @@ func openReferenceBackupController(t *testing.T) (referenceFixture, string, *Run
 	cleanupReferenceController(t, controller)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	t.Cleanup(cancel)
-	controller.StartRunner(ctx, nil)
+	controller.StartRunner(ctx, func(message string, fields map[string]any) { t.Logf("runner: %s %v", message, fields) })
 	return f, text, controller, ctx
 }
 
@@ -162,8 +162,8 @@ func assertReferenceBackupManifest(t *testing.T, directory string, backup store.
 }
 
 // assertReferenceBackupCalls checks that the ready server was saved and
-// stopped before capture, and that the corrupt readback reached no
-// validation or final runtime check.
+// stopped before capture and resumed after validation, and that the corrupt
+// readback reached neither validation nor the resume.
 func assertReferenceBackupCalls(t *testing.T, directory string, verified bool) {
 	t.Helper()
 	game := []string{"game.install", "game.readiness.check", "game.data.describe", "game.save.request",
@@ -171,8 +171,8 @@ func assertReferenceBackupCalls(t *testing.T, directory string, verified bool) {
 	execution := []string{"execution.unit.create", "execution.unit.start", "execution.unit.inspect",
 		"execution.unit.inspect", "execution.unit.graceful_stop"}
 	if verified {
-		game = append(game, "game.backup.validate")
-		execution = append(execution, "execution.unit.inspect")
+		game = append(game, "game.backup.validate", "game.readiness.check")
+		execution = append(execution, "execution.unit.start", "execution.unit.inspect")
 	}
 	assertReferenceCalls(t, directory, "game", game)
 	assertReferenceCalls(t, directory, "execution", execution)

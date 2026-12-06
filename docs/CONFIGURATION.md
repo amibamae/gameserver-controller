@@ -73,7 +73,7 @@ The optional `servers[].lifecycle.reference.backup` block enables `server.backup
 - The storage adapter is the server's configured `storage` adapter. Its ID is also the backup's storage profile ID.
 - Each data set lists 1-128 relative paths below the game data root, with no empty, `.` or `..` segments. `maximum_bytes` bounds its capture stream. List 1-64 data sets and 1-64 validation checks. The data set IDs must match the game adapter's `game.data.describe` declaration for the release.
 - The game name and version come from the signed release manifest entry for `game_release_id`.
-- Backups are offline. A ready server is saved and stopped before capture and stays stopped afterwards.
+- Backups are offline. A ready server is saved and stopped before capture. It is started again after the backup is validated unless the request sets `resume_after_backup: false`. A stopped server stays stopped.
 
 Backup also needs `controller.backup_staging`, the controller-private directory where streams are staged and checked before a backup is recorded:
 
