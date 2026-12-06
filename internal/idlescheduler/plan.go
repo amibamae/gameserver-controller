@@ -32,7 +32,7 @@ func (p shutdownPlan) canStart(server Server, policy scalingpolicy.Policy, now t
 
 func (s *Scheduler) evaluatePolicy(ctx context.Context, server Server, now time.Time, policy scalingpolicy.Policy, prior shutdownPlan) Outcome {
 	if prior.canStart(server, policy, now) {
-		outcome := s.request(ctx, server, now, ReasonShutdownDue)
+		outcome := s.request(ctx, server, now, prior.end, ReasonShutdownDue)
 		if outcome.Err != nil {
 			s.planned[server.ID] = prior
 		}
@@ -43,7 +43,7 @@ func (s *Scheduler) evaluatePolicy(ctx context.Context, server Server, now time.
 		return Outcome{ServerID: server.ID, Reason: decision.Reason, NotBefore: decision.NotBefore}
 	}
 	if !policy.BillingAware {
-		return s.request(ctx, server, now, decision.Reason)
+		return s.request(ctx, server, now, time.Time{}, decision.Reason)
 	}
 	return s.planShutdown(server, now, policy)
 }

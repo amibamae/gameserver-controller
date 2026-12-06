@@ -47,6 +47,37 @@ func TestPlanFailsClosedIfConditionsChange(t *testing.T) {
 	}
 }
 
+func TestBillingCutoffIsExclusiveAtSubmission(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		now       time.Time
+		requested bool
+	}{
+		{"59:59", at(60).Add(-time.Second), true},
+		{"60:00", at(60), false},
+		{"60:01", at(60).Add(time.Second), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, at(53), idleServer())
+			assertPlan(t, h, 55)
+			h.clock.set(tc.now)
+			got := h.tickOne(t)
+			if got.ShutdownRequested != tc.requested {
+				t.Fatalf("outcome = %+v; requested = %t expected", got, tc.requested)
+			}
+			if !tc.requested {
+				if h.requester.count() != 0 {
+					t.Fatal("expired plan reached the requester")
+				}
+				return
+			}
+			if h.requester.count() != 1 || !h.requester.requests[0].BillingCutoff.Equal(at(60)) {
+				t.Fatalf("requests = %+v; want one with cutoff %v", h.requester.requests, at(60))
+			}
+		})
+	}
+}
+
 func TestInventoryFailureDropsThePlan(t *testing.T) {
 	h := newHarness(t, at(53), idleServer())
 	assertPlan(t, h, 55)

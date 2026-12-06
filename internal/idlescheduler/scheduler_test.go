@@ -124,6 +124,7 @@ func TestDecisionWindowPlansAndExecutionWindowRequestsTheShutdownSequence(t *tes
 		ServerID:       "srv-1",
 		IdempotencyKey: "idle-shutdown:srv-1:1794045600000000000:1794046200000000000",
 		RequestedAt:    at(55),
+		BillingCutoff:  at(60),
 		Steps:          []Step{StepStop, StepVerifiedBackup, StepDestroy},
 		Reason:         ReasonShutdownDue,
 	}
@@ -173,6 +174,9 @@ func TestCheapServerIgnoresTheWindow(t *testing.T) {
 	got := h.tickOne(t)
 	if !got.ShutdownRequested || got.Reason != "billing_window_not_required" {
 		t.Fatalf("outcome = %+v, want a request for billing_window_not_required", got)
+	}
+	if len(h.requester.requests) != 1 || !h.requester.requests[0].BillingCutoff.IsZero() {
+		t.Fatalf("billing-unaware request must have no billing cutoff: %+v", h.requester.requests)
 	}
 }
 

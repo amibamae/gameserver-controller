@@ -91,7 +91,11 @@ type ShutdownRequest struct {
 	// reconciled instead of starting a second shutdown.
 	IdempotencyKey string
 	RequestedAt    time.Time
-	Steps          []Step
+	// BillingCutoff is exclusive. A future runtime requester must persist it
+	// on acceptance and recheck it before any new stop or destroy dispatch.
+	// Zero means this request has no billing cutoff, not that safety checks are optional.
+	BillingCutoff time.Time
+	Steps         []Step
 	// Reason is the scaling decision that allowed the shutdown.
 	Reason string
 }
@@ -206,11 +210,12 @@ func (s *Scheduler) evaluate(ctx context.Context, server Server, now time.Time, 
 	return s.evaluatePolicy(ctx, server, now, policy, plan)
 }
 
-func (s *Scheduler) request(ctx context.Context, server Server, now time.Time, reason string) Outcome {
+func (s *Scheduler) request(ctx context.Context, server Server, now, billingCutoff time.Time, reason string) Outcome {
 	request := ShutdownRequest{
 		ServerID:       server.ID,
 		IdempotencyKey: idempotencyKey(server),
 		RequestedAt:    now,
+		BillingCutoff:  billingCutoff,
 		Steps:          ShutdownSequence(),
 		Reason:         reason,
 	}
