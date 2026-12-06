@@ -89,10 +89,7 @@ func TestReplayWhenConcurrentAcceptanceChangesPlanningState(t *testing.T) {
 	// Install the competing acceptance between the first lookup and the
 	// planner's failed state check. This interleaving needs no timer or sleep.
 	planner := OperationPlanFunc(func(ctx context.Context, _ store.OperationRecord) ([]store.OperationStep, error) {
-		accepted, _, err := winner.Accept(ctx, "operator", "key", testOperation())
-		if err != nil {
-			t.Fatal(err)
-		}
+		accepted := acceptCompetingReplayRequest(t, ctx, winner)
 		winningID = accepted.Record.OperationID
 		advance(t, db, accepted, func(r *store.OperationRecord) { r.Status = protocolstate.OperationCancelled })
 		return nil, errors.New("lifecycle changed during planning")
@@ -101,6 +98,41 @@ func TestReplayWhenConcurrentAcceptanceChangesPlanningState(t *testing.T) {
 	got, replayed, err := s.Accept(context.Background(), "operator", "key", testOperation())
 	assertTerminalReplay(t, got, winningID, replayed, err)
 	expectStored(t, db, 0, 0, "concurrent winner already finished")
+}
+
+func TestCancelledPlanningFallbackPreservesConcurrentAcceptance(t *testing.T) {
+	db, _ := openStore(t)
+	winner := newTestService(t, db, defaultKeyring(t))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var winningID string
+	planner := OperationPlanFunc(func(ctx context.Context, _ store.OperationRecord) ([]store.OperationStep, error) {
+		winningID = acceptCompetingReplayRequest(t, ctx, winner).Record.OperationID
+		cancel()
+		return nil, errors.New("lifecycle changed during planning")
+	})
+	s := customService(t, db, &replayPolicy{}, planner)
+	got, replayed, err := s.Accept(ctx, "operator", "key", testOperation())
+	if err != context.Canceled || replayed || got.Record.OperationID != "" {
+		t.Fatalf("cancelled submission returned operation %q, replayed=%v, err=%v", got.Record.OperationID, replayed, err)
+	}
+	expectStored(t, db, 1, 1, "concurrent acceptance after request cancellation")
+
+	got, replayed, err = s.Accept(context.Background(), "operator", "key", testOperation())
+	if err != nil || !replayed || got.Record.OperationID != winningID || got.Record.Status != protocolstate.OperationPending {
+		t.Fatalf("fresh retry returned %q/%q, replayed=%v, err=%v; want pending operation %q",
+			got.Record.OperationID, got.Record.Status, replayed, err, winningID)
+	}
+	expectStored(t, db, 1, 1, "fresh retry replays the concurrent acceptance")
+}
+
+func acceptCompetingReplayRequest(t *testing.T, ctx context.Context, s *Service) store.StoredOperation {
+	t.Helper()
+	accepted, replayed, err := s.Accept(ctx, "operator", "key", testOperation())
+	if err != nil || replayed {
+		t.Fatalf("competing acceptance replayed=%v, err=%v", replayed, err)
+	}
+	return accepted
 }
 
 func assertTerminalReplay(t *testing.T, got store.StoredOperation, wantID string, replayed bool, err error) {
