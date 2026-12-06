@@ -2,6 +2,9 @@ name: Platform Comparison (PR #547 Restart-Recovery Test)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - opencode/comparison-windows-linux
 
 permissions:
   contents: read
@@ -19,7 +22,7 @@ jobs:
       - name: Check out repository at PR #547 head SHA
         uses: actions/checkout@v7
         with:
-          ref: 754d899ea5ae3534a468ccb82585f71e61831401
+          ref: 932a6330b7c8a06faf5d03c3a21d65717d957c5f
           fetch-depth: 0
 
       - name: Show git rev-parse HEAD (verify checkout SHA)
