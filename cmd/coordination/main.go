@@ -4,7 +4,7 @@
 //	coordination <command> [flags]
 //
 // Commands: register, create-task, status, available, claim, reserve, update, block,
-// handoff, release, complete, validate, reconcile. "coordination --register
+// handoff, release, complete, retire, validate, reconcile. "coordination --register
 // ..." is accepted as a spelling of "coordination register ...".
 //
 // Every command takes --dir (default $GSC_COORDINATION_DIR, else the
@@ -46,6 +46,7 @@ var commands = map[string]command{
 	"handoff":     cmdHandoff,
 	"release":     cmdRelease,
 	"complete":    cmdComplete,
+	"retire":      cmdRetire,
 	"validate":    cmdValidate,
 	"reconcile":   cmdReconcile,
 }

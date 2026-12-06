@@ -80,6 +80,9 @@ func Register(r Registration) Mutation {
 		if strings.TrimSpace(r.Name) == "" {
 			return Outcome{}, fmt.Errorf("agent name must not be empty")
 		}
+		if id := st.retiredRegistration(r); id != "" {
+			return Outcome{}, fmt.Errorf("agent %q is retired and cannot re-register", id)
+		}
 		a, action := st.registrationTarget(r, now)
 		r.apply(a)
 		touchAgent(a, now)

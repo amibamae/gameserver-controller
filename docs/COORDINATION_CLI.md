@@ -26,6 +26,7 @@ go run ./cmd/coordination update --task-id TASK-ARCH-001 --progress "unblocked" 
 go run ./cmd/coordination handoff --task-id TASK-ARCH-001 --to-agent agent-8 --reason "session ending"
 go run ./cmd/coordination complete --task-id TASK-ARCH-001 --pr-number 470
 go run ./cmd/coordination release --task-id TASK-ARCH-001 [--force-reconcile]
+go run ./cmd/coordination retire --agent agent-8
 go run ./cmd/coordination validate      # exits 1 if it finds errors
 go run ./cmd/coordination reconcile     # releases expired and orphaned ownership
 ```
@@ -34,6 +35,10 @@ go run ./cmd/coordination reconcile     # releases expired and orphaned ownershi
 - **reserve** takes paths or globs relative to the repository root, and defaults `--for` to the task you hold. Overlap is checked conservatively: a pattern covers everything under the literal text before its first `*`, `?` or `[`, and a plain path also covers its subtree.
 - **complete** works on a task you hold, or on one you released yourself if nobody claimed it since (the spec's release-then-complete order).
 - **release --force-reconcile** lets any registered agent release another agent's claim once it has expired.
+- **retire** requires an explicit agent ID. Release or hand off its held task
+  first, or reconcile expired ownership. Retirement keeps the agent's history
+  and lists the agent separately in status. Retired agents cannot claim or
+  receive work, or re-register with that ID or session.
 - **reconcile** runs without registering. Its audit entries name `--agent`, or `operator` if no agent is given.
 
 Exit codes are 0 for success, 1 when a command fails or validate finds errors, and 2 for a usage error.

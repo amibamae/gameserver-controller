@@ -35,16 +35,31 @@ func cmdStatus(c *cli, args []string) error {
 	}
 	fmt.Fprintf(c.stdout, "coordination state %s at revision %d\n", store.Dir, st.Revision())
 	tw := tabwriter.NewWriter(c.stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "\nAGENT\tSTATUS\tTASK\tHEARTBEAT\tNAME")
-	for _, a := range st.Agents.Agents {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.ID, a.Status, dash(a.CurrentTask), dash(a.LastHeartbeat), a.Name)
-	}
+	writeAgentRoster(tw, st.Agents.Agents)
 	fmt.Fprintln(tw, "\nTASK\tSTATUS\tOWNER\tEXPIRES\tTITLE")
 	for _, t := range st.Registry.Tasks {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", t.ID, t.Status, dash(t.AssignedTo), dash(t.ExpiresAt), t.Title)
 	}
 	writeReservations(tw, st.Files.CurrentOwners)
 	return tw.Flush()
+}
+
+func writeAgentRoster(w io.Writer, agents []coordination.Agent) {
+	fmt.Fprintln(w, "\nAGENT\tSTATUS\tTASK\tHEARTBEAT\tNAME")
+	var retired []coordination.Agent
+	for _, a := range agents {
+		if a.Status == coordination.AgentRetired {
+			retired = append(retired, a)
+			continue
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", a.ID, a.Status, dash(a.CurrentTask), dash(a.LastHeartbeat), a.Name)
+	}
+	if len(retired) > 0 {
+		fmt.Fprintln(w, "\nRETIRED AGENT\tNAME")
+		for _, a := range retired {
+			fmt.Fprintf(w, "%s\t%s\n", a.ID, a.Name)
+		}
+	}
 }
 
 func writeReservations(w io.Writer, owners map[string]coordination.Reservation) {

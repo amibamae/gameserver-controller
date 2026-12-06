@@ -26,7 +26,7 @@ func (f Finding) String() string {
 
 var (
 	taskStatuses  = map[string]bool{StatusAvailable: true, StatusClaimed: true, StatusBlocked: true, StatusCompleted: true}
-	agentStatuses = map[string]bool{AgentIdle: true, AgentAvailable: true, AgentActive: true}
+	agentStatuses = map[string]bool{AgentIdle: true, AgentAvailable: true, AgentActive: true, AgentRetired: true}
 )
 
 type validator struct {
