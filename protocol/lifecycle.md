@@ -153,7 +153,7 @@ The safe default is `ready` -> `draining` -> `stopping` -> `backing_up` -> `dest
 
 Before `destroying`, the core MUST revalidate:
 - Exact logical server, environment, hosting adapter, and instance reference.
-- A verified backup associated with the target server and data generation.
+- A verified backup associated with the target server, its current data generation, and its recorded storage profile. The requested backup profile MUST match that same profile.
 - No conflicting restore, migration, or unresolved operation.
 - Destructive authorization and approval bound to the exact target and plan.
 - Provider capability and current observed instance identity.
