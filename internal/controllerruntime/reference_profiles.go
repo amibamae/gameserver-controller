@@ -28,6 +28,8 @@ type referenceProfile struct {
 	execution string
 	unit      referenceResource
 	provision workflow.ServerProvisionProfile
+	// backup is nil unless lifecycle.reference.backup is configured.
+	backup *workflow.ServerBackupProfile
 }
 
 type referenceResource struct {
@@ -76,7 +78,7 @@ func newReferenceProfiles(runtime *Runtime, value config.Config, manifest *relea
 		}
 		profile, err := buildReferenceProfile(runtime, value, server, &capacity)
 		if err == nil {
-			profile.provision.GameReleaseDescription, err = referenceReleaseDescription(manifest, server.Adapters.Game, profile.provision.GameReleaseID)
+			err = profile.bindReferenceRelease(manifest)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("server %s lifecycle.reference: %w", server.ID, err)
@@ -102,6 +104,9 @@ func buildReferenceProfile(runtime *Runtime, value config.Config, server config.
 		return referenceProfile{}, err
 	}
 	if err := validateReferenceAdapters(runtime, value, server); err != nil {
+		return referenceProfile{}, err
+	}
+	if err := validateReferenceBackupAdapters(runtime, value, server); err != nil {
 		return referenceProfile{}, err
 	}
 	unit := referenceResource{Adapter: server.Adapters.Execution, Environment: server.EnvironmentID, Kind: "systemd-unit", ID: settings.UnitID}
@@ -356,6 +361,9 @@ func (p *referenceProfiles) checkRecordedStep(ctx context.Context, record store.
 	if record.OperationType == "server.provision" {
 		return p.checkRecordedProvision(record, step, profile)
 	}
+	if record.OperationType == "server.backup" {
+		return profile.checkRecordedBackup(stored.Record, record)
+	}
 	return profile.checkRecordedRuntime(stored.Record, record)
 }
 
@@ -363,7 +371,7 @@ func (p *referenceProfiles) profileForRecordedOperation(ctx context.Context, ser
 	switch operationType {
 	case "server.provision":
 		return p.forServer(ctx, server)
-	case "server.start", "server.stop":
+	case "server.start", "server.stop", "server.backup":
 		return p.deployedProfile(ctx, server)
 	default:
 		return referenceProfile{}, ErrUnsupportedOperation
@@ -380,6 +388,8 @@ func (p referenceProfile) allowsStepAdapter(step store.OperationStep) bool {
 		return step.AdapterID == adapters.Execution
 	case adapter.CategoryGame:
 		return step.AdapterID == adapters.Game
+	case adapter.CategoryStorage:
+		return step.AdapterID == adapters.Storage
 	default:
 		return false
 	}

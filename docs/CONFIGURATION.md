@@ -52,6 +52,42 @@ A successful provision starts the game and records readiness. To start that serv
 
 Removing the reference profile disables lifecycle submissions and replays for that server. If a provider create was interrupted before the controller could record the result, the controller retains the operation's lock and suspends reconciliation for operator review.
 
+### Reference backup profile
+
+The optional `servers[].lifecycle.reference.backup` block enables `server.backup` for that server, using exactly one trusted offline profile:
+
+```yaml
+      reference:
+        # ...deployment pins as above...
+        backup:
+          profile_id: offline-v1
+          storage_container: paper-backups
+          world_format: anvil          # optional, at most 200 characters
+          data_sets:
+            - {data_set_id: world, relative_paths: [world], required: true, maximum_bytes: 1073741824}
+          validation_checks:
+            - {check_id: paper.level-dat, check_version: "1"}
+```
+
+- `profile_id` is the only value a `server.backup` request may name in `backup_profile`. A request for any other profile is refused before it reaches an adapter.
+- The storage adapter is the server's configured `storage` adapter. Its ID is also the backup's storage profile ID.
+- Each data set lists 1-128 relative paths below the game data root, with no empty, `.` or `..` segments. `maximum_bytes` bounds its capture stream. List 1-64 data sets and 1-64 validation checks. The data set IDs must match the game adapter's `game.data.describe` declaration for the release.
+- The game name and version come from the signed release manifest entry for `game_release_id`.
+- Backups are offline. A ready server is saved and stopped before capture and stays stopped afterwards.
+
+Backup also needs `controller.backup_staging`, the controller-private directory where streams are staged and checked before a backup is recorded:
+
+```yaml
+controller:
+  backup_staging:
+    path: /var/lib/gameserver-controller/backup-staging
+    max_staging_bytes: 4294967296   # total staged bytes, 1-9007199254740991
+    transfer_lifetime: 2m           # one stream reference, at most 5m
+    artifact_lifetime: 1h           # at least transfer_lifetime
+```
+
+A relative `path` resolves against the configuration file's directory. The game and storage adapters exchange backup bytes with the controller over the `local-unix-stream-v1` transport. Offer it to each process adapter with `process.stream_socket_root` (see [Adapter implementations](#adapter-implementations)). If either adapter is not offered the transport, the controller refuses to start.
+
 ### Signed release manifest
 
 A reference profile takes its artifact pins only from a signed release manifest. It never takes them from an adapter's own `game.release.describe` output. Configure the manifest and the keys allowed to sign it:
@@ -269,7 +305,10 @@ adapters:
       env: [LANG=C.UTF-8]
       start_timeout: 10s   # optional, default 10s, at most 10m
       stop_timeout: 10s    # optional, default 10s, at most 10m
+      stream_socket_root: /run/gameserver-controller/streams   # optional, Linux only
 ```
+
+`stream_socket_root` offers the adapter the `local-unix-stream-v1` byte stream transport. It must be an absolute path to an existing directory that the controller user owns, with mode 0700, and that is not a symbolic link. The adapter may decline the offer; it then keeps the stdio-only transport and hides its streamed capabilities. Leave it unset for adapters that stream nothing.
 
 `config-check validate` also checks the Wasabi, Velocity, and Cloudflare settings with each adapter's own rules and confirms that each process path is an executable file. It never contacts a provider or reads credentials.
 
