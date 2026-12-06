@@ -99,7 +99,11 @@ func (b *runtimeBuild) registerDefinitions() error {
 	if err := b.definitions.Register("server.define", define); err != nil {
 		return err
 	}
-	profiles, err := newReferenceProfiles(b.runtime, b.value)
+	manifest, err := loadReleaseManifest(b.value.Controller.ReleaseManifest, b.configPath, b.runtime.Schemas)
+	if err != nil {
+		return err
+	}
+	profiles, err := newReferenceProfiles(b.runtime, b.value, manifest)
 	if err != nil {
 		return err
 	}

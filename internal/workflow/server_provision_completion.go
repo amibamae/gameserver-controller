@@ -56,13 +56,20 @@ func (w *ServerProvisionWorkflow) loadProvisionCompletionServer(ctx context.Cont
 	if err != nil {
 		return store.LogicalServer{}, err
 	}
-	if request.RestoreBackup != "" {
-		profile, err := w.profiles.ResolveServerProvision(ctx, stored.Record, operation.RequestSnapshot.Parameters)
-		if err != nil || !provisionCompatibilitySucceeded(operation, w.schemas, profile) || !provisionRestoreSucceeded(operation) {
-			return store.LogicalServer{}, errors.New("server.provision requested restore lacks exact compatible source and verified restore evidence")
-		}
+	profile, err := w.profiles.ResolveServerProvision(ctx, stored.Record, operation.RequestSnapshot.Parameters)
+	if request.RestoreBackup != "" && (err != nil || !provisionRestoreEvidence(operation, w.schemas, profile)) {
+		return store.LogicalServer{}, errors.New("server.provision requested restore lacks exact compatible source and verified restore evidence")
+	}
+	if err != nil || !provisionInstallPinned(operation, profile) {
+		return store.LogicalServer{}, errors.New("server.provision installation does not match the trusted release pins")
 	}
 	return stored.Record, nil
+}
+
+// provisionRestoreEvidence reports whether the restore ran from a compatible
+// source and its result was verified.
+func provisionRestoreEvidence(operation store.OperationRecord, schemas schemaRuntime, profile ServerProvisionProfile) bool {
+	return provisionCompatibilitySucceeded(operation, schemas, profile) && provisionRestoreSucceeded(operation)
 }
 
 // checkProvisionCompletionServer requires the server to be bound to the
