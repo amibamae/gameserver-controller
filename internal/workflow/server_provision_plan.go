@@ -124,6 +124,9 @@ func (w *ServerProvisionWorkflow) loadProvisionPlan(ctx context.Context, operati
 	if err := validateProvisionProfile(plan.server, plan.request, plan.profile); err != nil {
 		return provisionPlan{}, err
 	}
+	if err := w.validateProvisionRelease(plan); err != nil {
+		return provisionPlan{}, err
+	}
 	return plan, nil
 }
 
@@ -152,12 +155,6 @@ func (w *ServerProvisionWorkflow) resolveProvisionRestoreSource(ctx context.Cont
 	}
 	if err := validateProvisionRestoreProfile(plan.server, plan.profile); err != nil {
 		return nil, nil, err
-	}
-	if w.schemas.ValidateJSON("urn:gameserver-controller:"+w.schemas.ProtocolVersion()+":game:release-describe-output", plan.profile.GameReleaseDescription) != nil {
-		return nil, nil, errors.New("trusted target game release metadata failed schema validation")
-	}
-	if !provisionReleaseDescribes(plan.profile, plan.request) {
-		return nil, nil, errors.New("trusted target release metadata does not match the selected game adapter and release")
 	}
 	verified, err := w.backups.ResolveServerProvisionBackup(ctx, plan.server, plan.profile.BackupStorageProfileID, plan.request.RestoreBackup)
 	if err != nil {
