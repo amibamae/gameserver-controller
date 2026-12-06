@@ -1,11 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -90,7 +90,8 @@ func plantUnknownLifecycleState(t *testing.T, databasePath string) []byte {
 	return planted
 }
 
-func storedServer1Bytes(t *testing.T, databasePath string) []byte {
+// storedBucket returns every key and value in one bucket of the closed store.
+func storedBucket(t *testing.T, databasePath, bucket string) map[string]string {
 	t.Helper()
 	db, err := bolt.Open(databasePath, 0o600, &bolt.Options{Timeout: time.Second, ReadOnly: true})
 	if err != nil {
@@ -101,39 +102,84 @@ func storedServer1Bytes(t *testing.T, databasePath string) []byte {
 			t.Error(err)
 		}
 	}()
-	var value []byte
+	values := map[string]string{}
 	if err := db.View(func(tx *bolt.Tx) error {
-		value = append([]byte(nil), tx.Bucket([]byte("logical_servers")).Get([]byte(server1Key))...)
-		return nil
+		return tx.Bucket([]byte(bucket)).ForEach(func(key, value []byte) error {
+			values[string(key)] = string(value)
+			return nil
+		})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return value
+	return values
 }
+
+// The submit route reads the stored server before it looks at the request,
+// so a lifecycle submission meets the unknown state before anything is
+// planned or stored.
+const unknownStateSubmission = `{"operation_type":"server.start","parameters":{"server_id":"server-1","environment_id":"staging"}}`
 
 func TestRunningControllerReportsAnUnknownStoredLifecycleState(t *testing.T) {
 	value, configPath := servingConfig(t)
-	key := issueTestKey(t, value.Controller.StateStore.Path)
+	path := value.Controller.StateStore.Path
+	key := issueTestKey(t, path)
 	location := acceptWithoutRunning(t, value, configPath, key.Secret)
 	base := "https://" + value.Controller.ManagementAPI.ListenAddress
 
 	client, stop := startStoppable(t, value, configPath)
 	pollUntilSucceeded(t, client, base+location, key.Secret)
 	stop()
-	planted := plantUnknownLifecycleState(t, value.Controller.StateStore.Path)
+	planted := plantUnknownLifecycleState(t, path)
+	operations, idempotency := storedBucket(t, path, "operations"), storedBucket(t, path, "idempotency")
 
 	client, stop = startStoppable(t, value, configPath)
 	status, body := getUntilReachable(t, client, base+"/v1/servers/server-1", key.Secret)
+	submitStatus, submitBody := submitServerAction(t, client, base+"/v1/servers/server-1/operations", key.Secret, unknownStateSubmission)
 	stop()
-	if status != http.StatusInternalServerError || strings.TrimSpace(body) != unknownStateProblem {
-		t.Fatalf("GET server-1 with an unknown stored lifecycle state = %d %s, want 500 %s", status, body, unknownStateProblem)
-	}
-	if strings.Contains(body, plantedUnknownLifecycle) {
-		t.Fatalf("problem leaks the stored state: %s", body)
-	}
-	if after := storedServer1Bytes(t, value.Controller.StateStore.Path); !bytes.Equal(after, planted) {
+	assertUnknownStateProblem(t, "GET server-1", status, body)
+	assertUnknownStateProblem(t, "submit server.start", submitStatus, submitBody)
+	if after := storedBucket(t, path, "logical_servers")[server1Key]; after != string(planted) {
 		t.Fatalf("stored server changed after the restart:\n got %s\nwant %s", after, planted)
 	}
+	if after := storedBucket(t, path, "operations"); !reflect.DeepEqual(after, operations) {
+		t.Fatalf("the refused submission changed stored operations: before %d, after %d", len(operations), len(after))
+	}
+	if after := storedBucket(t, path, "idempotency"); !reflect.DeepEqual(after, idempotency) {
+		t.Fatalf("the refused submission recorded an idempotency key: before %d, after %d", len(idempotency), len(after))
+	}
+}
+
+func assertUnknownStateProblem(t *testing.T, request string, status int, body string) {
+	t.Helper()
+	if status != http.StatusInternalServerError || strings.TrimSpace(body) != unknownStateProblem {
+		t.Fatalf("%s with an unknown stored lifecycle state = %d %s, want 500 %s", request, status, body, unknownStateProblem)
+	}
+	if strings.Contains(body, plantedUnknownLifecycle) {
+		t.Fatalf("%s problem leaks the stored state: %s", request, body)
+	}
+}
+
+// submitServerAction posts a lifecycle operation request with a fresh
+// Idempotency-Key and returns the status and body.
+func submitServerAction(t *testing.T, client *http.Client, url, secret, body string) (int, string) {
+	t.Helper()
+	request, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+secret)
+	request.Header.Set("Idempotency-Key", "unknown-state-start-1")
+	request.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.StatusCode, string(data)
 }
 
 // getUntilReachable retries until the restarted listener answers.
