@@ -194,6 +194,35 @@ Other-language implementations are welcome, but they are not Phase 1 exit criter
 
 **Exit criteria:** A minimal controller passes the agreed suite with fake adapters, no production credentials, and no live infrastructure.
 
+### Protocol 1.0.0 reference scope
+
+The release target is one normally started reference controller that executes
+all seven standard operations (`server.define`, `server.provision`,
+`server.start`, `server.stop`, `server.backup`, `server.restore`, and
+`server.destroy`) with scripted adapters and durable state. Keep the
+[stabilization gates](PROTOCOL_STABILIZATION.md) intact: prove interruption
+recovery and reconciliation, verified backup and restore, and safe destruction.
+Live deployment readiness is separate from protocol release evidence.
+
+The 1.0.0 reference profile does not require operation cancellation (L74),
+operation event streaming (L59), or the `execution.unit.restart` capability
+(L64). Publish these limits in the profile statement and verify them at the
+release candidate. Keep the tested HTTP 501 `core.api.not_implemented`
+responses for cancellation and events; use operation-status polling for
+progress. Do not advertise standalone restart in this profile. This does not
+defer controller crash recovery, remove same-VM recovery work, or turn missing
+mandatory behavior into a conformance pass. Document which conditional
+requirements do not apply; keep required rejection behavior tested.
+
+Track the three features as post-1.0 follow-ups. Cancellation needs explicit
+per-operation boundaries and durable reconciliation rules before runtime work.
+For L93, if the first reference deployment needs per-server game configuration,
+prefer a reusable controller YAML game profile over a new public API field.
+Keep it separate from execution configuration, validate it before creating
+resources, and pin the resolved non-secret settings or immutable revision for
+recovery. Keep secret material out of the operation record. Do not make profile
+generalization a release prerequisite.
+
 ## Phase 3: Local controller and safe manual lifecycle
 
 - [x] Add a read-only Go setup planner for an existing Debian/systemd machine; it validates configuration and prints a redacted JSON plan without host changes or provider access.
