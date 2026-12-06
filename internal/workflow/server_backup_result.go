@@ -201,7 +201,9 @@ func hasValidBackupResult(raw json.RawMessage, operation store.OperationRecord, 
 	if expectedState == protocolstate.ServerReady {
 		return backupResultReadinessBound(data.Readiness, server, schemas)
 	}
-	return backupFinalRuntimeStopped(operation)
+	// A backup that leaves the server stopped asserts no readiness: the
+	// schema only requires the assertion for ready, so this is checked here.
+	return len(data.Readiness) == 0 && backupFinalRuntimeStopped(operation)
 }
 
 func backupResultBindsOperation(data backupResultData, operation store.OperationRecord, expectedState protocolstate.ServerState) bool {
