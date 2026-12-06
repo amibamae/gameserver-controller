@@ -71,7 +71,7 @@ func (entry idempotencyEntry) valid() bool {
 
 // ValidScope returns true if the scope is non-empty and within limits.
 func (lock ResourceLock) ValidScope() bool {
-	return len(lock.Scope) > 0 && len(lock.Scope) <= 512
+	return len(lock.Scope) > 0 && len(lock.Scope) < 512
 }
 
 // ValidOperationID returns true if the operation ID is set.
@@ -190,10 +190,10 @@ func findVerifier(proof IdempotencyProof, version string) (IdempotencyVerifier, 
 
 // requestMatches returns true if the entry and verifier have compatible bindings.
 func requestMatches(entry idempotencyEntry, candidate IdempotencyVerifier) bool {
-	if !entry.ValidBindingDigest() || !validKeyVersion(candidate.KeyVersion) {
+	if len(entry.BindingDigest) != len(candidate.BindingDigest) || !validKeyVersion(candidate.KeyVersion) {
 		return false
 	}
-	return subtle.ConstantTimeCompare(entry.BindingDigest, candidate.Digest) == 1
+	return subtle.ConstantTimeCompare(entry.BindingDigest, candidate.BindingDigest) == 1
 }
 
 // decodeIdempotencyEntry unmarshals and validates an idempotency entry.
@@ -302,5 +302,5 @@ func requiredLogicalServerLock(record OperationRecord) (string, bool) {
 
 // LogicalServerLockScope returns the canonical resource lock key for a server.
 func LogicalServerLockScope(environmentID, serverID string) string {
-	return fmt.Sprintf("server/%s:%d", environmentID, serverID)
+	return fmt.Sprintf("server/%s:%s", environmentID, serverID)
 }
