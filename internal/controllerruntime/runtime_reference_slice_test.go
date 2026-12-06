@@ -236,7 +236,7 @@ controller:
   idempotency_keys:
     active: v1
     versions: {v1: systemd-credential://test-v1}
-adapters:
+%sadapters:
 %s
 %s
 %s
@@ -270,6 +270,7 @@ servers:
         readiness_check_set_id: %s
         required_checks: [%s]
 `,
+		f.releaseManifestYAML(t),
 		f.processAdapterYAML(t, referenceHosting, "hosting", pauseCreate),
 		f.processAdapterYAML(t, referenceExecution, "execution", false),
 		f.processAdapterYAML(t, referenceGame, "game", false), referenceStorage,

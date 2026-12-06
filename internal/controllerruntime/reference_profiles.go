@@ -11,6 +11,7 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/config"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/releasemanifest"
 	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
 	"github.com/amibamae/gameserver-controller/internal/store"
 	"github.com/amibamae/gameserver-controller/internal/workflow"
@@ -65,7 +66,7 @@ func referenceIdentifier(value string, maximum int) bool {
 	})
 }
 
-func newReferenceProfiles(runtime *Runtime, value config.Config) (*referenceProfiles, error) {
+func newReferenceProfiles(runtime *Runtime, value config.Config, manifest *releasemanifest.Manifest) (*referenceProfiles, error) {
 	result := &referenceProfiles{store: runtime.Store, servers: make(map[string]referenceProfile)}
 	capacity := referenceCapacity{groups: make(map[string]int)}
 	units := make(map[referenceResource]string)
@@ -74,6 +75,9 @@ func newReferenceProfiles(runtime *Runtime, value config.Config) (*referenceProf
 			continue
 		}
 		profile, err := buildReferenceProfile(runtime, value, server, &capacity)
+		if err == nil {
+			profile.provision.GameReleaseDescription, err = referenceReleaseDescription(manifest, server.Adapters.Game, profile.provision.GameReleaseID)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("server %s lifecycle.reference: %w", server.ID, err)
 		}
