@@ -43,8 +43,8 @@ func TestReferenceControllerBacksUpThroughLocalStreams(t *testing.T) {
 		assertReferenceBackupProfileRefused(t, ctx, controller, f.dir)
 		backup := runReferenceBackup(t, ctx, controller)
 		server := assertReferenceBackupResult(t, controller, backup)
-		if server.DataGenerationID != provisioned.DataGenerationID {
-			t.Fatalf("offline backup changed the data generation: %q -> %q", provisioned.DataGenerationID, server.DataGenerationID)
+		if want := resumedBackupGeneration(backup.OperationID, provisioned.DataGenerationID); server.DataGenerationID != want {
+			t.Fatalf("resumed server generation = %q, want %q after %q", server.DataGenerationID, want, provisioned.DataGenerationID)
 		}
 		assertReferenceBackupManifest(t, f.dir, backup, provisioned.DataGenerationID)
 		assertReferenceBackupCalls(t, f.dir, true)
@@ -332,4 +332,12 @@ func assertReferenceBackupResult(t *testing.T, controller *Runtime, backup store
 		t.Fatalf("durable lifecycle state = %q, %v; want ready", server.Record.LifecycleState, err)
 	}
 	return server.Record
+}
+
+// resumedBackupGeneration is the generation lifecycle section 6 requires once
+// the backed-up server resumes: the captured generation stays in the manifest
+// and the running server writes under a new, operation-bound generation.
+func resumedBackupGeneration(operationID, captured string) string {
+	digest := sha256.Sum256([]byte("server.backup\x00" + operationID + "\x00" + captured))
+	return "generation-" + hex.EncodeToString(digest[:16])
 }
