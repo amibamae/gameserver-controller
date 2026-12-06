@@ -41,7 +41,7 @@ func TestReferenceControllerBacksUpThroughLocalStreams(t *testing.T) {
 		f, text, controller, ctx := openReferenceBackupController(t)
 		provisioned := provisionReferenceBackupServer(t, ctx, controller)
 		assertReferenceBackupProfileRefused(t, ctx, controller, f.dir)
-		backup := runReferenceOperation(t, ctx, controller, "server.backup", referenceBackupRequest())
+		backup := runReferenceBackup(t, ctx, controller)
 		server := assertReferenceResult(t, controller, backup, protocolstate.ServerReady)
 		if server.DataGenerationID != provisioned.DataGenerationID {
 			t.Fatalf("offline backup changed the data generation: %q -> %q", provisioned.DataGenerationID, server.DataGenerationID)
@@ -267,4 +267,46 @@ func TestReferenceControllerRefusesBackupWithoutStreams(t *testing.T) {
 
 func referenceStreamRootYAML(root string) string {
 	return "\n      stream_socket_root: " + strconv.Quote(root)
+}
+
+// runReferenceBackup runs an exact backup to success. On failure it logs why
+// the backup definition refused completion, which the engine reports only as
+// a generic postcondition failure.
+func runReferenceBackup(t *testing.T, ctx context.Context, controller *Runtime) store.OperationRecord {
+	t.Helper()
+	accepted, replayed, err := acceptReferenceOperation(t, ctx, controller, "server.backup", referenceBackupRequest())
+	if err != nil || replayed {
+		t.Fatalf("accept server.backup = replayed %v, %v", replayed, err)
+	}
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		current, err := controller.Store.GetOperation(accepted.Record.OperationID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if protocolstate.IsTerminalOperation(current.Record.Status) || current.Record.Status == protocolstate.OperationNeedsOperator {
+			logReferenceBackupCompletion(t, ctx, controller, current.Record)
+			return waitReferenceOperation(t, ctx, controller, current.Record.OperationID)
+		}
+		select {
+		case <-ctx.Done():
+			return waitReferenceOperation(t, ctx, controller, current.Record.OperationID)
+		case <-ticker.C:
+		}
+	}
+}
+
+func logReferenceBackupCompletion(t *testing.T, ctx context.Context, controller *Runtime, operation store.OperationRecord) {
+	t.Helper()
+	if operation.Status == protocolstate.OperationSucceeded {
+		return
+	}
+	definition, _ := controller.definitions.Lookup("server.backup")
+	validator, ok := definition.(interface {
+		ValidateCompletion(context.Context, store.OperationRecord) error
+	})
+	if ok {
+		t.Logf("backup completion check: %v", validator.ValidateCompletion(ctx, operation))
+	}
 }
