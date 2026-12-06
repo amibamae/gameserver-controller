@@ -87,6 +87,22 @@ Provisioning does not grant permission to overwrite or migrate an existing world
 
 Any save, upload, verification, authorization, or target-check failure stops this workflow. Never use destroy as best-effort cleanup. If the destroy response is ambiguous, inspect the exact provider instance before doing anything else.
 
+### World backup safeguards (planned)
+
+Use one ordered workflow: capture, verify, publish, then prune. Reuse the existing backup and restore workflows; this section describes the remaining runtime integration and acceptance criteria, not a new protocol release gate.
+
+1. **Capture a consistent world.** For offline backups, confirm Paper saved and stopped before reading the world. For scheduled backups while Paper is online, require a tested save/flush and point-in-time snapshot of the full world. Release any temporary save pause promptly, including on failure, and archive the snapshot rather than the changing live directory. If consistency cannot be established, do not publish the capture.
+2. **Verify before publishing.** Write each candidate under a unique immutable backup identity bound to its world, environment, source instance, and data generation. Persist that identity before upload; after a timeout or restart, inspect the same candidate before retrying. Verify remote contents against the capture's recorded checksums and validate its game metadata. Only then atomically advance the latest verified backup reference; a stale retry must not replace a newer generation. A failed or uncertain upload leaves the live VM and previous verified backup intact and does not authorize destruction.
+3. **Prune only after publication.** Default to five regular backups and five pre-rollback backups, configured and counted independently. Protect the last known-good recovery point and backups in use by a restore or other operation. Before deleting each exact object, recheck scope, references and retention against current state. On uncertainty, skip pruning and alert; retaining extra backups is safer than deleting the last good one.
+
+Track the age of the last verified world backup and alert when it exceeds policy. A nine-hour schedule is a target, not a bound on lost progress during an outage. Object durability and checksum verification do not prove the world is playable. Periodically restore a retained backup into isolated Paper and verify world identity, inventory and progress, not just a successful start.
+
+### Controller disk or host recovery (planned)
+
+Back up controller state independently of world data. Start with an operator-invoked, consistent snapshot of the live state database, checksums, snapshot time, and the compatible controller version and configuration. Keep credentials and recovery keys separately in a protected recovery kit. Recommend 3-2-1 where practical: live state, a backup on independent local media, and an encrypted off-site copy. Reuse operator scheduling and storage rather than adding HA or automatic failover.
+
+For a replacement controller, fence the old controller so it cannot restart or dispatch. Start the replacement with mutating dispatch disabled and reconcile provider inventory, any outstanding provider effects, and verified world backups against the restored state. A stale or missing record means unknown, not absent. Reattach to the verified healthy VM and keep its current world; do not recreate it or overwrite it from an older backup. If ownership or the outcome of an earlier operation cannot be proven, hold mutations and show the operator what must be resolved before resuming. State acknowledged after the last off-host snapshot may be missing; do not claim zero data loss on controller disk failure.
+
 ### Billing-aware scaling
 
 Hosting providers such as Vultr bill each instance in whole increments (one hour) from creation until it is destroyed. The core uses each instance for the time already charged:
