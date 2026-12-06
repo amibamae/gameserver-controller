@@ -157,7 +157,7 @@ func TestOperationAndLogicalServerTransitionCommitAtomically(t *testing.T) {
 	}
 
 	invalidServer := updatedServer.Record
-	invalidServer.LifecycleState = protocolstate.ServerDestroyed
+	invalidServer.LifecycleState = protocolstate.ServerReady
 	if _, _, err := store.UpdateOperationAndLogicalServer(updatedOperation.Revision, updatedOperation.Record, updatedServer.Revision, invalidServer); !errors.Is(err, protocolstate.ErrIllegalTransition) {
 		t.Fatalf("illegal server transition was accepted: %v", err)
 	}
