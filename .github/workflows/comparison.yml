@@ -1,0 +1,60 @@
+name: Platform Comparison (PR #547 Restart-Recovery Test)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare-windows-linux:
+    name: Windows vs Linux Test Comparison
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+
+    steps:
+      - name: Check out repository at PR #547 head SHA
+        uses: actions/checkout@v7
+        with:
+          ref: 754d899ea5ae3534a468ccb82585f71e61831401
+          fetch-depth: 0
+
+      - name: Show git rev-parse HEAD (verify checkout SHA)
+        run: |
+          echo "=== Git HEAD ==="
+          git rev-parse HEAD
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Print Go version
+        run: |
+          echo "=== Go version ==="
+          go version
+
+      - name: Download Go dependencies
+        run: go mod download
+
+      - name: Verify dependency checksums
+        run: go mod verify
+
+      - name: Build the controller package
+        run: go build ./cmd/controller
+
+      - name: Run provision crash-recovery gate test
+        run: |
+          echo "=== Running TestReferenceControllerRestartReconcilesCreatedVM ==="
+          go test ./internal/controllerruntime -run '^TestReferenceControllerRestartReconcilesCreatedVM$' -count=1 -v
+
+      - name: Platform summary
+        if: always()
+        run: |
+          echo "=== Platform Summary ==="
+          echo "OS: ${{ matrix.os }}"
+          echo "Repository HEAD: $(git rev-parse HEAD)"
+          echo "Go version: $(go version)"
