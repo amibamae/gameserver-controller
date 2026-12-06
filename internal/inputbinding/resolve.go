@@ -273,12 +273,21 @@ func bindingTargetChild(parent any, token string) (any, error) {
 }
 
 func arrayIndex(token string, length int) (int, bool) {
+	if !canonicalArrayIndex(token) {
+		return 0, false
+	}
+	index, err := strconv.Atoi(token)
+	if err != nil || index >= length {
+		return 0, false
+	}
+	return index, true
+}
+
+// canonicalArrayIndex accepts only the JSON Pointer array-index form: decimal
+// digits with no sign and no leading zero.
+func canonicalArrayIndex(token string) bool {
 	if token == "" || (len(token) > 1 && token[0] == '0') {
-		return 0, false
+		return false
 	}
-	index, err := strconv.ParseUint(token, 10, 64)
-	if err != nil || index >= uint64(length) {
-		return 0, false
-	}
-	return int(index), true
+	return strings.IndexFunc(token, func(r rune) bool { return r < '0' || r > '9' }) < 0
 }

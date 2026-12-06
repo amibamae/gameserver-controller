@@ -103,6 +103,8 @@ func TestResolveRejectsUnsafeArrayMemberTargets(t *testing.T) {
 		{"append position", "/objects/-/object_ref", "target array index is invalid"},
 		{"leading zero", "/objects/00/object_ref", "target array index is invalid"},
 		{"leading sign", "/objects/+0/object_ref", "target array index is invalid"},
+		{"negative", "/objects/-1/object_ref", "target array index is invalid"},
+		{"exceeds int", "/objects/9223372036854775808/object_ref", "target array index is invalid"},
 		{"overflow", "/objects/18446744073709551616/object_ref", "target array index is invalid"},
 	}
 	for _, test := range tests {
