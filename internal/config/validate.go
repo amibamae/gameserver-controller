@@ -61,6 +61,7 @@ func validateServerProfiles(problems *[]string, servers []ServerProfile, environ
 		checkServerAdapter(problems, label+".adapters.integration", server.Adapters.Integration, "integration", adapterByID, false)
 		validateServerNetwork(problems, label, server, adapterByID)
 		validateServerLifecycleRules(problems, label, server.Lifecycle)
+		validateReferenceLifecycle(problems, label+".lifecycle.reference", server.Lifecycle.Reference)
 	}
 }
 

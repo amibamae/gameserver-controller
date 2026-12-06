@@ -35,6 +35,50 @@ The validator requires `schema_version: 1`, local controller mode, a bbolt state
 
 Adapter profiles use one of five protocol categories: `hosting`, `storage`, `execution`, `game`, or `integration`. Their IDs must use the matching category prefix. Each server points to an existing environment and hosting, storage, execution, and game profile. Integration is optional.
 
+### Reference lifecycle profile
+
+The optional `servers[].lifecycle.reference` block pins the choices the controller may use for deployment. Give each profile:
+
+- `provider`, `capacity_group`, `capacity_limit`, and `capacity_group_limit` for durable capacity accounting.
+- `region_id`, `plan_id`, `os`, and `bootstrap` for the selected host and pinned bootstrap artifact.
+- `game_release_id`, `release_channel`, `artifact_uri`, `artifact_checksum`, `unit_id`, and `execution_profile` for the selected release and execution unit.
+- `readiness_check_set_id` and `required_checks`. Each check names its `check_id` and `check_version`.
+
+Use the protocol objects for `os`, `bootstrap`, and `artifact_checksum`, including exact artifact digests. Keep credentials in the configured secret-reference mechanism. The deployment pins and server adapter bindings come from the operator's configuration.
+
+Reference profiles use `join_mode: none`. For `server.define`, use the server's configured hosting and storage adapter IDs as `hosting_profile` and `storage_profile`. Use the same release channel and execution profile as `lifecycle.reference`.
+
+A successful provision starts the game and records readiness. To start that server again, first use the normal graceful stop path. The controller checks the attached instance, installed release and execution unit against the retained typed provision result before it plans a stop or start. Keep that result while its instance remains attached.
+
+Removing the reference profile disables lifecycle submissions and replays for that server. If a provider create was interrupted before the controller could record the result, the controller retains the operation's lock and suspends reconciliation for operator review.
+
+### Signed release manifest
+
+A reference profile takes its artifact pins only from a signed release manifest. It never takes them from an adapter's own `game.release.describe` output. Configure the manifest and the keys allowed to sign it:
+
+```yaml
+controller:
+  release_manifest:
+    path: releases.json
+    trusted_keys:
+      - {key_id: release-2026, public_key: "<base64 Ed25519 public key>"}
+```
+
+`path` is a local file, resolved against the configuration file's directory when it is relative. Each `key_id` matches `[A-Za-z0-9._-]{1,64}` and is unique. Each `public_key` is the standard base64 encoding of a 32-byte Ed25519 public key.
+
+The file is a JSON envelope:
+
+- `manifest` holds `format: gameserver-controller.release-manifest.v1` and a `releases` list of `game:release-describe-output` documents.
+- `signatures` lists `{key_id, algorithm: ed25519, signature}` entries.
+
+Each signature is over the RFC 8785 (JCS) canonical form of `manifest`. The controller does not start when:
+
+- no trusted key signed the manifest;
+- a release fails schema validation; or
+- a reference server's `game_release_id` is not in the manifest for its game adapter.
+
+Provisioning accepts a `game.install` result only when it reports exactly the manifest's pinned artifacts and checksums.
+
 ### Network profile
 
 A server may add a `network` block saying how players reach it. It follows the [network profile requirements](../protocol/adapters/integrations.md#6-network-profile-requirements) in the protocol. Without the block the join mode is `none`.
@@ -78,6 +122,14 @@ network:
 ```
 
 Every backend hostname, from a template or set by hand, must be unique across all servers in the file, and must lie inside the DNS adapter's zone. Backend IDs must also be unique among servers that share one proxy, because the proxy knows backends only by ID.
+
+#### Backend DNS policy (design decision, not implemented)
+
+Do not publish disposable backend addresses in public DNS by default. Backend hostnames are optional and independent of the player join hostname: a public Velocity or lobby name can stay in public DNS while the backends use IPs or private names. Public backend record management remains an explicit opt-in. This policy does not change the existing `instance_ip` address mode, which uses the provider address, or authorize enabling `direct_dns`.
+
+For private deployments, prefer an operator-managed DNS zone reachable only on the LAN or over WireGuard. For example, a private record such as `survival-01.region.example.com` can resolve to the guest's tunnel address. Configure split DNS to send only the private suffix to that resolver, and split routing to send only the needed private networks through the tunnel. The proxy also needs to resolve the private name and reach the tunnel endpoint. Restrict the backend's game port to the approved proxy path; private DNS alone is not access control. Do not direct players to a Paper backend configured for Velocity forwarding.
+
+For the first rehearsal, leave private records under operator control rather than adding a GSC adapter. If disposable VM turnover later makes manual updates burdensome, consider an opt-in private-zone adapter using the existing DNS integration contract. Scope it to the declared zone and exact backend record, reconcile against the current instance, and never fall back to public publication. Before enabling it, verify private resolution and reachability, absence of public backend records, and safe handling of stale records or resolver outages. No new configuration keys, runtime changes, or Protocol 1.0.0 release requirements are introduced by this decision.
 
 With `join_mode: direct_dns`, `fallback_records` is required: the A and/or AAAA values (normally the lobby's address) the join name points at while the server is not ready.
 
@@ -337,7 +389,16 @@ characters, and padded base64 strings of at least 20 characters. It keeps
 line breaks. It does not detect names, email addresses, unpadded tokens or
 other identifiers, so its output is not guaranteed free of personal data.
 
-No controller code calls `FilterLog` yet: notification adapters and controller
+Server data may be shared; player data may not. `privacy.NewFilter` takes the
+IP addresses and UUIDs that belong to servers and returns a `Filter` whose
+`Apply` keeps those values visible and redacts everything else as `FilterLog`
+does. A server IP address matches in any equivalent form, with or without a
+port; a UUID matches in either case. `NewFilter` rejects any value that is not
+an IP address or UUID, such as a hostname. The filter cannot tell a server
+value from a player value by itself: a server IP or UUID that is not passed
+to `NewFilter` is redacted.
+
+No controller code calls `FilterLog` or `Filter` yet: notification adapters and controller
 logs do not pass through it. See [notifications](NOTIFICATIONS.md) for what
 each notifier sends.
 

@@ -32,6 +32,14 @@ A request's `parameters` object MUST validate against the schema named in the ta
 
 `server.replace` is intentionally not a standard 0.21.0-draft operation. Safe replacement may require simultaneous old/new instance references and cutover semantics beyond the single-current-instance model. It will be specified only after a multi-instance transition model is reviewed.
 
+### 2.1 Optional standard operations
+
+An optional standard operation has a reserved type, schemas and semantics, but is not one of the seven operations above that every 1.0 controller must implement. A controller that does not offer it MUST refuse it at acceptance. A controller that offers it MUST implement the semantics below exactly.
+
+| Operation type | Parameters schema | Purpose |
+|---|---|---|
+| `server.recover` | `recover-parameters.schema.json` | Opt-in, same-instance recovery of an unhealthy game runtime: drain, confirmed save, clean in-place restart, fresh readiness of the new runtime, then re-registration. |
+
 ## 3. Operation semantics
 
 ### 3.1 `server.define`
@@ -66,9 +74,19 @@ Restores the immutable backup identified by `backup_id`. Its manifest `server_id
 
 ### 3.7 `server.destroy`
 
-Destroys only the exact `expected_instance_ref` attached to the logical server. It MUST verify or create a backup for the current known `data_generation_id` using `backup_profile` before transition to `destroying`. A `verified_backup_id` MAY be supplied as a candidate, but the controller MUST independently verify ownership, exact generation match, integrity status, and policy. A missing/unknown current generation blocks destruction until a new consistent backup is created.
+Destroys only the exact `expected_instance_ref` attached to the logical server. Before transitioning to `destroying`, the controller MUST verify or create a backup for the current known `data_generation_id` using `backup_profile`. The requested `backup_profile` and the verified backup's storage profile MUST both match the logical server's recorded `storage_profile`. A `verified_backup_id` MAY be supplied as a candidate, but the controller MUST independently verify ownership, storage profile, exact generation match, integrity status, and policy. A missing/unknown current generation blocks destruction until a new consistent backup is created.
 
-Production policy SHOULD require a separate approval bound to the exact destroy plan. The controller rechecks target identity, backup verification, environment, locks, and approval immediately before provider dispatch. Success means provider absence is confirmed; the logical server remains in `destroyed` state and retains backup references.
+Production policy SHOULD require a separate approval bound to the exact destroy plan. The controller rechecks target identity, backup verification and storage profile, environment, locks, and approval immediately before provider dispatch. Success means provider absence is confirmed; the logical server remains in `destroyed` state and retains backup references.
+
+### 3.8 `server.recover` (optional)
+
+Recovers an unhealthy or degraded game runtime in place on the exact `expected_instance_ref`. It is opt-in: the controller MUST refuse it at planning for a server without a trusted recovery profile, and MUST refuse it while that server's persisted recovery cooldown is active or its attempt budget for the window is spent. A recovery attempt is spent immediately before the first mutation and at most once per operation, including across controller restarts.
+
+The controller MUST observe the game unhealthy or degraded and the exact unit running a known `runtime_id` before any mutation; a healthy or unknown health result ends the operation without a mutation. It MUST then drain the proxy backend, then request a game save in the same operation, then restart the exact unit on the same instance with `force` false, a bounded grace period, the inspected `expected_runtime_id`, and the recorded save step and its exact confirmation. A failed, rejected or unknown save MUST NOT be followed by a restart, and the backend stays drained. `server.recover` MUST NOT create, replace, reboot or destroy a provider instance and MUST NOT force-stop a runtime.
+
+After the restart, a unit inspection MUST report a `runtime_id` different from the inspected one before readiness is checked. Readiness MUST be bound to that new runtime and observed no earlier than its own dispatch; a listening port, a stale startup line or readiness of the previous runtime does not count. Only then may the backend be re-registered, with a readiness assertion that is current at registration. A failed or unknown readiness leaves the backend drained.
+
+An unknown outcome of a drain, save, restart or registration MUST NOT be replayed. An uncertain restart is reconciled only by inspecting the exact unit; when inspection cannot prove the outcome, the operation needs an operator. Lifecycle states follow `draining`, `stopping`, `stopped`, `starting`, `validating` and `ready`, because the transition table does not allow `stopping` to `starting` directly.
 
 ## 4. Required postconditions
 
@@ -83,6 +101,7 @@ An operation MUST NOT become `succeeded` until its listed postconditions are con
 | `server.backup` | Manifest and all required objects pass integrity/ownership checks; final state matches resume policy. |
 | `server.restore` | Selected backup is restored and game validation passes; final state is `stopped` or `ready` according to request. |
 | `server.destroy` | Exact provider instance absence confirmed; verified backup remains associated with the logical server; state `destroyed`. |
+| `server.recover` (optional) | Backend drained before any mutation; same-operation save confirmed; clean in-place restart to a distinct `runtime_id` on the same instance; fresh readiness bound to that runtime; backend re-registered after it; state `ready`. |
 
 ## Result schemas
 
@@ -97,6 +116,7 @@ Successful operation results use the canonical envelope from [operation-result.s
 | `server.backup` | [server-backup-result.schema.json](schemas/operations/server-backup-result.schema.json) |
 | `server.restore` | [server-restore-result.schema.json](schemas/operations/server-restore-result.schema.json) |
 | `server.destroy` | [server-destroy-result.schema.json](schemas/operations/server-destroy-result.schema.json) |
+| `server.recover` (optional) | [server-recover-result.schema.json](schemas/operations/server-recover-result.schema.json) |
 
 Every standard operation now has a registered typed result schema; the conformance suite checks the operation type and exact target binding.
 

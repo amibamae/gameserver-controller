@@ -349,6 +349,8 @@ func (w *ServerProvisionWorkflow) ProjectLifecycle(operation store.OperationReco
 	switch current.Record.LifecycleState {
 	case protocolstate.ServerUnprovisioned:
 		return w.handleLifecycleUnprovisioned(next, operation)
+	case protocolstate.ServerDestroyed:
+		return w.handleLifecycleDestroyed(next, operation)
 	case protocolstate.ServerProvisioning:
 		return w.handleLifecycleProvisioning(next, operation, created, createErr)
 	case protocolstate.ServerPreparing:

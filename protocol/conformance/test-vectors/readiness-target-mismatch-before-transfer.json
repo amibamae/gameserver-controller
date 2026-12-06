@@ -41,7 +41,7 @@
     "target_bound": false,
     "readiness_current": false,
     "outcome": "rejected",
-    "error_code": "readiness_assertion_target_mismatch",
+    "error_code": "readiness_assertion_mismatch",
     "proxy_transfer_calls": 0
   },
   "side_effect_expectation": "none",

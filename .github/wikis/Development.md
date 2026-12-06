@@ -36,7 +36,7 @@ For your changed functions specifically, also run:
 go run ./cmd/complexity-check -base origin/main
 ```
 
-This must report nothing for any function you changed. See [CLAUDE.md](../CLAUDE.md) for the complexity exception rules.
+This must report nothing for any function you changed. See the code-health section of [CLAUDE.md](https://github.com/amibamae/gameserver-controller/blob/main/CLAUDE.md) for the complexity exception rules.
 
 ---
 

@@ -95,6 +95,7 @@ func TestBackupRefactorValidateServerBackupProfile(t *testing.T) {
 		{name: "world format at the bound", change: func(p *ServerBackupProfile) { p.WorldFormat = strings.Repeat("w", 200) }},
 		{name: "world format over the bound", change: func(p *ServerBackupProfile) { p.WorldFormat = strings.Repeat("w", 201) }, want: backupRefactorProfileMessage},
 		{name: "online consistency", change: func(p *ServerBackupProfile) { p.ConsistencyMode = "online" }, want: backupRefactorProfileMessage},
+		{name: "game-native consistency", change: func(p *ServerBackupProfile) { p.ConsistencyMode = "game_native" }, want: backupRefactorProfileMessage},
 		{name: "no data sets", change: func(p *ServerBackupProfile) { p.DataSets = nil }, want: backupRefactorProfileMessage},
 		{name: "data sets at the bound", change: func(p *ServerBackupProfile) { p.DataSets = backupRefactorDataSets(128) }},
 		{name: "data sets over the bound", change: func(p *ServerBackupProfile) { p.DataSets = backupRefactorDataSets(129) }, want: backupRefactorProfileMessage},

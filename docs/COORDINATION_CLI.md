@@ -17,6 +17,7 @@ export GSC_AGENT_ID=agent-10            # the ID register printed
 
 go run ./cmd/coordination status        # agents, tasks, reservations, revision
 go run ./cmd/coordination available     # claimable tasks, with dependency warnings
+go run ./cmd/coordination create-task --task-id TASK-EXAMPLE --title "Example task" --acceptance "Observable result"
 go run ./cmd/coordination claim --task-id TASK-ARCH-001
 go run ./cmd/coordination reserve --files 'internal/simulation/*,tests/simulation/*_test.go'
 go run ./cmd/coordination update --task-id TASK-ARCH-001 --progress "simulator clock: done"

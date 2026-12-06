@@ -70,7 +70,7 @@ func (w *ServerProvisionWorkflow) checkProvisionCreate(ctx context.Context, oper
 			return errors.New("provider create requires a complete compatible-backup result")
 		}
 	}
-	initial := server.LifecycleState == protocolstate.ServerUnprovisioned || server.LifecycleState == protocolstate.ServerProvisioning
+	initial := server.LifecycleState == protocolstate.ServerProvisioning || provisionStartRefusal(server, request) == ""
 	if !initial || len(server.InstanceRef) != 0 || step.Attempt != 0 {
 		return errors.New("provider create requires an unprovisioned logical server")
 	}
@@ -120,6 +120,12 @@ func (c provisionPrerequisiteCheck) succeeded(stepID string) bool {
 	return stepSucceeded(c.operation, stepID)
 }
 
+// installVerified reports whether game.install succeeded for the exact
+// target and installed every artifact the trusted release pins.
+func (c provisionPrerequisiteCheck) installVerified(profile ServerProvisionProfile) bool {
+	return c.succeeded(provisionInstallStep) && provisionInstallSucceeded(c.operation) && provisionInstallPinned(c.operation, profile)
+}
+
 // requirePrerequisite returns message as an error unless ok.
 func requirePrerequisite(ok bool, message string) error {
 	if ok {
@@ -145,7 +151,7 @@ var provisionPrerequisites = map[string]func(provisionPrerequisiteCheck) error{
 	},
 	provisionRestoreStep: func(c provisionPrerequisiteCheck) error {
 		profile, err := c.workflow.profiles.ResolveServerProvision(c.ctx, c.server, c.operation.RequestSnapshot.Parameters)
-		ok := err == nil && c.succeeded(provisionInstallStep) && provisionInstallSucceeded(c.operation) &&
+		ok := err == nil && c.installVerified(profile) &&
 			provisionCompatibilitySucceeded(c.operation, c.workflow.schemas, profile)
 		return requirePrerequisite(ok, "backup restore requires verified installation and a compatible exact backup")
 	},
@@ -153,7 +159,8 @@ var provisionPrerequisites = map[string]func(provisionPrerequisiteCheck) error{
 		return requirePrerequisite(c.succeeded(provisionRestoreStep), "restore inspection requires the recorded restore call")
 	},
 	provisionCreateUnitStep: func(c provisionPrerequisiteCheck) error {
-		if !c.succeeded(provisionInstallStep) || !provisionInstallSucceeded(c.operation) {
+		profile, err := c.workflow.profiles.ResolveServerProvision(c.ctx, c.server, c.operation.RequestSnapshot.Parameters)
+		if err != nil || !c.installVerified(profile) {
 			return errors.New("execution unit creation requires verified installation of the pinned game release")
 		}
 		return requirePrerequisite(!c.restoring || provisionRestoreSucceeded(c.operation), "execution unit creation requires verified completion of the requested backup restore")

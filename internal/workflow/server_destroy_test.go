@@ -16,7 +16,7 @@ import (
 
 const (
 	destroyTestBackupID   = "backup-destroy-test-001"
-	destroyTestProfile    = "wasabi-test"
+	destroyTestProfile    = "test-storage" // selected by seedStoppedStartTestServer
 	destroyTestApproval   = "approval-destroy-test-001"
 	destroyTestGeneration = "generation-destroy-test-001"
 )
@@ -67,7 +67,7 @@ func newServerDestroyFixture(t *testing.T) serverDestroyFixture {
 	backups := &staticDestroyBackupResolver{backup: VerifiedServerBackup{
 		BackupID: destroyTestBackupID, ServerID: startTestServerID, EnvironmentID: startTestEnvID,
 		StorageProfile: destroyTestProfile, DataGenerationID: destroyTestGeneration,
-		SourceInstanceRef: json.RawMessage(startTestInstance), IntegrityVerified: true,
+		SourceInstanceRef: json.RawMessage(startTestInstance), IntegrityVerified: true, ConsistencyMode: "offline",
 	}}
 	authorizer := &testServerDestroyAuthorizer{}
 	workflow, err := NewServerDestroyWorkflow(base.store, base.registry, base.schemas, profiles, backups, authorizer)
@@ -91,6 +91,12 @@ func newServerDestroyFixture(t *testing.T) serverDestroyFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	engine := newDestroyTestEngine(t, base, workflow)
+	return serverDestroyFixture{base: base, workflow: workflow, engine: engine, operation: accepted, backups: backups, authorizer: authorizer}
+}
+
+func newDestroyTestEngine(t *testing.T, base serverStartFixture, workflow *ServerDestroyWorkflow) *Engine {
+	t.Helper()
 	definitions := NewDefinitions()
 	if err := definitions.Register("server.destroy", workflow); err != nil {
 		t.Fatal(err)
@@ -99,7 +105,7 @@ func newServerDestroyFixture(t *testing.T) serverDestroyFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return serverDestroyFixture{base: base, workflow: workflow, engine: engine, operation: accepted, backups: backups, authorizer: authorizer}
+	return engine
 }
 
 func TestServerDestroyRequiresVerifiedCurrentBackupAndApproval(t *testing.T) {

@@ -88,14 +88,27 @@ func (b *runtimeBuild) registerAdapters() error {
 	return b.runtime.registerAdapters(b.ctx, b.value, b.options)
 }
 
-// registerDefinitions registers the workflows in RegisteredOperationTypes.
+// registerDefinitions installs the workflow definitions used for planning and recovery.
 func (b *runtimeBuild) registerDefinitions() error {
 	b.definitions = workflow.NewDefinitions()
+	b.runtime.definitions = b.definitions
 	define, err := workflow.NewServerDefineDefinition(b.runtime.Store)
 	if err != nil {
 		return err
 	}
-	return b.definitions.Register("server.define", define)
+	if err := b.definitions.Register("server.define", define); err != nil {
+		return err
+	}
+	manifest, err := loadReleaseManifest(b.value.Controller.ReleaseManifest, b.configPath, b.runtime.Schemas)
+	if err != nil {
+		return err
+	}
+	profiles, err := newReferenceProfiles(b.runtime, b.value, manifest)
+	if err != nil {
+		return err
+	}
+	b.runtime.referenceProfiles = profiles
+	return registerReferenceOperations(b.definitions, b.runtime, profiles)
 }
 
 func (b *runtimeBuild) newEngine() (err error) {

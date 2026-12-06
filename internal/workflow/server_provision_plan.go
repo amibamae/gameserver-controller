@@ -111,8 +111,8 @@ func (w *ServerProvisionWorkflow) loadProvisionPlan(ctx context.Context, operati
 		return provisionPlan{}, fmt.Errorf("load logical server for provision plan: %w", err)
 	}
 	plan.server = stored.Record
-	if plan.server.LifecycleState != protocolstate.ServerUnprovisioned || len(plan.server.InstanceRef) != 0 {
-		return provisionPlan{}, errors.New("server.provision requires an unprovisioned logical server without an attached instance")
+	if refusal := provisionStartRefusal(plan.server, plan.request); refusal != "" {
+		return provisionPlan{}, lifecycleConflict(refusal)
 	}
 	if !provisionDefinitionMatches(plan.server, plan.request) {
 		return provisionPlan{}, errors.New("server.provision request does not match the persisted game and execution definition")
@@ -122,6 +122,9 @@ func (w *ServerProvisionWorkflow) loadProvisionPlan(ctx context.Context, operati
 		return provisionPlan{}, fmt.Errorf("resolve trusted server provision profile: %w", err)
 	}
 	if err := validateProvisionProfile(plan.server, plan.request, plan.profile); err != nil {
+		return provisionPlan{}, err
+	}
+	if err := w.validateProvisionRelease(plan); err != nil {
 		return provisionPlan{}, err
 	}
 	return plan, nil
@@ -152,12 +155,6 @@ func (w *ServerProvisionWorkflow) resolveProvisionRestoreSource(ctx context.Cont
 	}
 	if err := validateProvisionRestoreProfile(plan.server, plan.profile); err != nil {
 		return nil, nil, err
-	}
-	if w.schemas.ValidateJSON("urn:gameserver-controller:"+w.schemas.ProtocolVersion()+":game:release-describe-output", plan.profile.GameReleaseDescription) != nil {
-		return nil, nil, errors.New("trusted target game release metadata failed schema validation")
-	}
-	if !provisionReleaseDescribes(plan.profile, plan.request) {
-		return nil, nil, errors.New("trusted target release metadata does not match the selected game adapter and release")
 	}
 	verified, err := w.backups.ResolveServerProvisionBackup(ctx, plan.server, plan.profile.BackupStorageProfileID, plan.request.RestoreBackup)
 	if err != nil {

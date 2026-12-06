@@ -17,7 +17,11 @@ production credentials, or live infrastructure.
    module contents against their recorded checksums.
 5. Record the source commit and Go toolchain version with each binary. Publish
    checksums for release artifacts and retain the exact source revision used to
-   build them.
+   build them. Build from a clean checkout with `go build`, so the binary
+   records its source revision, then check that `controller version` prints
+   that revision, `vcs.modified: false` and the expected `go:` toolchain. A
+   binary built outside a checkout or with `go run` prints `unknown` for the
+   revision and cannot be released.
 6. Create an immutable version tag from the reviewed commit. Never move or
    replace a published tag. Correct a release by publishing a new version.
 
