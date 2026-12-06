@@ -38,7 +38,10 @@ func captureBackupInitialState(tx *bolt.Tx, operationID string, expectedRevision
 	if err != nil {
 		return StoredOperation{}, err
 	}
-	target := current.Record.Target
+	target, err := backupCaptureTarget(current.Record)
+	if err != nil {
+		return StoredOperation{}, err
+	}
 	if err := requireOperationLock(tx, operationID, LogicalServerLockScope(target.EnvironmentID, target.ServerID)); err != nil {
 		return StoredOperation{}, err
 	}
@@ -49,6 +52,7 @@ func captureBackupInitialState(tx *bolt.Tx, operationID string, expectedRevision
 	if current.Record.BackupInitialLifecycleState != "" {
 		return current, nil
 	}
+	current.Record.Target = target
 	return writeBackupInitialState(operations, key, current, server.LifecycleState)
 }
 
@@ -67,10 +71,39 @@ func readBackupCaptureOperation(value []byte, expectedRevision uint64) (StoredOp
 	if record.OperationType != "server.backup" || protocolstate.IsTerminalOperation(record.Status) {
 		return StoredOperation{}, fmt.Errorf("%w: active server.backup required", ErrInvalidRecord)
 	}
-	if !validBackupCaptureTarget(record.Target) {
-		return StoredOperation{}, ErrLogicalServerTargetMismatch
-	}
 	return current, nil
+}
+
+// backupCaptureTarget returns the exact target the capture binds. A backup
+// accepted without an instance binds the instance its trusted plan inspects;
+// the capture then requires the server to still hold that instance.
+func backupCaptureTarget(record OperationRecord) (OperationTarget, error) {
+	target := record.Target
+	if len(target.InstanceRef) == 0 {
+		target.InstanceRef = plannedBackupInstance(record.Steps)
+	}
+	if !validBackupCaptureTarget(target) {
+		return OperationTarget{}, ErrLogicalServerTargetMismatch
+	}
+	return target, nil
+}
+
+// plannedBackupInstance returns the instance_ref of the plan's first
+// hosting.instance.inspect step, or nil when the plan has none.
+func plannedBackupInstance(steps []OperationStep) json.RawMessage {
+	for _, step := range steps {
+		if step.CapabilityName != "hosting.instance.inspect" {
+			continue
+		}
+		var input struct {
+			InstanceRef json.RawMessage `json:"instance_ref"`
+		}
+		if json.Unmarshal(step.Input, &input) != nil {
+			return nil
+		}
+		return input.InstanceRef
+	}
+	return nil
 }
 
 func validBackupCaptureTarget(target OperationTarget) bool {
