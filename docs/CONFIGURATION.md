@@ -52,6 +52,33 @@ A successful provision starts the game and records readiness. To start that serv
 
 Removing the reference profile disables lifecycle submissions and replays for that server. If a provider create was interrupted before the controller could record the result, the controller retains the operation's lock and suspends reconciliation for operator review.
 
+### Signed release manifest
+
+A reference profile takes its artifact pins only from a signed release manifest. It never takes them from an adapter's own `game.release.describe` output. Configure the manifest and the keys allowed to sign it:
+
+```yaml
+controller:
+  release_manifest:
+    path: releases.json
+    trusted_keys:
+      - {key_id: release-2026, public_key: "<base64 Ed25519 public key>"}
+```
+
+`path` is a local file, resolved against the configuration file's directory when it is relative. Each `key_id` matches `[A-Za-z0-9._-]{1,64}` and is unique. Each `public_key` is the standard base64 encoding of a 32-byte Ed25519 public key.
+
+The file is a JSON envelope:
+
+- `manifest` holds `format: gameserver-controller.release-manifest.v1` and a `releases` list of `game:release-describe-output` documents.
+- `signatures` lists `{key_id, algorithm: ed25519, signature}` entries.
+
+Each signature is over the RFC 8785 (JCS) canonical form of `manifest`. The controller does not start when:
+
+- no trusted key signed the manifest;
+- a release fails schema validation; or
+- a reference server's `game_release_id` is not in the manifest for its game adapter.
+
+Provisioning accepts a `game.install` result only when it reports exactly the manifest's pinned artifacts and checksums.
+
 ### Network profile
 
 A server may add a `network` block saying how players reach it. It follows the [network profile requirements](../protocol/adapters/integrations.md#6-network-profile-requirements) in the protocol. Without the block the join mode is `none`.
