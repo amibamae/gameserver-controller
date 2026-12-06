@@ -42,7 +42,7 @@ func TestReferenceControllerBacksUpThroughLocalStreams(t *testing.T) {
 		provisioned := provisionReferenceBackupServer(t, ctx, controller)
 		assertReferenceBackupProfileRefused(t, ctx, controller, f.dir)
 		backup := runReferenceBackup(t, ctx, controller)
-		server := assertReferenceResult(t, controller, backup, protocolstate.ServerReady)
+		server := assertReferenceBackupResult(t, controller, backup)
 		if server.DataGenerationID != provisioned.DataGenerationID {
 			t.Fatalf("offline backup changed the data generation: %q -> %q", provisioned.DataGenerationID, server.DataGenerationID)
 		}
@@ -309,4 +309,27 @@ func logReferenceBackupCompletion(t *testing.T, ctx context.Context, controller 
 	if ok {
 		t.Logf("backup completion check: %v", validator.ValidateCompletion(ctx, operation))
 	}
+}
+
+// assertReferenceBackupResult checks the typed backup result: a ready server
+// resumes by default, so the result reports final_lifecycle_state ready with
+// the readiness evidence, and the durable server is ready again.
+func assertReferenceBackupResult(t *testing.T, controller *Runtime, backup store.OperationRecord) store.LogicalServer {
+	t.Helper()
+	schema := "urn:gameserver-controller:" + controller.Schemas.ProtocolVersion() + ":operations:server-backup-result"
+	if err := controller.Schemas.ValidateJSON(schema, backup.Result); err != nil {
+		t.Fatalf("server.backup result does not match its typed schema: %v", err)
+	}
+	data := referenceResultData(t, backup)
+	if data["final_lifecycle_state"] != string(protocolstate.ServerReady) || data["environment_id"] != referenceEnvironment {
+		t.Fatalf("server.backup result state or environment differs from %s ready: %s", referenceEnvironment, backup.Result)
+	}
+	if _, ok := data["readiness_assertion"].(map[string]any); !ok {
+		t.Fatalf("resumed server.backup result lacks readiness_assertion: %s", backup.Result)
+	}
+	server, err := controller.Store.GetLogicalServer(referenceEnvironment, referenceServer)
+	if err != nil || server.Record.LifecycleState != protocolstate.ServerReady {
+		t.Fatalf("durable lifecycle state = %q, %v; want ready", server.Record.LifecycleState, err)
+	}
+	return server.Record
 }
