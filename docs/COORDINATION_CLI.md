@@ -39,6 +39,9 @@ go run ./cmd/coordination reconcile     # releases expired and orphaned ownershi
   first, or reconcile expired ownership. Retirement keeps the agent's history
   and lists the agent separately in status. Retired agents cannot claim or
   receive work, or re-register with that ID or session.
+  Update all coordination CLI writers before the first retirement. The command
+  records a retirement timestamp in the shared agent file. Older CLIs will
+  refuse that state and must be upgraded before they can write it.
 - **reconcile** runs without registering. Its audit entries name `--agent`, or `operator` if no agent is given.
 
 Exit codes are 0 for success, 1 when a command fails or validate finds errors, and 2 for a usage error.

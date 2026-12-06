@@ -18,7 +18,9 @@ func MarkRetired(agent string) Mutation {
 		}
 		a.CurrentTask = nil
 		a.Status = AgentRetired
-		touchAgent(a, now)
+		// Older writers decode state strictly. The timestamp makes them refuse
+		// the record instead of overwriting the retirement with an active claim.
+		a.RetiredAt = formatTime(now)
 		return Outcome{Events: []Event{{agent, "retire", agent, a.Name}}}, nil
 	}
 }
