@@ -78,7 +78,7 @@ func (s *server) handle(frame []byte) error {
 	case "adapter.initialize":
 		return s.initialize(message, frame)
 	case "adapter.describe":
-		return s.reply(message.ID, s.impl.Descriptor())
+		return s.reply(message.ID, advertisedDescriptor(s.impl.Descriptor(), s.streamEndpoint != ""))
 	case "adapter.health":
 		return s.reply(message.ID, map[string]any{"status": "healthy", "observed_at": time.Now().UTC().Format(time.RFC3339Nano)})
 	case "adapter.invoke":

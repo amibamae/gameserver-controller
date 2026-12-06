@@ -285,6 +285,11 @@ func TestDeclinedProcessTransportHidesStreamedGameCapabilities(t *testing.T) {
 	if _, err := processDescriptorForTransport(descriptor, true); err == nil {
 		t.Fatal("undeclared stream transport was accepted")
 	}
+	storage := fakeDescriptor(loadSchemas(t).ProtocolVersion(), "storage.object.put")
+	const want = "adapter advertises storage.object.put, which needs the local-unix-stream-v1 profile that this transport does not negotiate"
+	if _, err := processDescriptorForTransport(storage, false); err == nil || err.Error() != want {
+		t.Fatalf("unnegotiated storage descriptor error = %v, want %q", err, want)
+	}
 }
 
 func TestProcessStreamEndpointsRequireTheAcceptedInvocation(t *testing.T) {

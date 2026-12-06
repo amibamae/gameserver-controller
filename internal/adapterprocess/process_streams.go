@@ -111,22 +111,14 @@ func processCapabilityDeclaresStream(descriptor adapter.Descriptor, capability, 
 	}
 	for _, row := range descriptor.Capabilities {
 		if row.Name == capability {
-			declared, _ := row.Constraints["stream_transfer_direction"].(string)
-			return declared == direction
+			return adapter.CapabilityStreamDirection(row) == direction
 		}
 	}
 	return false
 }
 
 func processStreamDirection(capability string) string {
-	switch capability {
-	case "storage.object.get", "game.backup.capture":
-		return streamFromAdapter
-	case "storage.object.put", "game.backup.validate", "game.restore", "game.migrate":
-		return streamToAdapter
-	default:
-		return ""
-	}
+	return adapter.StandardStreamDirection(capability)
 }
 
 func validProcessStreamReferences(c adapter.RequestContext, direction string, sizes []int64, now time.Time) bool {

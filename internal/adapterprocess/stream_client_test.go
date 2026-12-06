@@ -53,6 +53,8 @@ func childStreamRequest(version string, ref capturestream.Reference, capability 
 	request := invokeRequest(version, ref.ExpiresAt.Add(time.Minute))
 	request.Params.Capability = capability
 	request.Params.RequestContext.StreamTransfers = []capturestream.Reference{ref}
+	// Storage inputs name the exact object size each transfer must admit.
+	request.Params.Input = json.RawMessage(`{"expected_size_bytes":4}`)
 	if capability == childUploadCapability {
 		request.Params.RequestContext.IdempotencyKey = "upload-fixture-key"
 	}
@@ -142,7 +144,7 @@ func TestChildLocalStreamPreflight(t *testing.T) {
 		{name: "later than invocation", change: func(ref *capturestream.Reference) {
 			ref.ExpiresAt = request.Params.RequestContext.Deadline.Add(time.Second)
 		}, want: errLocalStreamReference},
-		{name: "duplicate", duplicate: true, want: errLocalStreamReference},
+		{name: "duplicate is an extra transfer", duplicate: true, want: errLocalStreamBinding},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			params := request.Params

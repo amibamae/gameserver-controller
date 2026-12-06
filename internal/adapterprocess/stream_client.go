@@ -17,6 +17,7 @@ var (
 	errLocalStreamUnavailable = errors.New("stream transfers need the local-unix-stream-v1 profile, which was not negotiated")
 	errLocalStreamDirection   = errors.New("capability does not declare a supported stream direction")
 	errLocalStreamReference   = errors.New("invalid or duplicate local stream transfer")
+	errLocalStreamBinding     = errors.New("stream transfers do not match the capability's exact ordered objects")
 	errLocalStreamInterrupted = errors.New("local stream transfer was interrupted")
 )
 
@@ -38,44 +39,56 @@ type localInvokeStreams struct {
 	mutating bool
 }
 
+// attachLocalStreams checks every transfer against the capability's
+// protocol-fixed direction and exact ordered objects before the adapter runs.
+// A streamed capability is never dispatched without the negotiated profile,
+// even with no transfers; other capabilities must carry no transfers.
 func (s *server) attachLocalStreams(ctx context.Context, params *adapter.InvokeParams) (localInvokeStreams, error) {
 	request := &params.RequestContext
-	if len(request.StreamTransfers) == 0 {
+	if len(request.StreamTransfers) == 0 && adapter.StandardStreamDirection(params.Capability) == "" {
 		return localInvokeStreams{}, nil
 	}
 	if s.streamEndpoint == "" {
 		return localInvokeStreams{}, errLocalStreamUnavailable
 	}
 	capability, direction := localStreamCapability(s.impl.Descriptor(), params.Capability)
-	if direction != streamToAdapter && direction != streamFromAdapter {
+	if direction == "" {
 		return localInvokeStreams{}, errLocalStreamDirection
 	}
-	if err := validateLocalStreamRefs(capability, direction, *request); err != nil {
+	sizes, err := processStreamSizes(*params)
+	if err != nil || len(sizes) != len(request.StreamTransfers) {
+		return localInvokeStreams{}, errLocalStreamBinding
+	}
+	if err := validateLocalStreamRefs(capability, direction, sizes, *request); err != nil {
 		return localInvokeStreams{}, err
 	}
 	handles := attachLocalStreamHandles(ctx, s.streamEndpoint, request, direction)
 	return localInvokeStreams{handles: handles, mutating: capability.Mutating}, nil
 }
 
+// localStreamCapability returns the descriptor row and its standardized
+// stream direction, which is "" for an undeclared, non-streamed or
+// contradicted capability.
 func localStreamCapability(descriptor adapter.Descriptor, name string) (adapter.Capability, string) {
 	for _, capability := range descriptor.Capabilities {
 		if capability.Name == name {
-			direction, _ := capability.Constraints["stream_transfer_direction"].(string)
-			return capability, direction
+			return capability, adapter.CapabilityStreamDirection(capability)
 		}
 	}
 	return adapter.Capability{}, ""
 }
 
-func validateLocalStreamRefs(capability adapter.Capability, direction string, request adapter.RequestContext) error {
+// validateLocalStreamRefs requires each transfer, in order, to flow in the
+// capability's direction and to admit the exact object size at its position.
+func validateLocalStreamRefs(capability adapter.Capability, direction string, sizes []int64, request adapter.RequestContext) error {
 	now := time.Now()
 	deadline := request.Deadline
 	if capability.Name == "game.backup.capture" && now.Add(5*time.Minute).Before(deadline) {
 		deadline = now.Add(5 * time.Minute)
 	}
 	seen := make(map[string]bool, len(request.StreamTransfers))
-	for _, ref := range request.StreamTransfers {
-		if seen[ref.TransferID] || !validLocalStreamRef(ref, direction, now, deadline) {
+	for index, ref := range request.StreamTransfers {
+		if seen[ref.TransferID] || !validLocalStreamRef(ref, direction, now, deadline) || sizes[index] > ref.MaximumBytes {
 			return errLocalStreamReference
 		}
 		seen[ref.TransferID] = true
@@ -86,6 +99,23 @@ func validateLocalStreamRefs(capability adapter.Capability, direction string, re
 func validLocalStreamRef(ref capturestream.Reference, direction string, now, deadline time.Time) bool {
 	validTime := ref.ExpiresAt.After(now) && !ref.ExpiresAt.After(deadline)
 	return validTime && validLocalTransferID(ref.TransferID) && ref.Direction == direction && ref.MaximumBytes > 0
+}
+
+// advertisedDescriptor hides streamed capabilities and the stream profile
+// when the session did not negotiate local-unix-stream-v1.
+func advertisedDescriptor(descriptor adapter.Descriptor, negotiated bool) adapter.Descriptor {
+	if negotiated {
+		return descriptor
+	}
+	capabilities := make([]adapter.Capability, 0, len(descriptor.Capabilities))
+	for _, capability := range descriptor.Capabilities {
+		if adapter.StandardStreamDirection(capability.Name) == "" {
+			capabilities = append(capabilities, capability)
+		}
+	}
+	descriptor.Capabilities = capabilities
+	descriptor.StreamTransportProfiles = nil
+	return descriptor
 }
 
 func attachLocalStreamHandles(ctx context.Context, endpoint string, request *adapter.RequestContext, direction string) []*localClientStream {
