@@ -71,7 +71,7 @@ Fixtures MUST contain synthetic identifiers and credentials only. They MUST NOT 
 - Same key and changed request is conflict.
 - A matching actor/key with an expired operation record and retained tombstone returns `core.operation.idempotency_key_expired`; the old operation is not replayed and no new operation or side effect is created.
 - Unknown external outcome enters reconciliation.
-- Cancellation does not imply rollback. An undispatched step with no possible external effect can be cancelled without a provider call; a mutating call that may have been dispatched without a definitive response remains `reconciling` or `needs_operator`, is not reported `cancelled`, and is not retried before reconciliation.
+- Cancellation does not imply rollback. A controller that does not support cancellation answers a cancel request with 501 `core.api.not_implemented` ([management API overview section 3](../management-api/overview.md#3-initial-endpoints)). When a controller supports cancellation, an undispatched step with no possible external effect can be cancelled without a provider call. In either case, a mutating call that may have been dispatched without a definitive response remains `reconciling` or `needs_operator`, is not reported `cancelled`, and is not retried before reconciliation.
 - Controller restart preserves non-terminal operations and resource locks; an unresolved non-terminal operation restores its owned lock before conflicting work can dispatch, and elapsed time alone does not release that lock.
 - Partial effects remain visible.
 
