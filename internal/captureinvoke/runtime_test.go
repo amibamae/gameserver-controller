@@ -89,7 +89,7 @@ func example(t *testing.T, path string, v any) {
 }
 
 func TestCaptureDispatchUsesDurableScopeAndIndependentEvidence(t *testing.T) {
-	for _, scenario := range []string{"success", "success-external-destination", "digest", "size", "binding", "incomplete", "no-stream", "rejected-empty", "rejected-bytes", "unknown", "seal-error", "changed-input", "missing-lock", "wrong-version", "cleanup-error", "unknown-reference", "existing-stage"} {
+	for _, scenario := range []string{"success", "success-external-destination", "schema-invalid", "digest", "size", "binding", "incomplete", "no-stream", "rejected-empty", "rejected-bytes", "unknown", "seal-error", "changed-input", "missing-lock", "wrong-version", "cleanup-error", "unknown-reference", "existing-stage"} {
 		t.Run(scenario, func(t *testing.T) {
 			fixture := newCaptureDispatchFixture(t, scenario)
 			response, err := fixture.runtime.Invoke(context.Background(), fixture.scope.AdapterID, fixture.request)
@@ -246,6 +246,10 @@ func captureDispatchResponse(t *testing.T, scenario string, scope capturestream.
 }
 
 func setCaptureDispatchOutcome(output map[string]any, scenario string, scope capturestream.Scope) {
+	if scenario == "schema-invalid" {
+		delete(output, "capture_id")
+		return
+	}
 	if !slices.Contains([]string{"rejected-empty", "rejected-bytes", "unknown", "cleanup-error", "unknown-reference"}, scenario) {
 		return
 	}
