@@ -19,13 +19,15 @@ The command exits non-zero if any fixture it evaluates fails, or if the recomput
 - **Canonical JSON:** RFC 8785 JCS, written from the RFC (UTF-16 member ordering, minimal string escapes), with ECMAScript number formatting from the `ryu-js` crate. It is used for the `game.configure` digests and tested against the RFC's sample values.
 - **Fixtures:** its own evaluator for each fixture below, written from the normative protocol text and compared with the fixture's published `expected` object.
 
-It evaluates every fixture of the initial interoperability profile, plus the network-profile requirements:
+It evaluates every fixture of the initial interoperability profile, plus additional network, hosting, and installation validation fixtures:
 
 | Area | Fixtures |
 |---|---|
 | JSON wire | `protocol.json.raw-wire-interoperability` |
 | Operations | `operations.type-binding`, `operations.restore.final-state-policy`, `operations.backup.no-resume-final-state`, `operations.backup.initial-state-resume-policy` |
 | Game | `game.release.describe.integrity-and-identity`, `game.install.release-binding-and-reconciliation`, `game.configure.pinned-schema-and-result-binding` |
+| Hosting | All four adapter result vectors for each of `hosting.instance.start`, `hosting.instance.stop`, and `hosting.instance.reboot`. All three `hosting.instance.inspect` vectors. |
+| Installed artifacts | All five `game.validate-installation` vectors covering unknown, incomplete, unverified, checksum mismatch, and exact verified results. |
 | Execution | `execution.unit.start.accepted-not-ready`, `execution.unit.graceful-stop.unknown-requires-inspection`, `execution.unit.inspect.exact-target-state`, `execution.unit.logs.byte-bound-and-redaction`, `execution.unit.health.diagnostic-redaction-and-binding` |
 | Proxy | `integration.proxy.register.accepted-is-not-routable`, `integration.proxy.players.inspect.fresh-count-and-target-binding` |
 | Velocity | `velocity-transfer-outcome-unknown-reconciliation`, `velocity-transfer-privacy-canaries` |
