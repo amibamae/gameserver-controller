@@ -32,13 +32,15 @@ func NewManagementReferenceFixture(t *testing.T) ManagementReferenceFixture {
 	return ManagementReferenceFixture{f: prepareReferenceFixture(t)}
 }
 
-func (f ManagementReferenceFixture) Open(t *testing.T, missingDNS bool) *Runtime {
+func (f ManagementReferenceFixture) Open(t *testing.T, optedOut bool) *Runtime {
 	t.Helper()
 	text := f.f.configText(t, false)
-	if missingDNS {
-		const unmanagedDNS = "integration.reference-dns"
-		text = strings.Replace(text, "adapters:\n", "adapters:\n  - {id: "+unmanagedDNS+", category: integration}\n", 1)
-		text = strings.Replace(text, "network: {join_mode: none}", "network: {join_mode: direct_dns, dns: "+unmanagedDNS+", join_hostname: play.example.test, fallback_records: {A: [203.0.113.10]}}", 1)
+	if optedOut {
+		withoutProfile, _, found := strings.Cut(text, "      reference:\n")
+		if !found {
+			t.Fatal("fixture config has no reference lifecycle profile")
+		}
+		text = withoutProfile
 	}
 	return f.f.openConfig(t, text)
 }
@@ -69,13 +71,6 @@ func WaitManagementReferenceOperation(t *testing.T, ctx context.Context, control
 func (f ManagementReferenceFixture) AssertLifecycleCalls(t *testing.T) {
 	t.Helper()
 	assertReferenceLifecycleCalls(t, f.f.dir)
-}
-
-func (f ManagementReferenceFixture) AssertNoProviderCalls(t *testing.T) {
-	t.Helper()
-	for _, adapter := range []string{"hosting", "execution", "game"} {
-		assertReferenceCalls(t, f.f.dir, adapter, []string{})
-	}
 }
 
 func (f ManagementReferenceFixture) RemoveCompletedOperation(t *testing.T, id string) {

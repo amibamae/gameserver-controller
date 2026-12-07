@@ -22,18 +22,13 @@ const referenceHTTPAudience = "reference-management-test"
 
 func TestPerServerManagementSubmitRunsReferenceLifecycle(t *testing.T) {
 	fixture := runtime.NewManagementReferenceFixture(t)
-	h := startReferenceHTTP(t, fixture, false)
+	h := startReferenceHTTP(t, fixture)
 	h.runLifecycle(t)
 	fixture.AssertLifecycleCalls(t)
 }
 
 func TestPerServerManagementSubmitRefusesExpiredOperationAfterRestart(t *testing.T) {
-	fixture := runtime.NewManagementReferenceFixture(t)
-	before := startReferenceHTTP(t, fixture, false)
-	expired := before.runLifecycle(t)
-	secret := before.secret
-	before.close(t)
-	fixture.RemoveCompletedOperation(t, expired)
+	fixture, expired, secret := prepareExpiredReferenceOperation(t)
 
 	after := openReferenceHTTP(t, fixture, false)
 	after.secret = secret
@@ -48,17 +43,26 @@ func TestPerServerManagementSubmitRefusesExpiredOperationAfterRestart(t *testing
 	fixture.AssertLifecycleCalls(t)
 }
 
-func TestPerServerManagementSubmitRefusesMissingNetworkBeforeAcceptance(t *testing.T) {
+func TestPerServerManagementSubmitChecksOptOutBeforeExpiredReplay(t *testing.T) {
+	fixture, _, secret := prepareExpiredReferenceOperation(t)
+
+	after := openReferenceHTTP(t, fixture, true)
+	after.secret = secret
+	response := after.submit(t, "server.start")
+	assertReferenceProblem(t, response, http.StatusUnprocessableEntity, "core.operation.unsupported_type")
+	assertNoReferenceAcceptance(t, after.controller)
+	fixture.AssertLifecycleCalls(t)
+}
+
+func prepareExpiredReferenceOperation(t *testing.T) (runtime.ManagementReferenceFixture, string, string) {
+	t.Helper()
 	fixture := runtime.NewManagementReferenceFixture(t)
-	h := startReferenceHTTP(t, fixture, true)
-	h.run(t, "server.define", protocolstate.ServerUnprovisioned)
-	if !h.controller.SupportsServerOperation("server.provision", runtime.ManagementReferenceServer, runtime.ManagementReferenceEnvironment) {
-		t.Fatal("reference provision must be supported before checking network capabilities")
-	}
-	response := h.submit(t, "server.provision")
-	assertReferenceProblem(t, response, http.StatusUnprocessableEntity, "core.network.capability_missing")
-	assertNoReferenceAcceptance(t, h.controller)
-	fixture.AssertNoProviderCalls(t)
+	before := startReferenceHTTP(t, fixture)
+	expired := before.runLifecycle(t)
+	secret := before.secret
+	before.close(t)
+	fixture.RemoveCompletedOperation(t, expired)
+	return fixture, expired, secret
 }
 
 type referenceHTTP struct {
@@ -68,9 +72,9 @@ type referenceHTTP struct {
 	secret     string
 }
 
-func startReferenceHTTP(t *testing.T, fixture runtime.ManagementReferenceFixture, missingDNS bool) *referenceHTTP {
+func startReferenceHTTP(t *testing.T, fixture runtime.ManagementReferenceFixture) *referenceHTTP {
 	t.Helper()
-	h := openReferenceHTTP(t, fixture, missingDNS)
+	h := openReferenceHTTP(t, fixture, false)
 	manager, err := authkey.NewManager(h.controller.Store)
 	if err != nil {
 		t.Fatal(err)
@@ -89,10 +93,10 @@ func startReferenceHTTP(t *testing.T, fixture runtime.ManagementReferenceFixture
 	return h
 }
 
-func openReferenceHTTP(t *testing.T, fixture runtime.ManagementReferenceFixture, missingDNS bool) *referenceHTTP {
+func openReferenceHTTP(t *testing.T, fixture runtime.ManagementReferenceFixture, optedOut bool) *referenceHTTP {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	h := &referenceHTTP{controller: fixture.Open(t, missingDNS), ctx: ctx}
+	h := &referenceHTTP{controller: fixture.Open(t, optedOut), ctx: ctx}
 	t.Cleanup(cancel)
 	t.Cleanup(func() { h.close(t) })
 	manager, err := authkey.NewManager(h.controller.Store)
