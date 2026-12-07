@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
@@ -66,7 +67,15 @@ func validOperationResult(schemas schemaRuntime, record store.OperationRecord, v
 			schemaID = typedID
 		}
 	}
-	return schemas.ValidateJSON(schemaID, value) == nil
+	if schemas.ValidateJSON(schemaID, value) != nil {
+		return false
+	}
+	if success && record.OperationType == "server.define" {
+		var result lifecycleResultDocument
+		return json.Unmarshal(value, &result) == nil &&
+			resultNamesTarget(result, "server.define", protocolstate.ServerUnprovisioned, record.Target)
+	}
+	return true
 }
 
 func isObject(value json.RawMessage) bool {
