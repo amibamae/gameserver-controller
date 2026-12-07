@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -23,12 +24,6 @@ import (
 // published result, and each must refuse it once it names another server or
 // instance.
 //
-// Not tested here: typed-define-start-stop-target-mismatch.json and
-// -future-readiness.json. These checks accept both today (the define guard
-// does not compare operation_data with the durable target, and the start
-// check has no time input). Both are mitigated upstream (the define result is
-// built from the operation target; readiness aggregation refuses a
-// future-dated assertion) and are recorded for the lifecycle owner.
 
 type typedDefineStartStopVector struct {
 	Input struct {
@@ -79,7 +74,7 @@ func TestPublishedDefineStartStopResultsPassTheTerminalChecks(t *testing.T) {
 				t.Fatal("the published define result was refused")
 			}
 			current := resultInstance(t, start.Result)
-			if !hasValidStartResult(start.Result, start.Target, current, schemas) {
+			if !hasValidStartResult(start.Result, start.Target, current, schemas, publishedStartCompletion(t, start)) {
 				t.Fatal("the published start result was refused")
 			}
 			if !hasValidStopResult(stop.Result, stop.Target, current, schemas) {
@@ -109,8 +104,8 @@ func TestDefineStartStopResultsRefusedForAnotherServerOrInstance(t *testing.T) {
 
 	checks := map[string]bool{
 		"define result under another operation type": validOperationResult(schemas, define, vector.Input.Define.Result, true),
-		"start result naming another server":         hasValidStartResult(otherServer, start.Target, current, schemas),
-		"start result on a replaced instance":        hasValidStartResult(start.Result, start.Target, otherInstance, schemas),
+		"start result naming another server":         hasValidStartResult(otherServer, start.Target, current, schemas, publishedStartCompletion(t, start)),
+		"start result on a replaced instance":        hasValidStartResult(start.Result, start.Target, otherInstance, schemas, publishedStartCompletion(t, start)),
 		"stop result on a replaced instance":         hasValidStopResult(stop.Result, stop.Target, otherInstance, schemas),
 		"start result read as a stop result":         hasValidStopResult(start.Result, stop.Target, current, schemas),
 	}
@@ -119,4 +114,73 @@ func TestDefineStartStopResultsRefusedForAnotherServerOrInstance(t *testing.T) {
 			t.Errorf("%s was accepted", name)
 		}
 	}
+}
+
+func TestPublishedDefineResultForDifferentTargetIsRefused(t *testing.T) {
+	schemas, err := loadWorkflowTestSchemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	vector := loadTypedDefineStartStopVector(t, "typed-define-start-stop-target-mismatch.json")
+	if validOperationResult(schemas, vector.Input.Define, vector.Input.Define.Result, true) {
+		t.Fatal("engine accepted a define result that names another logical target")
+	}
+}
+
+func TestStartResultReadinessAssertionMustNameItsExactTarget(t *testing.T) {
+	schemas, err := loadWorkflowTestSchemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := loadTypedDefineStartStopVector(t, "typed-define-start-stop-results.json").Input.Start
+	instance := resultInstance(t, start.Result)
+	at := publishedStartCompletion(t, start)
+	otherInstance := json.RawMessage(strings.Replace(string(instance), "instance-paper-001", "instance-paper-002", 1))
+	cases := []struct {
+		field string
+		value any
+	}{
+		{"server_id", "different-server"},
+		{"environment_id", "different-environment"},
+		{"instance_ref", otherInstance},
+	}
+	for _, test := range cases {
+		t.Run(test.field, func(t *testing.T) {
+			result := startStopR3EditResult(t, start.Result, func(_ map[string]any, data map[string]any) {
+				data["readiness_assertion"].(map[string]any)[test.field] = test.value
+			})
+			if hasValidStartResult(result, start.Target, instance, schemas, at) {
+				t.Fatal("start result accepted a readiness assertion for a different target")
+			}
+		})
+	}
+}
+
+func TestStartResultReadinessAssertionMustBeCurrent(t *testing.T) {
+	schemas, err := loadWorkflowTestSchemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	future := loadTypedDefineStartStopVector(t, "typed-define-start-stop-future-readiness.json").Input.Start
+	at := publishedStartCompletion(t, future)
+	if hasValidStartResult(future.Result, future.Target, resultInstance(t, future.Result), schemas, at) {
+		t.Fatal("engine accepted a readiness assertion observed after the validation time")
+	}
+
+	start := loadTypedDefineStartStopVector(t, "typed-define-start-stop-results.json").Input.Start
+	at = publishedStartCompletion(t, start)
+	expiresNow := startStopR3EditResult(t, start.Result, func(_ map[string]any, data map[string]any) {
+		data["readiness_assertion"].(map[string]any)["expires_at"] = at.Format(time.RFC3339Nano)
+	})
+	if hasValidStartResult(expiresNow, start.Target, resultInstance(t, start.Result), schemas, at) {
+		t.Fatal("engine accepted a readiness assertion at its expiry boundary")
+	}
+}
+
+func publishedStartCompletion(t *testing.T, start store.OperationRecord) time.Time {
+	t.Helper()
+	if start.CompletedAt == nil {
+		t.Fatal("published start fixture has no completion time")
+	}
+	return *start.CompletedAt
 }

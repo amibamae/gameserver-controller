@@ -3,6 +3,7 @@ package workflow
 import (
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -80,14 +81,14 @@ func startVerificationObservedFailure(operation store.OperationRecord) (bool, er
 func (w *ServerStartWorkflow) projectStartFromValidating(next store.LogicalServer, operation store.OperationRecord) (store.LogicalServer, bool, error) {
 	return projectTerminal(next, operation.Status, terminalProjection{
 		validResult: func() bool {
-			return hasValidStartResult(operation.Result, operation.Target, next.InstanceRef, w.schemas)
+			return hasValidStartResult(operation.Result, operation.Target, next.InstanceRef, w.schemas, time.Now().UTC())
 		},
 		invalidResult: "terminal server.start result lacks its exact readiness assertion",
 		succeeded:     protocolstate.ServerReady, desired: "running", failed: protocolstate.ServerDegraded,
 	})
 }
 
-func hasValidStartResult(raw json.RawMessage, target store.OperationTarget, instanceRef json.RawMessage, schemas schemaRuntime) bool {
+func hasValidStartResult(raw json.RawMessage, target store.OperationTarget, instanceRef json.RawMessage, schemas schemaRuntime, at time.Time) bool {
 	var result lifecycleResultDocument
 	if json.Unmarshal(raw, &result) != nil || !resultNamesTarget(result, "server.start", protocolstate.ServerReady, target) ||
 		!isObject(result.OperationData.Assertion) {
@@ -96,5 +97,19 @@ func hasValidStartResult(raw json.RawMessage, target store.OperationTarget, inst
 	if !resultBindsInstance(result.OperationData.InstanceRef, target.InstanceRef, instanceRef) {
 		return false
 	}
-	return schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":lifecycle:readiness-assertion", result.OperationData.Assertion) == nil
+	if schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":lifecycle:readiness-assertion", result.OperationData.Assertion) != nil {
+		return false
+	}
+	var assertion readinessAssertion
+	if json.Unmarshal(result.OperationData.Assertion, &assertion) != nil ||
+		assertion.ServerID != target.ServerID || assertion.EnvironmentID != target.EnvironmentID {
+		return false
+	}
+	return equalJSON(assertion.InstanceRef, instanceRef) && startReadinessIsCurrent(assertion, at)
+}
+
+func startReadinessIsCurrent(assertion readinessAssertion, at time.Time) bool {
+	observed, observedErr := time.Parse(time.RFC3339Nano, assertion.ObservedAt)
+	expires, expiresErr := time.Parse(time.RFC3339Nano, assertion.ExpiresAt)
+	return observedErr == nil && expiresErr == nil && !observed.After(at) && expires.After(at)
 }
