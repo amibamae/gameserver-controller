@@ -4,6 +4,7 @@
 
 mod execution;
 mod game;
+mod hosting;
 mod network;
 mod operations;
 mod proxy;
@@ -39,6 +40,36 @@ pub fn evaluate(fixture: &Json, schemas: &Schemas) -> Option<Result<Json, String
         "game.install.release-binding-and-reconciliation" => game::install(input, schemas, version),
         "game.configure.pinned-schema-and-result-binding" => {
             game::configure(fixture, schemas, version)
+        }
+        "game.validate-installation.unknown-blocks-start"
+        | "game.validate-installation.valid-claim-with-checksum-mismatch"
+        | "game.validate-installation.valid-claim-with-unverified-artifact"
+        | "game.validate-installation.valid-exact-artifacts"
+        | "game.validate-installation.valid-incomplete-artifacts-blocks-start" => {
+            game::validate_installation(input, schemas, version)
+        }
+        "hosting.instance.start.accepted-not-active"
+        | "hosting.instance.start.completed-active"
+        | "hosting.instance.start.target-mismatch"
+        | "hosting.instance.start.unknown-requires-inspection" => {
+            hosting::transition(input, schemas, version, "start", "active")
+        }
+        "hosting.instance.stop.accepted-not-stopped"
+        | "hosting.instance.stop.completed-stopped"
+        | "hosting.instance.stop.target-mismatch"
+        | "hosting.instance.stop.unknown-requires-inspection" => {
+            hosting::transition(input, schemas, version, "stop", "stopped")
+        }
+        "hosting.instance.reboot.accepted-not-complete"
+        | "hosting.instance.reboot.completed-active"
+        | "hosting.instance.reboot.target-mismatch"
+        | "hosting.instance.reboot.unknown-requires-inspection" => {
+            hosting::transition(input, schemas, version, "reboot", "active")
+        }
+        "hosting.instance.inspect.exact-active"
+        | "hosting.instance.inspect.target-mismatch"
+        | "hosting.instance.inspect.unknown-not-active" => {
+            hosting::inspect(input, schemas, version)
         }
         "execution.unit.start.accepted-not-ready" => execution::start(input, schemas, version),
         "execution.unit.graceful-stop.unknown-requires-inspection" => {

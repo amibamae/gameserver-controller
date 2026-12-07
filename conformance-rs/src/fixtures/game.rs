@@ -154,6 +154,75 @@ pub fn install(input: &Json, schemas: &Schemas, version: &str) -> Result<Json, S
     Ok(object(vec![("evaluations", Json::Array(evaluations))]))
 }
 
+/// An installed artifact must report the observed SHA-256 digest of the
+/// expected artifact before a valid installation can permit start.
+fn artifact_verified(result: &Json) -> bool {
+    let expected = result.get("expected_checksum");
+    result.str("result") == Some("verified")
+        && sha256_checksum(expected)
+        && same_present(expected, result.get("observed_checksum"))
+}
+
+fn artifact_set_complete(required: &[Json], results: &[Json]) -> bool {
+    if required.is_empty() || required.len() != results.len() {
+        return false;
+    }
+    unique(required.iter().map(Json::as_str))
+        && unique(results.iter().map(|result| result.str("artifact_id")))
+        && required.iter().all(|id| {
+            results
+                .iter()
+                .any(|result| result.str("artifact_id") == id.as_str())
+        })
+}
+
+/// An exact bound release and all of its verified artifact results are
+/// necessary to permit start. A valid aggregate alone cannot fill omissions.
+pub fn validate_installation(
+    input: &Json,
+    schemas: &Schemas,
+    version: &str,
+) -> Result<Json, String> {
+    let request = input
+        .get("validate_request")
+        .ok_or("missing validation request")?;
+    let output = input
+        .get("validate_output")
+        .ok_or("missing validation result")?;
+    if !game_schema(
+        schemas,
+        version,
+        "validate-installation-input",
+        Some(request),
+    ) {
+        return Err("game validate installation input does not match schema".to_string());
+    }
+    let schema_valid = game_schema(
+        schemas,
+        version,
+        "validate-installation-output",
+        Some(output),
+    );
+    let bound = same_present(request.get("target"), output.get("target"))
+        && request.str("release_id") == output.str("release_id");
+    let results = output.items("artifact_results");
+    let complete = artifact_set_complete(input.items("required_artifact_ids"), results);
+    let validation = output.str("validation_result").unwrap_or_default();
+    let consistent = schema_valid
+        && (validation != "valid"
+            || (!results.is_empty() && results.iter().all(artifact_verified)));
+    let start_permitted = bound && complete && consistent && validation == "valid";
+
+    Ok(object(vec![
+        ("schema_valid", Json::Bool(schema_valid)),
+        ("target_bound", Json::Bool(bound)),
+        ("validation_result", string(validation)),
+        ("artifact_set_complete", Json::Bool(complete)),
+        ("aggregate_consistent", Json::Bool(consistent)),
+        ("start_permitted", Json::Bool(start_permitted)),
+    ]))
+}
+
 /// The configuration digest: SHA-256 of the JCS form of an object holding
 /// exactly the request's `configuration` and `secret_bindings`.
 fn configuration_digest(request: &Json) -> Option<String> {
