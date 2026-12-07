@@ -27,7 +27,7 @@
           "external_id": "instance-paper-test-001"
         },
         "readiness_check_set_id": "paper-required-v1",
-        "observed_at": "2026-11-06T09:20:00Z",
+        "observed_at": "2026-11-06T09:19:58Z",
         "expires_at": "2026-11-06T09:19:59Z"
       }
     },

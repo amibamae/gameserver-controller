@@ -71,22 +71,21 @@ func TestAcceptedRegistrationMatchesThePublishedOutput(t *testing.T) {
 	requireReasonThenSame(t, output, "confirmation_unavailable", published)
 }
 
-// TestExpiredReadinessIsRejectedWithoutRegistering covers the expired
-// readiness vector. Its assertion expires one second before it was observed,
-// so the adapter refuses it as an invalid window before checking expiry; the
-// published output gives readiness_assertion_expired. reason_code is
-// free-form in the schema, so the test pins the adapter's code and compares
-// the rest. The same assertion with a valid window that has since expired is
-// refused with exactly the published output. Neither registers anything.
+// TestExpiredReadinessIsRejectedWithoutRegistering exercises the published
+// expired window, the expiry boundary, and a structurally inverted window.
+// None of them may cause a registration.
 func TestExpiredReadinessIsRejectedWithoutRegistering(t *testing.T) {
 	input, published, at := loadRegisterVector(t, "proxy-register-expired-readiness.json")
+	if published["reason_code"] != "readiness_assertion_expired" {
+		t.Fatal("published vector must contain the exact expiry refusal")
+	}
 	cases := map[string]struct {
 		expiresAt time.Time
 		reason    string
 	}{
-		"published inverted window":       {input.ReadinessAssertion.ExpiresAt, "readiness_assertion_invalid"},
-		"valid window expired before now": {at.Add(-3 * time.Second), "readiness_assertion_expired"},
-		"valid window expiring at now":    {at, "readiness_assertion_expired"},
+		"published expired window":     {input.ReadinessAssertion.ExpiresAt, "readiness_assertion_expired"},
+		"inverted window":              {input.ReadinessAssertion.ObservedAt.Add(-time.Second), "readiness_assertion_invalid"},
+		"valid window expiring at now": {at, "readiness_assertion_expired"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
