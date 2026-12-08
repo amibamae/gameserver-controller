@@ -54,6 +54,13 @@ which optional capabilities are not claimed.
 | Independent implementability | Rust consumer described in the interoperability plan; limited profile, not full controller | Ensure a human can implement the contract from the pinned package without consulting Go or AI; review examples, public fixtures, error semantics and transport bindings. Independent implementation is welcome but not mandatory. |
 | Compatibility and release | No stable release authorized by this assessment | Verify exact-version negotiation and recovery, review breaking changes and migrate or safely suspend old operations, prepare immutable package, review release notes and obtain my approval. |
 
+## Evidence added on main through 5240416e
+
+- Package validation passed for 168 schemas, 145 examples, and 193 fixtures. With Git configured to convert working-tree files to CRLF, a fresh export after the checkout fix preserved LF in all 363 schema, fixture, and manifest JSON files. The Go validator regenerated the exact published manifest. [PR #628](https://github.com/amibamae/gameserver-controller/pull/628)
+- A normally built controller suspends a scripted interrupted create when its persisted operation names an unavailable older protocol. It retains the recorded contract, server lock and capacity reservation and makes no further provider calls. Controller builds for two different protocol packages still need a compatibility run. [PR #626](https://github.com/amibamae/gameserver-controller/pull/626)
+- A restarted controller restores the pending provision lock before admitting new work. It rejects a competing request for the same server, accepts an unrelated definition, and discovers and completes the original provision with one provider create. [PR #627](https://github.com/amibamae/gameserver-controller/pull/627)
+- The running-controller checklist still needs backup, restore and destroy. The streamed backup branch depends on the local process transport. The profile decisions and stable release still require owner sign-off. [Transport PR #601](https://github.com/amibamae/gameserver-controller/pull/601)
+
 ## Concrete follow-up work
 
 1. Extend the published management submit-decision fixture with expired-key
