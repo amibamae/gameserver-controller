@@ -35,7 +35,7 @@ Fixtures MUST contain synthetic identifiers and credentials only. They MUST NOT 
 - The local schema registry resolves every declared `$ref` without arbitrary network retrieval.
 - Every advertised adapter capability has registered input/output schemas.
 - Valid examples pass the correct JSON Schema 2020-12 validator.
-- Invalid types, missing required fields, invalid timestamps, and unknown critical fields fail.
+- Invalid types, missing required fields, and invalid timestamps fail. Reject unknown members in closed objects, including nested request and command objects, as specified in [Extensibility and unknown fields](../common-types.md#11-extensibility-and-unknown-fields).
 - Duplicate JSON object member names are rejected.
 - Identifiers remain opaque.
 - Secret values are rejected in secret-reference fields.
