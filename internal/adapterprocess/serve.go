@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -16,18 +17,18 @@ import (
 // ServeOptions configures Serve. Schemas validates initialize and invoke
 // requests against the protocol's RPC schemas.
 type ServeOptions struct {
-	Schemas *schemaregistry.Registry
+	Schemas            *schemaregistry.Registry
+	EnableLocalStreams bool // opt in to supported local Unix socket stream offers
 }
 
 // Serve runs one Go adapter implementation over jsonrpc-stdio-v1, reading
 // requests from in and writing responses to out until in reaches EOF.
-// Calls are handled one at a time. The local stream profile is never
-// selected, so stream transfers are rejected.
+// Calls are handled one at a time. Local socket streams are optional.
 func Serve(ctx context.Context, impl adapter.Implementation, in io.Reader, out io.Writer, options ServeOptions) error {
 	if impl == nil || options.Schemas == nil {
 		return errors.New("adapter implementation and schema registry are required")
 	}
-	server := &server{ctx: ctx, impl: impl, schemas: options.Schemas, out: out}
+	server := &server{ctx: ctx, impl: impl, schemas: options.Schemas, out: out, enableLocalStreams: options.EnableLocalStreams}
 	frames := newFrameReader(in)
 	for {
 		frame, err := frames.next()
@@ -49,11 +50,13 @@ func Serve(ctx context.Context, impl adapter.Implementation, in io.Reader, out i
 }
 
 type server struct {
-	ctx             context.Context
-	impl            adapter.Implementation
-	schemas         *schemaregistry.Registry
-	out             io.Writer
-	protocolVersion string
+	ctx                context.Context
+	impl               adapter.Implementation
+	schemas            *schemaregistry.Registry
+	out                io.Writer
+	protocolVersion    string
+	enableLocalStreams bool
+	streamEndpoint     string
 }
 
 func (s *server) handle(frame []byte) error {
@@ -75,7 +78,7 @@ func (s *server) handle(frame []byte) error {
 	case "adapter.initialize":
 		return s.initialize(message, frame)
 	case "adapter.describe":
-		return s.reply(message.ID, s.impl.Descriptor())
+		return s.reply(message.ID, advertisedDescriptor(s.impl.Descriptor(), s.streamEndpoint != ""))
 	case "adapter.health":
 		return s.reply(message.ID, map[string]any{"status": "healthy", "observed_at": time.Now().UTC().Format(time.RFC3339Nano)})
 	case "adapter.invoke":
@@ -93,19 +96,14 @@ func (s *server) initialize(message envelope, frame []byte) error {
 		return s.fail(message.ID, codeInvalidParams, "initialize request does not match its schema", nil)
 	}
 	var params struct {
-		ProtocolVersions []string `json:"protocol_versions"`
+		ProtocolVersions []string          `json:"protocol_versions"`
+		StreamTransport  *localStreamOffer `json:"stream_transport"`
 	}
 	if err := json.Unmarshal(message.Params, &params); err != nil {
 		return s.fail(message.ID, codeInvalidParams, "invalid initialize parameters", nil)
 	}
-	selected := ""
-	for _, offered := range params.ProtocolVersions {
-		for _, supported := range s.impl.Descriptor().ProtocolVersions {
-			if offered == supported && selected == "" {
-				selected = offered
-			}
-		}
-	}
+	descriptor := s.impl.Descriptor()
+	selected := chooseProtocolVersion(params.ProtocolVersions, descriptor.ProtocolVersions)
 	if selected == "" {
 		return s.fail(message.ID, codeServerError, "no mutually supported protocol version", protocolError(codeUnsupportedVersion, "compatibility_failure", "no mutually supported protocol version"))
 	}
@@ -114,7 +112,21 @@ func (s *server) initialize(message envelope, frame []byte) error {
 		return s.fail(message.ID, codeInternalError, "could not create a session", nil)
 	}
 	s.protocolVersion = selected
-	return s.reply(message.ID, map[string]any{"selected_protocol_version": selected, "session_id": "session-" + hex.EncodeToString(session)})
+	s.streamEndpoint = selectLocalStreamEndpoint(s.enableLocalStreams, params.StreamTransport, descriptor)
+	result := map[string]any{"selected_protocol_version": selected, "session_id": "session-" + hex.EncodeToString(session)}
+	if s.streamEndpoint != "" {
+		result["selected_stream_transport"] = localStreamProfile
+	}
+	return s.reply(message.ID, result)
+}
+
+func chooseProtocolVersion(offered, supported []string) string {
+	for _, offer := range offered {
+		if slices.Contains(supported, offer) {
+			return offer
+		}
+	}
+	return ""
 }
 
 func (s *server) invoke(message envelope, id string, frame []byte) error {
@@ -128,25 +140,39 @@ func (s *server) invoke(message envelope, id string, frame []byte) error {
 	if request.Params.ProtocolVersion != s.protocolVersion {
 		return s.fail(message.ID, codeInvalidParams, "invoke uses a protocol version other than the negotiated one", nil)
 	}
-	if len(request.Params.RequestContext.StreamTransfers) > 0 {
-		return s.fail(message.ID, codeInvalidParams, "stream transfers need the local-unix-stream-v1 profile, which was not negotiated", nil)
-	}
 	callContext, cancel := context.WithDeadline(s.ctx, request.Params.RequestContext.Deadline)
 	defer cancel()
-	response, err := s.impl.Invoke(callContext, request)
+	streams, err := s.attachLocalStreams(callContext, &request.Params)
 	if err != nil {
-		category := "internal"
-		var invocation *adapter.InvocationError
-		if errors.As(err, &invocation) && invocation.MayHaveSideEffects {
-			category = "provider_failure"
-		}
-		// The message is deliberately generic; adapter errors may contain provider detail.
-		return s.fail(message.ID, codeServerError, "capability invocation failed", protocolError("adapterprocess.invocation_failed", category, "capability invocation failed"))
+		return s.fail(message.ID, codeInvalidParams, err.Error(), nil)
+	}
+	response, err := s.invokeWithLocalStreams(callContext, request, streams)
+	if err != nil {
+		return s.failInvocation(message.ID, err)
 	}
 	if response.JSONRPC != "2.0" || response.ID != id {
 		return s.fail(message.ID, codeInternalError, "adapter produced a response for a different request", nil)
 	}
 	return writeFrame(s.out, response)
+}
+
+func (s *server) invokeWithLocalStreams(ctx context.Context, request adapter.InvokeRequest, streams localInvokeStreams) (adapter.InvokeResponse, error) {
+	response, err := s.impl.Invoke(ctx, request)
+	complete := streams.finish()
+	if err == nil && !complete && requiresCompletedLocalStreams(request.Params.Capability, response.Result) {
+		err = &adapter.InvocationError{MayHaveSideEffects: streams.mutating, Cause: errLocalStreamInterrupted}
+	}
+	return response, err
+}
+
+func (s *server) failInvocation(id json.RawMessage, err error) error {
+	category := "internal"
+	var invocation *adapter.InvocationError
+	if errors.As(err, &invocation) && invocation.MayHaveSideEffects {
+		category = "provider_failure"
+	}
+	// The message is deliberately generic; adapter errors may contain provider detail.
+	return s.fail(id, codeServerError, "capability invocation failed", protocolError("adapterprocess.invocation_failed", category, "capability invocation failed"))
 }
 
 // codeUnsupportedVersion is the protocol error code for a handshake with no

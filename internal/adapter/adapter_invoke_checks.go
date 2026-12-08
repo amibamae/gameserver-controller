@@ -152,8 +152,9 @@ func checkStreamTransfers(capability Capability, profiles []string, c RequestCon
 	if len(c.StreamTransfers) == 0 {
 		return nil
 	}
-	// A missing or non-string direction reads as "" and is rejected below.
-	direction, _ := capability.Constraints["stream_transfer_direction"].(string)
+	// The protocol fixes each streamed capability's direction; a descriptor may
+	// restate it, and a contradiction or a non-streamed capability reads as "".
+	direction := CapabilityStreamDirection(capability)
 	if direction == "" || len(profiles) == 0 {
 		return errors.New("capability does not declare stream transport")
 	}
