@@ -1,0 +1,4 @@
+# The conformance manifest hashes raw schema and fixture bytes.
+protocol/schemas/**/*.json text eol=lf
+protocol/conformance/test-vectors/*.json text eol=lf
+protocol/conformance/package-manifest.json text eol=lf
