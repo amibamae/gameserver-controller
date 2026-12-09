@@ -98,6 +98,13 @@ func (b *FileServerBackupTransferBroker) IssueStepStreamTransfers(
 	if b == nil || !activeBackupStreamStep(ctx, operation, step, expectations) {
 		return nil, errors.New("active server.backup stream step and context are required")
 	}
+	return b.issueStepStreams(ctx, operation, step, expectations, direction)
+}
+
+func (b *FileServerBackupTransferBroker) issueStepStreams(
+	ctx context.Context, operation store.OperationRecord, step store.OperationStep,
+	expectations []ServerBackupStreamExpectation, direction string,
+) ([]adapter.StreamTransfer, error) {
 	issue, err := b.planStreamIssue(ctx, operation, step, expectations, direction)
 	if err != nil {
 		return nil, err
@@ -144,6 +151,11 @@ func (b *FileServerBackupTransferBroker) verifyInvocationStream(
 	if b == nil || !runningInvocationStream(operation, step, expectation) {
 		return errors.New("running server.backup stream and trusted expectation are required")
 	}
+	return b.verifyMeasuredInvocationStream(issue, expectation)
+}
+
+func (b *FileServerBackupTransferBroker) verifyMeasuredInvocationStream(issue *streamIssue, expectation ServerBackupStreamExpectation) error {
+	operation, step := issue.operation, issue.step
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err := b.validateOperationInput(operation, step, issue.expectations); err != nil {

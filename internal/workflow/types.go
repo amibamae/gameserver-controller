@@ -60,6 +60,12 @@ type CompletionValidator interface {
 	ValidateCompletion(context.Context, store.OperationRecord) error
 }
 
+// ReadOnlyStepCompletionValidator checks evidence from a dispatched read-only
+// step before the engine records that observation as succeeded.
+type ReadOnlyStepCompletionValidator interface {
+	ValidateReadOnlyStepCompletion(store.OperationStep, json.RawMessage) error
+}
+
 // PreconditionFailureHandler distinguishes a definitive, observed blocker from
 // an unresolved precondition. A definitive result may fail the operation and
 // release its lock; uncertain failures remain suspended for operator review.
