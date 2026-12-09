@@ -46,7 +46,7 @@ func (b *FileServerBackupTransferBroker) OpenRestoreReadback(ctx context.Context
 	if err := b.validateOperationInput(operation, step, []ServerBackupStreamExpectation{expected}); err != nil {
 		return nil, err
 	}
-	if !restoreReadbackResultMatches(step, expected) {
+	if !restoreReadbackResultMatches(effectiveStepInput(step), step.Output, expected) {
 		return nil, errors.New("restore readback result does not match the exact planned object, size and checksum")
 	}
 
@@ -77,15 +77,15 @@ func restoreReadbackStep(operation store.OperationRecord, step store.OperationSt
 	return streamAttempt(step, status) && verifiableExpectation(expected) && isSHA256(expected.SHA256) && expected.DataSetID == step.StepID
 }
 
-func restoreReadbackResultMatches(step store.OperationStep, expected ServerBackupStreamExpectation) bool {
+func restoreReadbackResultMatches(input, output json.RawMessage, expected ServerBackupStreamExpectation) bool {
 	var result backupGetObservation
-	if json.Unmarshal(step.Output, &result) != nil || result.TransferState != "complete" || result.BytesSent == nil {
+	if json.Unmarshal(output, &result) != nil || result.TransferState != "complete" || result.BytesSent == nil {
 		return false
 	}
 	if *result.BytesSent != expected.SizeBytes || result.ComputedChecksum.Algorithm != "sha256" || result.ComputedChecksum.Digest != expected.SHA256 {
 		return false
 	}
-	object := stepField(effectiveStepInput(step), "object_ref")
+	object := stepField(input, "object_ref")
 	return isObject(object) && equalJSON(object, result.ObjectRef)
 }
 

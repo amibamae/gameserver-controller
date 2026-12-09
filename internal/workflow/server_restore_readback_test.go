@@ -16,41 +16,48 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
+type stagedRestoreCase struct {
+	name          string
+	wrongVersion  bool
+	corruptStage  bool
+	retryReadback bool
+	missingBroker bool
+	wantStatus    protocolstate.OperationStatus
+}
+
 func TestStagedRestoreUsesExactReadbackAfterRestart(t *testing.T) {
-	for _, test := range []struct {
-		name          string
-		wrongVersion  bool
-		corruptStage  bool
-		retryReadback bool
-		wantStatus    protocolstate.OperationStatus
-		wantCalls     int
-	}{
-		{name: "verified readback", wantStatus: protocolstate.OperationSucceeded, wantCalls: 1},
-		{name: "retry uncertain readback", retryReadback: true, wantStatus: protocolstate.OperationSucceeded, wantCalls: 1},
+	for _, test := range []stagedRestoreCase{
+		{name: "verified readback", wantStatus: protocolstate.OperationSucceeded},
+		{name: "retry uncertain readback", retryReadback: true, wantStatus: protocolstate.OperationSucceeded},
 		{name: "wrong result version", wrongVersion: true, wantStatus: protocolstate.OperationFailed},
-		{name: "corrupt staged bytes", corruptStage: true, wantStatus: protocolstate.OperationFailed},
+		{name: "corrupt staged bytes", corruptStage: true, wantStatus: protocolstate.OperationNeedsOperator},
+		{name: "broker missing after restart", missingBroker: true, wantStatus: protocolstate.OperationNeedsOperator},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newRestorePlanTestFixture(t)
-			broker := brokerR3New(t, 128)
+			initial := restoreTestLogicalServer(t, fixture)
+			broker := brokerR3New(t, 1)
 			operation, storage := prepareStagedRestore(t, fixture, broker, test.wrongVersion, test.retryReadback)
-			wantReads := 1
-			if test.retryReadback {
-				wantReads = 2
+			readback := advanceToRestoreReadback(t, fixture, operation.OperationID, test)
+			if got := len(fixture.execution.Calls()); got != 0 {
+				t.Fatalf("runtime inspection ran before storage readback, calls=%d", got)
 			}
-			readback := advanceThroughRestoreReadback(t, fixture, operation.OperationID, wantReads)
 			if test.corruptStage {
 				path, _ := brokerR3Paths(t, broker, operation.OperationID, readback, readback.StepID)
 				if err := os.WriteFile(path, []byte("y"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			restartRestoreStaging(t, fixture, broker)
+			restartRestoreStaging(t, fixture, broker, readback, test.missingBroker)
 			completed, err := stagedRestoreEngine(t, fixture).Run(context.Background(), operation.OperationID)
 			if err != nil {
 				fixture.reportRestoreRunFailure(t, operation.OperationID, err)
 			}
-			assertStagedRestoreOutcome(t, fixture, completed, storage, test.wantStatus, test.wantCalls, wantReads)
+			assertStagedRestoreOutcome(t, fixture, completed, storage, test)
+			assertRestoreStagingRetention(t, broker, completed.Record)
+			if test.wantStatus != protocolstate.OperationSucceeded {
+				assertUnchangedRestoreTarget(t, fixture, completed, initial)
+			}
 		})
 	}
 }
@@ -156,7 +163,7 @@ func scriptStagedRestoreReadback(t *testing.T, storage *stagedRestoreStorage, st
 	}
 }
 
-func advanceThroughRestoreReadback(t *testing.T, fixture *restorePlanTestFixture, operationID string, wantAttempt int) store.OperationStep {
+func advanceToRestoreReadback(t *testing.T, fixture *restorePlanTestFixture, operationID string, test stagedRestoreCase) store.OperationStep {
 	t.Helper()
 	engine := stagedRestoreEngine(t, fixture)
 	for range 7 {
@@ -165,8 +172,14 @@ func advanceThroughRestoreReadback(t *testing.T, fixture *restorePlanTestFixture
 			fixture.reportRestoreRunFailure(t, operationID, err)
 		}
 		readback := operationStep(current.Record, restoreReadbackStepID(0))
+		if test.wrongVersion && readback.Status == protocolstate.StepFailed {
+			if stepFieldString(readback.Error, "code") != "core.workflow.step_postcondition_failed" {
+				t.Fatalf("wrong-version result not rejected as invalid readback evidence: %s", readback.Error)
+			}
+			return readback
+		}
 		if readback.Status == protocolstate.StepSucceeded {
-			if readback.Attempt != wantAttempt || operationStep(current.Record, restoreApplyStep).Status != protocolstate.StepPending {
+			if readback.Attempt != test.wantReadCalls() || operationStep(current.Record, restoreApplyStep).Status != protocolstate.StepPending {
 				t.Fatalf("unexpected dispatch state at readback boundary: %+v", readback)
 			}
 			return readback
@@ -179,8 +192,22 @@ func advanceThroughRestoreReadback(t *testing.T, fixture *restorePlanTestFixture
 	return store.OperationStep{}
 }
 
-func restartRestoreStaging(t *testing.T, fixture *restorePlanTestFixture, prior *FileServerBackupTransferBroker) {
+func restartRestoreStaging(t *testing.T, fixture *restorePlanTestFixture, prior *FileServerBackupTransferBroker, readback store.OperationStep, missingBroker bool) {
 	t.Helper()
+	fixture.operationStore = reopenRestoreTestStore(t, fixture.operationStore, fixture.storePath)
+	t.Cleanup(func() { _ = fixture.operationStore.Close() })
+	fixture.workflow.servers = fixture.operationStore
+	resolver, err := NewStoredRestoreBackupResolver(fixture.operationStore, fixture.schemas,
+		staticServerRestoreBackupResolver{object: stepField(readback.Input, "object_ref"), data: fixture.backupBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.workflow.backups = resolver
+	if missingBroker {
+		fixture.workflow.readbacks = nil
+		return
+	}
+	fixture.workflow.backups = stagedRestoreBackupResolver{resolver}
 	restarted := &FileServerBackupTransferBroker{root: prior.root, maxStagingBytes: prior.maxStagingBytes,
 		transferLifetime: prior.transferLifetime, artifactLifetime: prior.artifactLifetime}
 	configured, err := fixture.workflow.WithStagedReadbacks(restarted)
@@ -203,12 +230,20 @@ func stagedRestoreEngine(t *testing.T, fixture *restorePlanTestFixture) *Engine 
 	return engine
 }
 
-func assertStagedRestoreOutcome(t *testing.T, fixture *restorePlanTestFixture, completed store.StoredOperation, storage *stagedRestoreStorage, want protocolstate.OperationStatus, wantApplyCalls, wantReadCalls int) {
+func (test stagedRestoreCase) wantReadCalls() int {
+	if test.retryReadback {
+		return 2
+	}
+	return 1
+}
+
+func assertStagedRestoreOutcome(t *testing.T, fixture *restorePlanTestFixture, completed store.StoredOperation, storage *stagedRestoreStorage, test stagedRestoreCase) {
 	t.Helper()
-	if completed.Record.Status != want {
+	if completed.Record.Status != test.wantStatus {
 		fixture.reportIncompleteRestore(t, completed)
 	}
 	calls := storage.Calls()
+	wantReadCalls := test.wantReadCalls()
 	if len(calls) != wantReadCalls {
 		t.Fatalf("storage readback calls = %d, want %d", len(calls), wantReadCalls)
 	}
@@ -223,10 +258,56 @@ func assertStagedRestoreOutcome(t *testing.T, fixture *restorePlanTestFixture, c
 			applyCalls++
 		}
 	}
+	wantApplyCalls := 0
+	if test.wantStatus == protocolstate.OperationSucceeded {
+		wantApplyCalls = 1
+		fixture.assertStoppedServerProjection(t)
+	}
 	if applyCalls != wantApplyCalls {
 		t.Fatalf("game.restore calls = %d, want %d", applyCalls, wantApplyCalls)
 	}
-	if want == protocolstate.OperationSucceeded {
-		fixture.assertStoppedServerProjection(t)
+}
+
+func restoreTestLogicalServer(t *testing.T, fixture *restorePlanTestFixture) store.LogicalServer {
+	t.Helper()
+	server, err := fixture.operationStore.GetLogicalServer(startTestEnvID, startTestServerID)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return server.Record
+}
+
+func assertUnchangedRestoreTarget(t *testing.T, fixture *restorePlanTestFixture, completed store.StoredOperation, initial store.LogicalServer) {
+	t.Helper()
+	apply := operationStep(completed.Record, restoreApplyStep)
+	if apply.Status != protocolstate.StepPending || apply.Attempt != 0 {
+		t.Fatalf("apply was claimed despite unverified data: %s at attempt %d", apply.Status, apply.Attempt)
+	}
+	server := restoreTestLogicalServer(t, fixture)
+	if server.LifecycleState != initial.LifecycleState || server.DataGenerationID != initial.DataGenerationID || server.DataGenerationStatus != initial.DataGenerationStatus {
+		t.Fatal("restore refused before apply but changed the target state or generation")
+	}
+}
+
+func assertRestoreStagingRetention(t *testing.T, broker *FileServerBackupTransferBroker, operation store.OperationRecord) {
+	t.Helper()
+	_, err := os.Stat(broker.operationDirectory(operation.OperationID))
+	if protocolstate.IsTerminalOperation(operation.Status) {
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("terminal restore did not release the staging budget: %v", err)
+		}
+	} else if err != nil {
+		t.Fatalf("nonterminal restore did not retain its staged evidence: %v", err)
+	}
+}
+
+func TestLegacyRestorePlanKeepsItsOriginalSourceWithStagingConfigured(t *testing.T) {
+	fixture := newRestorePlanTestFixture(t)
+	operation, plan := fixture.defaultPlan(t)
+	configured, err := fixture.workflow.WithStagedReadbacks(brokerR3New(t, 128))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.workflow = configured
+	fixture.verifyBackupStream(t, operation, plan)
 }

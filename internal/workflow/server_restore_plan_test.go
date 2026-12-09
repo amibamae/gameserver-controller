@@ -34,6 +34,7 @@ type restorePlanTestFixture struct {
 	execution           *fakeadapter.Scripted
 	gameScript          *fakeadapter.Scripted
 	operationStore      *store.BoltStore
+	storePath           string
 	workflow            *ServerRestoreWorkflow
 	profile             ServerRestoreProfile
 	authorizer          *countingServerRestoreAuthorizer
@@ -131,6 +132,7 @@ func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
 		execution:      execution,
 		gameScript:     gameScript,
 		operationStore: operationStore,
+		storePath:      storePath,
 		workflow:       workflow,
 		profile:        profile,
 		authorizer:     authorizer,

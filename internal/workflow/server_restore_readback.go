@@ -29,6 +29,14 @@ func (w *ServerRestoreWorkflow) WithStagedReadbacks(broker *FileServerBackupTran
 	return &configured, nil
 }
 
+func (w *ServerRestoreWorkflow) cleanupTerminalOperation(operation store.OperationRecord) {
+	if w.readbacks != nil && restorePlanUsesReadbacks(operation) {
+		// If immediate cleanup fails, the staging broker's expiry sweep still
+		// reclaims the artifact. The durable operation has already finished.
+		_ = w.readbacks.CleanupOperation(operation.OperationID)
+	}
+}
+
 func (w *ServerRestoreWorkflow) insertRestoreReadbacks(version string, plan restorePlan, steps []store.OperationStep) ([]store.OperationStep, error) {
 	if w.readbacks == nil {
 		return steps, nil
@@ -47,11 +55,11 @@ func (w *ServerRestoreWorkflow) insertRestoreReadbacks(version string, plan rest
 		step.CapabilityVersion = capability.Version
 		readbacks = append(readbacks, step)
 	}
-	apply := slices.IndexFunc(steps, func(step store.OperationStep) bool { return step.StepID == restoreApplyStep })
-	if apply < 0 {
-		return nil, errors.New("restore plan has no apply step")
+	inspect := slices.IndexFunc(steps, func(step store.OperationStep) bool { return step.StepID == restoreInspectRuntimeStep })
+	if inspect < 0 {
+		return nil, errors.New("restore plan has no runtime inspection before apply")
 	}
-	return slices.Insert(steps, apply, readbacks...), nil
+	return slices.Insert(steps, inspect, readbacks...), nil
 }
 
 func plannedRestoreReadback(manifest provisionBackupManifest, index int, adapterID string) store.OperationStep {
@@ -70,13 +78,20 @@ func restoreReadbackStepID(index int) string {
 	return restoreReadbackStepPrefix + strconv.Itoa(index)
 }
 
-func (w *ServerRestoreWorkflow) isRestoreReadback(step store.OperationStep) bool {
-	return w.readbacks != nil && step.CapabilityName == "storage.object.get" && strings.HasPrefix(step.StepID, restoreReadbackStepPrefix)
+func isRestoreReadback(step store.OperationStep) bool {
+	return step.CapabilityName == "storage.object.get" && strings.HasPrefix(step.StepID, restoreReadbackStepPrefix)
+}
+
+func restorePlanUsesReadbacks(operation store.OperationRecord) bool {
+	return slices.ContainsFunc(operation.Steps, isRestoreReadback)
 }
 
 func (w *ServerRestoreWorkflow) checkRestoreReadback(ctx context.Context, check restorePrecondition) error {
-	if !w.restoreDispatchCompatible(check) || !w.restoreRuntimeStillStopped(check) {
-		return errors.New("restore readback requires compatible backup and a confirmed stopped runtime")
+	if w.readbacks == nil {
+		return errors.New("planned restore readback requires the staging broker")
+	}
+	if !w.restoreDispatchCompatible(check) {
+		return errors.New("restore readback requires the exact compatible backup")
 	}
 	backup, err := w.backups.ResolveServerRestoreBackup(ctx, check.server, check.profile.StorageProfileID, check.parameters.BackupID)
 	if err != nil {
@@ -107,16 +122,13 @@ func validateRestoreReadbackPlan(step store.OperationStep, manifest provisionBac
 }
 
 func (w *ServerRestoreWorkflow) stageRestoreReadback(ctx context.Context, operation store.OperationRecord, step store.OperationStep, deadline time.Time) ([]adapter.StreamTransfer, error) {
-	var input struct {
-		SizeBytes int64 `json:"expected_size_bytes"`
-		Checksum  struct {
-			Digest string `json:"digest"`
-		} `json:"expected_checksum"`
+	if w.readbacks == nil {
+		return nil, errors.New("planned restore readback requires the staging broker")
 	}
-	if err := json.Unmarshal(effectiveStepInput(step), &input); err != nil {
-		return nil, errors.New("restore readback input is invalid")
+	expected, err := restoreReadbackExpectationFromStep(step)
+	if err != nil {
+		return nil, err
 	}
-	expected := restoreReadbackExpectation(step.StepID, input.SizeBytes, input.Checksum.Digest)
 	issueContext, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	transfer, err := w.readbacks.IssueRestoreReadback(issueContext, operation, step.StepID, expected)
@@ -126,17 +138,60 @@ func (w *ServerRestoreWorkflow) stageRestoreReadback(ctx context.Context, operat
 	return []adapter.StreamTransfer{transfer}, nil
 }
 
+func restoreReadbackExpectationFromStep(step store.OperationStep) (ServerBackupStreamExpectation, error) {
+	var input struct {
+		SizeBytes int64 `json:"expected_size_bytes"`
+		Checksum  struct {
+			Digest string `json:"digest"`
+		} `json:"expected_checksum"`
+	}
+	if err := json.Unmarshal(effectiveStepInput(step), &input); err != nil {
+		return ServerBackupStreamExpectation{}, errors.New("restore readback input is invalid")
+	}
+	return restoreReadbackExpectation(step.StepID, input.SizeBytes, input.Checksum.Digest), nil
+}
+
+func (*ServerRestoreWorkflow) ValidateReadOnlyStepCompletion(step store.OperationStep, output json.RawMessage) error {
+	if !isRestoreReadback(step) {
+		return nil
+	}
+	expected, err := restoreReadbackExpectationFromStep(step)
+	if err != nil || !restoreReadbackResultMatches(effectiveStepInput(step), output, expected) {
+		return errors.New("restore readback result does not match the exact planned object, size and checksum")
+	}
+	return nil
+}
+
 func restoreReadbackExpectation(stepID string, size int64, checksum string) ServerBackupStreamExpectation {
 	return ServerBackupStreamExpectation{DataSetID: stepID, SizeBytes: size, MaximumBytes: max(size, 1), SHA256: strings.ToLower(checksum)}
 }
 
-func (w *ServerRestoreWorkflow) openRestoreObject(ctx context.Context, operation store.OperationRecord, server store.LogicalServer, profile ServerRestoreProfile, manifest provisionBackupManifest, index int) (io.ReadCloser, error) {
-	object := manifest.Objects[index]
+func (w *ServerRestoreWorkflow) checkRestoreStagedSources(ctx context.Context, operation store.OperationRecord, plan restorePlan) error {
+	if !restorePlanUsesReadbacks(operation) {
+		return nil
+	}
+	for index := range plan.manifest.Objects {
+		source, err := w.openRestoreObject(ctx, operation, plan, index)
+		if err != nil {
+			return err
+		}
+		if err := source.Close(); err != nil {
+			return errors.New("could not close verified restore readback")
+		}
+	}
+	return nil
+}
+
+func (w *ServerRestoreWorkflow) openRestoreObject(ctx context.Context, operation store.OperationRecord, plan restorePlan, index int) (io.ReadCloser, error) {
+	object := plan.manifest.Objects[index]
+	if !restorePlanUsesReadbacks(operation) {
+		return w.backups.OpenServerRestoreBackupObject(ctx, plan.server, plan.profile.StorageProfileID, object.ObjectRef)
+	}
 	if w.readbacks == nil {
-		return w.backups.OpenServerRestoreBackupObject(ctx, server, profile.StorageProfileID, object.ObjectRef)
+		return nil, errors.New("planned restore readback requires the staging broker")
 	}
 	step := operationStep(operation, restoreReadbackStepID(index))
-	if err := validateRestoreReadbackPlan(step, manifest, profile.StorageAdapterID); err != nil {
+	if err := validateRestoreReadbackPlan(step, plan.manifest, plan.profile.StorageAdapterID); err != nil {
 		return nil, err
 	}
 	expected := restoreReadbackExpectation(step.StepID, object.SizeBytes, object.Checksum)

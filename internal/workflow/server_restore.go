@@ -528,7 +528,7 @@ func (w *ServerRestoreWorkflow) CheckPreconditions(ctx context.Context, operatio
 		return err
 	}
 	check := restorePrecondition{operation: operation, step: step, parameters: parameters, server: server, profile: profile}
-	if w.isRestoreReadback(step) {
+	if isRestoreReadback(step) {
 		return w.checkRestoreReadback(ctx, check)
 	}
 	rule, ok := restorePreconditionRules[step.StepID]
@@ -674,7 +674,10 @@ func (w *ServerRestoreWorkflow) revalidateRestoreBackup(ctx context.Context, che
 	if err != nil {
 		return err
 	}
-	return validateRestoreStreamPlan(check.step, backup.Result, manifest, check.server, check.profile, check.operation)
+	if err := validateRestoreStreamPlan(check.step, backup.Result, manifest, check.server, check.profile, check.operation); err != nil {
+		return err
+	}
+	return w.checkRestoreStagedSources(ctx, check.operation, restorePlan{server: check.server, profile: check.profile, manifest: manifest})
 }
 
 // revalidateRestoreApproval rechecks overwrite approval when it was asked for.
@@ -927,7 +930,7 @@ func (w *ServerRestoreWorkflow) StreamTransfersForStep(ctx context.Context, oper
 	if ctx == nil || w == nil || operation.OperationType != "server.restore" {
 		return nil, nil
 	}
-	if w.isRestoreReadback(step) {
+	if isRestoreReadback(step) {
 		return w.stageRestoreReadback(ctx, operation, step, deadline)
 	}
 	if step.StepID != restoreApplyStep {
@@ -966,26 +969,21 @@ func (w *ServerRestoreWorkflow) restoreApplyStreams(ctx context.Context, operati
 	if err := validateRestoreStreamPlan(step, verified.Result, manifest, stored.Record, profile, operation); err != nil {
 		return nil, err
 	}
-	return w.openRestoreStreams(ctx, operation, stored.Record, profile, manifest, deadline)
+	return w.openRestoreStreams(ctx, operation, restorePlan{server: stored.Record, profile: profile, manifest: manifest}, deadline)
 }
 
-func (w *ServerRestoreWorkflow) openRestoreStreams(ctx context.Context, operation store.OperationRecord, server store.LogicalServer, profile ServerRestoreProfile, manifest provisionBackupManifest, deadline time.Time) ([]adapter.StreamTransfer, error) {
-	transfers := make([]adapter.StreamTransfer, 0, len(manifest.Objects))
-	closePrepared := func() {
-		for _, transfer := range transfers {
-			_ = transfer.Source.Close()
-		}
-	}
-	for index, object := range manifest.Objects {
-		source, err := w.openRestoreObject(ctx, operation, server, profile, manifest, index)
+func (w *ServerRestoreWorkflow) openRestoreStreams(ctx context.Context, operation store.OperationRecord, plan restorePlan, deadline time.Time) ([]adapter.StreamTransfer, error) {
+	transfers := make([]adapter.StreamTransfer, 0, len(plan.manifest.Objects))
+	for index, object := range plan.manifest.Objects {
+		source, err := w.openRestoreObject(ctx, operation, plan, index)
 		if err != nil || source == nil {
-			closePrepared()
+			closeAllStreamEnds(transfers)
 			return nil, errors.New("could not open exact verified backup object")
 		}
 		var nonce [32]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
-			_ = source.Close()
-			closePrepared()
+			closeAbandoned(source)
+			closeAllStreamEnds(transfers)
 			return nil, errors.New("could not create one-use restore transfer")
 		}
 		expires := time.Now().UTC().Add(5 * time.Minute)
@@ -993,8 +991,8 @@ func (w *ServerRestoreWorkflow) openRestoreStreams(ctx context.Context, operatio
 			expires = deadline.UTC()
 		}
 		if !expires.After(time.Now()) {
-			_ = source.Close()
-			closePrepared()
+			closeAbandoned(source)
+			closeAllStreamEnds(transfers)
 			return nil, errors.New("restore stream deadline expired")
 		}
 		maximum := object.SizeBytes
@@ -1051,7 +1049,7 @@ func validateRestoreExecutionRef(schemas schemaRuntime, raw json.RawMessage, ada
 // Reconcile can retry a read-only fetch. A restore write requires proof
 // from the exact execution it started before it can continue.
 func (w *ServerRestoreWorkflow) Reconcile(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (Resolution, error) {
-	if liveContext(ctx) && w != nil && operation.OperationType == "server.restore" && w.isRestoreReadback(step) {
+	if liveContext(ctx) && w != nil && operation.OperationType == "server.restore" && isRestoreReadback(step) {
 		return Resolution{State: ResolutionSafeToRetry}, nil
 	}
 	return w.reconcileRestoreExecution(ctx, operation, step), nil
