@@ -184,6 +184,9 @@ func (w *ServerRestoreWorkflow) restorePlanRequest(ctx context.Context, operatio
 	if !restoreOperationPlannable(operation, w.schemas.ProtocolVersion()) {
 		return serverRestoreParameters{}, errors.New("server.restore operation and loaded protocol version are required")
 	}
+	if w.readbacks != nil && len(operation.RequestSnapshot.SecretRefs) != 0 {
+		return serverRestoreParameters{}, errRestoreReadbackRequestRefs
+	}
 	var parameters serverRestoreParameters
 	if err := json.Unmarshal(operation.RequestSnapshot.Parameters, &parameters); err != nil || parameters.BackupID == "" {
 		return serverRestoreParameters{}, errors.New("decode server.restore parameters")

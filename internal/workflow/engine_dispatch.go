@@ -37,19 +37,19 @@ func (e *Engine) dispatch(ctx context.Context, running store.StoredOperation, st
 	if code, message := e.responseProblem(response, request.ID, capability); code != "" {
 		return e.markOutcomeUnknown(running, stepIndex, reconcileRequired(code, message, running.Record.OperationID))
 	}
-	if !validReadOnlyStepCompletion(definition, step, capability, response) {
+	if !validReadOnlyStepResult(definition, step, capability, response) {
 		failure := protocolError("core.workflow.step_postcondition_failed", "safety_blocked", "The read-only adapter result did not confirm the step's exact postconditions.", running.Record.OperationID, false, "inspect_operation", true)
 		return e.failStep(ctx, running, stepIndex, definition, failure)
 	}
 	return e.applyAdapterResult(ctx, running, stepIndex, definition, response)
 }
 
-func validReadOnlyStepCompletion(definition Definition, step store.OperationStep, capability adapter.Capability, response adapter.InvokeResponse) bool {
-	validator, ok := definition.(ReadOnlyStepCompletionValidator)
-	if !ok || capability.Mutating || response.Result.Outcome != adapter.OutcomeCompleted {
+func validReadOnlyStepResult(definition Definition, step store.OperationStep, capability adapter.Capability, response adapter.InvokeResponse) bool {
+	validator, ok := definition.(ReadOnlyStepResultValidator)
+	if !ok || capability.Mutating {
 		return true
 	}
-	return validator.ValidateReadOnlyStepCompletion(step, response.Result.Output) == nil
+	return validator.ValidateReadOnlyStepResult(step, response.Result) == nil
 }
 
 // dispatchRefusal names why a step was stopped before its adapter call.

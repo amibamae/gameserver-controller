@@ -1,11 +1,15 @@
 package workflow
 
 import (
+	"context"
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/fakeadapter"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -33,9 +37,28 @@ func TestStagedRestoreReferencesReachOnlyTheExactStorageRead(t *testing.T) {
 }
 
 func TestStagedRestoreRefusesInvalidTrustedReferenceBeforeDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		ref   string
+		scope []string
+	}{
+		{name: "literal", ref: "synthetic-literal", scope: []string{"storage.backup.read"}},
+		{name: "unscoped", ref: "systemd-credential://restore-test-unscoped"},
+		{name: "empty URI body", ref: "systemd-credential://", scope: []string{"storage.backup.read"}},
+		{name: "write access", ref: "systemd-credential://restore-test-writer", scope: []string{"storage.backup.write"}},
+		{name: "mixed access", ref: "systemd-credential://restore-test-mixed", scope: []string{"storage.backup.read", "storage.backup.delete"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertRestoreReferenceDispatchRefused(t, adapter.SecretReference{SecretRef: tc.ref, Purpose: "Read backup", PermissionScope: tc.scope})
+		})
+	}
+}
+
+func assertRestoreReferenceDispatchRefused(t *testing.T, ref adapter.SecretReference) {
+	t.Helper()
 	fixture := newRestorePlanTestFixture(t)
 	operation, storage := prepareStagedRestore(t, fixture, brokerR3New(t, 128), stagedRestoreCase{})
-	setRestoreReadbackRefs(fixture, []adapter.SecretReference{{SecretRef: "synthetic-literal", Purpose: "Read backup"}})
+	setRestoreReadbackRefs(fixture, []adapter.SecretReference{ref})
 
 	completed, err := stagedRestoreEngine(t, fixture).Run(t.Context(), operation.OperationID)
 	if err != nil || completed.Record.Status != protocolstate.OperationFailed {
@@ -49,16 +72,36 @@ func TestStagedRestoreRefusesInvalidTrustedReferenceBeforeDispatch(t *testing.T)
 	}
 }
 
+func TestStagedRestorePlanningRejectsRequestSecretReferences(t *testing.T) {
+	fixture := newRestorePlanTestFixture(t)
+	configured, err := fixture.workflow.WithStagedReadbacks(brokerR3New(t, 128))
+	if err != nil {
+		t.Fatal(err)
+	}
+	operation := fixture.newOperation("restore-injected-refs", restoreR3Replace)
+	operation.RequestSnapshot.SecretRefs = []store.SecretReference{{SecretRef: "systemd-credential://request-reader", Purpose: "Read backup"}}
+	steps, err := configured.BuildPlan(t.Context(), operation)
+	if err != errRestoreReadbackRequestRefs || len(steps) != 0 {
+		t.Fatal("restore planning accepted request-supplied storage references")
+	}
+}
+
 func TestRestoreReadbackReferencesRejectUnboundAttempts(t *testing.T) {
 	fixture := newRestorePlanTestFixture(t)
-	operation, _ := prepareStagedRestore(t, fixture, brokerR3New(t, 128), stagedRestoreCase{})
-	readback := runningRestoreReadForAccessTest(t, fixture, operation.OperationID)
+	operation, storage := prepareStagedRestore(t, fixture, brokerR3New(t, 128), stagedRestoreCase{})
+	readback := captureRestoreReadClaim(t, fixture, storage, operation.OperationID)
 	refs := testRestoreReadbackRefs()
 	setRestoreReadbackRefs(fixture, refs)
 	for _, test := range []struct {
 		name   string
 		change func(*store.OperationRecord, *store.OperationStep)
 	}{
+		{name: "wrong current step", change: func(record *store.OperationRecord, _ *store.OperationStep) {
+			record.CurrentStepID = stringPointer(restoreApplyStep)
+		}},
+		{name: "operation not running", change: func(record *store.OperationRecord, _ *store.OperationStep) {
+			record.Status = protocolstate.OperationWaiting
+		}},
 		{name: "different attempt", change: func(_ *store.OperationRecord, step *store.OperationStep) { step.Attempt++ }},
 		{name: "different adapter", change: func(_ *store.OperationRecord, step *store.OperationStep) { step.AdapterID = "storage.other" }},
 		{name: "cross-environment target", change: func(record *store.OperationRecord, _ *store.OperationStep) {
@@ -79,26 +122,53 @@ func TestRestoreReadbackReferencesRejectUnboundAttempts(t *testing.T) {
 	assertReadbackReferenceCopy(t, fixture, readback, refs)
 }
 
+func TestStagedRestoreDoesNotPersistUnexpectedExternalReference(t *testing.T) {
+	fixture := newRestorePlanTestFixture(t)
+	operation, storage := prepareStagedRestore(t, fixture, brokerR3New(t, 128), stagedRestoreCase{})
+	setRestoreReadbackRefs(fixture, testRestoreReadbackRefs())
+	step := operationStep(operation, restoreReadbackStepID(0))
+	now := time.Now().UTC()
+	output := mustMarshal(t, map[string]any{
+		"object_ref": stepField(step.Input, "object_ref"), "bytes_sent": len(storage.data),
+		"computed_checksum": stepField(step.Input, "expected_checksum"), "observed_at": now, "transfer_state": "complete",
+	})
+	external := json.RawMessage(`{"adapter_id":"storage.fake","environment_id":"staging","resource_kind":"readback","external_id":"systemd-credential://restore-test-reader"}`)
+	if err := storage.SetScript("storage.object.get", fakeadapter.Reply{
+		Outcome: adapter.OutcomeCompleted, Output: output, ObservedAt: now, ExternalOperationRef: external,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	completed, err := stagedRestoreEngine(t, fixture).Run(t.Context(), operation.OperationID)
+	if err != nil || completed.Record.Status != protocolstate.OperationFailed ||
+		stepFieldString(completed.Record.Error, "code") != "core.workflow.step_postcondition_failed" {
+		t.Fatalf("unexpected readback reference result = %s, %v", completed.Record.Status, err)
+	}
+	if strings.Contains(string(mustMarshal(t, completed.Record)), "systemd-credential://") {
+		t.Fatal("an unexpected adapter reference leaked into the durable operation")
+	}
+}
+
 type runningRestoreRead struct {
 	operation store.OperationRecord
 	step      store.OperationStep
 }
 
-func runningRestoreReadForAccessTest(t *testing.T, fixture *restorePlanTestFixture, operationID string) runningRestoreRead {
+func captureRestoreReadClaim(t *testing.T, fixture *restorePlanTestFixture, storage *stagedRestoreStorage, operationID string) runningRestoreRead {
 	t.Helper()
-	advanceToRestoreReadback(t, fixture, operationID, stagedRestoreCase{})
-	current, err := fixture.operationStore.GetOperation(operationID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range current.Record.Steps {
-		if current.Record.Steps[i].StepID == restoreReadbackStepID(0) {
-			current.Record.Steps[i].Status = protocolstate.StepRunning
-			return runningRestoreRead{operation: current.Record, step: current.Record.Steps[i]}
+	var read runningRestoreRead
+	storage.beforeReply = func(context.Context) error {
+		current, err := fixture.operationStore.GetOperation(operationID)
+		if err == nil {
+			read.operation = current.Record
+			read.step = operationStep(current.Record, restoreReadbackStepID(0))
 		}
+		return err
 	}
-	t.Fatal("expected a staged storage readback")
-	return runningRestoreRead{}
+	completed, err := stagedRestoreEngine(t, fixture).Run(t.Context(), operationID)
+	if err != nil || completed.Record.Status != protocolstate.OperationSucceeded || !restoreReadbackClaimMatches(read.operation, read.step) {
+		t.Fatalf("failed to capture actual durable read claim: status=%s error=%v", completed.Record.Status, err)
+	}
+	return read
 }
 
 func assertReadbackReferenceCopy(t *testing.T, fixture *restorePlanTestFixture, read runningRestoreRead, want []adapter.SecretReference) {
