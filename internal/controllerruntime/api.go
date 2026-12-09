@@ -141,7 +141,11 @@ type scopeAuthorizer struct {
 }
 
 func (a scopeAuthorizer) AuthorizeTarget(_ context.Context, actorID string, record store.OperationRecord) error {
-	if actorID != a.principal.ActorID || !HasScope(a.principal, PermissionFor(record.OperationType), record.Target.EnvironmentID, record.Target.ServerID) {
+	target := record.Target
+	if actorID != a.principal.ActorID || !HasScope(a.principal, PermissionFor(record.OperationType), target.EnvironmentID, target.ServerID) {
+		return ErrNotAuthorized
+	}
+	if record.OperationType == "server.backup" && !HasScope(a.principal, "storage.backup.write", target.EnvironmentID, target.ServerID) {
 		return ErrNotAuthorized
 	}
 	return nil
