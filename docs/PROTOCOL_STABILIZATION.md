@@ -54,7 +54,7 @@ which optional capabilities are not claimed.
 | Independent implementability | Rust consumer described in the interoperability plan; limited profile, not full controller | Ensure a human can implement the contract from the pinned package without consulting Go or AI; review examples, public fixtures, error semantics and transport bindings. Independent implementation is welcome but not mandatory. |
 | Compatibility and release | No stable release authorized by this assessment | Verify exact-version negotiation and recovery, review breaking changes and migrate or safely suspend old operations, prepare immutable package, review release notes and obtain my approval. |
 
-## Evidence added on main through c9705924
+## Evidence added on main through c68cad03
 
 - Package validation passed for 168 schemas, 145 examples, and 193 fixtures. With Git configured to convert working-tree files to CRLF, a fresh export after the checkout fix preserved LF in all 363 schema, fixture, and manifest JSON files. The Go validator regenerated the exact published manifest. [PR #628](https://github.com/amibamae/gameserver-controller/pull/628)
 - A normally built controller suspends a scripted interrupted create when its persisted operation names an unavailable older protocol. It retains the recorded contract, server lock and capacity reservation and makes no further provider calls. Controller builds for two different protocol packages still need a compatibility run. [PR #626](https://github.com/amibamae/gameserver-controller/pull/626)
@@ -62,15 +62,16 @@ which optional capabilities are not claimed.
 - The published management submit-decision vector includes expired-key cases for both routes. The restarted controller rejects a modeled expired key for define and per-server start without recording another operation. For an opted-out start, the handler refuses the unsupported operation before checking replay. [PR #598](https://github.com/amibamae/gameserver-controller/pull/598), [PR #603](https://github.com/amibamae/gameserver-controller/pull/603), [PR #610](https://github.com/amibamae/gameserver-controller/pull/610)
 - After losing the acceptance response for define, a client using a rotated key for the same actor recovers the original operation URL after restart. A changed request with the same idempotency key receives a conflict. This proves lost-response recovery for define. [PR #584](https://github.com/amibamae/gameserver-controller/pull/584)
 - With a start reply withheld after the execution unit starts, a restarted controller inspects the exact unit, verifies readiness for the new runtime, and completes without dispatching a second start. [PR #630](https://github.com/amibamae/gameserver-controller/pull/630)
-- The bounded local process transport landed with scripted tests for negotiation, transfer in both directions, and session cleanup. Running-controller evidence for backup, restore, and destroy remains open. [PR #601](https://github.com/amibamae/gameserver-controller/pull/601)
+- The bounded local process transport landed with scripted tests for negotiation, transfer in both directions, and session cleanup. [PR #601](https://github.com/amibamae/gameserver-controller/pull/601)
+- Normal startup registers streamed backup when the reference profile opts in. A new controller resumes the original operation from a committed upload, reads back the exact version, and verifies the backup without another upload. Same-length corrupt bytes fail verification. Backup submission and replay also enforce the exact server and environment write scope. [PR #632](https://github.com/amibamae/gameserver-controller/pull/632)
 
 ## Concrete follow-up work
 
-1. Finish the reference composition by integrating backup, then restore and
-   destroy. Use scripted adapters through normal controller startup. Verify
-   durable acceptance, results, interruption recovery, and destroy → recreate
-   → restore from a verified backup. Include the other four operations in
-   the exact candidate's verification.
+1. Finish the reference composition by integrating restore and destroy.
+   Use scripted adapters through normal controller startup. Verify durable
+   acceptance, results, interruption recovery, and destroy → recreate →
+   restore from a verified backup. Include define, provision, start, stop,
+   and backup in the exact candidate's verification.
 2. Run compatibility recovery across controller builds with different
    protocol packages. Verify that the accepted contract and provider intent
    survive restart, including safe suspension if the recorded protocol is
