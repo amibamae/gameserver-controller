@@ -67,6 +67,7 @@ type ServerRestoreWorkflow struct {
 	backups      ServerRestoreBackupResolver
 	authorizer   ServerRestoreAuthorizer
 	assertionTTL time.Duration
+	readbacks    *FileServerBackupTransferBroker
 }
 
 func NewServerRestoreWorkflow(servers store.LifecycleOperationStore, adapters adapterRuntime, schemas schemaRuntime,
@@ -162,7 +163,7 @@ func (w *ServerRestoreWorkflow) BuildPlan(ctx context.Context, operation store.O
 		}
 		steps = append(steps, step)
 	}
-	return steps, nil
+	return w.insertRestoreReadbacks(version, plan, steps)
 }
 
 // restorePlanRequest checks the workflow, context and operation and decodes
@@ -526,11 +527,15 @@ func (w *ServerRestoreWorkflow) CheckPreconditions(ctx context.Context, operatio
 	if err != nil {
 		return err
 	}
+	check := restorePrecondition{operation: operation, step: step, parameters: parameters, server: server, profile: profile}
+	if w.isRestoreReadback(step) {
+		return w.checkRestoreReadback(ctx, check)
+	}
 	rule, ok := restorePreconditionRules[step.StepID]
 	if !ok {
 		return fmt.Errorf("unsupported server.restore step %q", step.StepID)
 	}
-	return rule(ctx, w, restorePrecondition{operation: operation, step: step, parameters: parameters, server: server, profile: profile})
+	return rule(ctx, w, check)
 }
 
 // restorePreconditionRequest checks the context and decodes the persisted
@@ -919,9 +924,19 @@ func restoreRequiredChecks(operation store.OperationRecord) []string {
 }
 
 func (w *ServerRestoreWorkflow) StreamTransfersForStep(ctx context.Context, operation store.OperationRecord, step store.OperationStep, deadline time.Time) ([]adapter.StreamTransfer, error) {
-	if ctx == nil || w == nil || operation.OperationType != "server.restore" || step.StepID != restoreApplyStep {
+	if ctx == nil || w == nil || operation.OperationType != "server.restore" {
 		return nil, nil
 	}
+	if w.isRestoreReadback(step) {
+		return w.stageRestoreReadback(ctx, operation, step, deadline)
+	}
+	if step.StepID != restoreApplyStep {
+		return nil, nil
+	}
+	return w.restoreApplyStreams(ctx, operation, step, deadline)
+}
+
+func (w *ServerRestoreWorkflow) restoreApplyStreams(ctx context.Context, operation store.OperationRecord, step store.OperationStep, deadline time.Time) ([]adapter.StreamTransfer, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -951,14 +966,18 @@ func (w *ServerRestoreWorkflow) StreamTransfersForStep(ctx context.Context, oper
 	if err := validateRestoreStreamPlan(step, verified.Result, manifest, stored.Record, profile, operation); err != nil {
 		return nil, err
 	}
+	return w.openRestoreStreams(ctx, operation, stored.Record, profile, manifest, deadline)
+}
+
+func (w *ServerRestoreWorkflow) openRestoreStreams(ctx context.Context, operation store.OperationRecord, server store.LogicalServer, profile ServerRestoreProfile, manifest provisionBackupManifest, deadline time.Time) ([]adapter.StreamTransfer, error) {
 	transfers := make([]adapter.StreamTransfer, 0, len(manifest.Objects))
 	closePrepared := func() {
 		for _, transfer := range transfers {
 			_ = transfer.Source.Close()
 		}
 	}
-	for _, object := range manifest.Objects {
-		source, err := w.backups.OpenServerRestoreBackupObject(ctx, stored.Record, profile.StorageProfileID, object.ObjectRef)
+	for index, object := range manifest.Objects {
+		source, err := w.openRestoreObject(ctx, operation, server, profile, manifest, index)
 		if err != nil || source == nil {
 			closePrepared()
 			return nil, errors.New("could not open exact verified backup object")
@@ -1029,31 +1048,38 @@ func validateRestoreExecutionRef(schemas schemaRuntime, raw json.RawMessage, ada
 	return ok && ref.AdapterID == adapterID && ref.EnvironmentID == environmentID && ref.ResourceKind == "restore-execution"
 }
 
-// Reconcile inspects a restore call whose outcome is unknown by its exact
-// execution reference. Anything it cannot prove needs an operator.
+// Reconcile can retry a read-only fetch. A restore write requires proof
+// from the exact execution it started before it can continue.
 func (w *ServerRestoreWorkflow) Reconcile(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (Resolution, error) {
+	if liveContext(ctx) && w != nil && operation.OperationType == "server.restore" && w.isRestoreReadback(step) {
+		return Resolution{State: ResolutionSafeToRetry}, nil
+	}
+	return w.reconcileRestoreExecution(ctx, operation, step), nil
+}
+
+func (w *ServerRestoreWorkflow) reconcileRestoreExecution(ctx context.Context, operation store.OperationRecord, step store.OperationStep) Resolution {
 	if !w.trustedRestoreExecution(ctx, operation, step) {
-		return Resolution{State: ResolutionNeedsOperator}, nil
+		return Resolution{State: ResolutionNeedsOperator}
 	}
 	needsOperator := Resolution{State: ResolutionNeedsOperator, ExternalOperationRef: step.ExternalOperationRef}
 	capability, err := exactCapability(w.adapters, step.AdapterID, adapter.CategoryGame, "game.restore.inspect",
 		"urn:gameserver-controller:"+w.schemas.ProtocolVersion()+":game:restore-inspect-input", "urn:gameserver-controller:"+w.schemas.ProtocolVersion()+":game:restore-output", false)
 	if err != nil {
-		return needsOperator, nil
+		return needsOperator
 	}
 	planned, ok := decodeRestoreReconcilePlan(step)
 	if !ok || !w.restorePlanStillTargets(operation, planned) {
-		return needsOperator, nil
+		return needsOperator
 	}
 	response, ok := w.inspectRestoreExecution(ctx, operation, step, capability, planned)
 	if !ok {
-		return needsOperator, nil
+		return needsOperator
 	}
 	var output restoreGameResult
 	if json.Unmarshal(response.Result.Output, &output) != nil || !w.restoreInspectionBound(output, planned, operation, step) {
-		return needsOperator, nil
+		return needsOperator
 	}
-	return restoreReconcileOutcome(operation, output, response.Result.Output, needsOperator), nil
+	return restoreReconcileOutcome(operation, output, response.Result.Output, needsOperator)
 }
 
 // trustedRestoreExecution reports whether step is an exact restore call

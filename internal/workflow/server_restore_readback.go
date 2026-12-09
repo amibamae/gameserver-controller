@@ -1,0 +1,144 @@
+package workflow
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/store"
+)
+
+const restoreReadbackStepPrefix = "read-backup-object-"
+
+// WithStagedReadbacks returns a workflow that retrieves each exact backup
+// object through a durable storage step before supplying bytes to game.restore.
+func (w *ServerRestoreWorkflow) WithStagedReadbacks(broker *FileServerBackupTransferBroker) (*ServerRestoreWorkflow, error) {
+	if w == nil || broker == nil {
+		return nil, errors.New("restore workflow and readback staging broker are required")
+	}
+	configured := *w
+	configured.readbacks = broker
+	return &configured, nil
+}
+
+func (w *ServerRestoreWorkflow) insertRestoreReadbacks(version string, plan restorePlan, steps []store.OperationStep) ([]store.OperationStep, error) {
+	if w.readbacks == nil {
+		return steps, nil
+	}
+	capability, err := exactCapability(w.adapters, plan.profile.StorageAdapterID, adapter.CategoryStorage, "storage.object.get",
+		"urn:gameserver-controller:"+version+":storage:object-get-input", "urn:gameserver-controller:"+version+":storage:object-get-output", false)
+	if err != nil {
+		return nil, err
+	}
+	readbacks := make([]store.OperationStep, 0, len(plan.manifest.Objects))
+	for index := range plan.manifest.Objects {
+		step := plannedRestoreReadback(plan.manifest, index, plan.profile.StorageAdapterID)
+		if err := w.schemas.ValidateJSON(capability.InputSchemaURI, step.Input); err != nil {
+			return nil, fmt.Errorf("planned restore readback input does not match its capability schema: %w", err)
+		}
+		step.CapabilityVersion = capability.Version
+		readbacks = append(readbacks, step)
+	}
+	apply := slices.IndexFunc(steps, func(step store.OperationStep) bool { return step.StepID == restoreApplyStep })
+	if apply < 0 {
+		return nil, errors.New("restore plan has no apply step")
+	}
+	return slices.Insert(steps, apply, readbacks...), nil
+}
+
+func plannedRestoreReadback(manifest provisionBackupManifest, index int, adapterID string) store.OperationStep {
+	object := manifest.Objects[index]
+	input := mustJSON(map[string]any{
+		"object_ref": object.ObjectRef, "expected_size_bytes": object.SizeBytes,
+		"expected_checksum": map[string]string{"algorithm": "sha256", "digest": strings.ToLower(object.Checksum)},
+	})
+	return store.OperationStep{
+		StepID: restoreReadbackStepID(index), StepType: "storage.object.get", Status: protocolstate.StepPending,
+		AdapterID: adapterID, CapabilityName: "storage.object.get", Input: input,
+	}
+}
+
+func restoreReadbackStepID(index int) string {
+	return restoreReadbackStepPrefix + strconv.Itoa(index)
+}
+
+func (w *ServerRestoreWorkflow) isRestoreReadback(step store.OperationStep) bool {
+	return w.readbacks != nil && step.CapabilityName == "storage.object.get" && strings.HasPrefix(step.StepID, restoreReadbackStepPrefix)
+}
+
+func (w *ServerRestoreWorkflow) checkRestoreReadback(ctx context.Context, check restorePrecondition) error {
+	if !w.restoreDispatchCompatible(check) || !w.restoreRuntimeStillStopped(check) {
+		return errors.New("restore readback requires compatible backup and a confirmed stopped runtime")
+	}
+	backup, err := w.backups.ResolveServerRestoreBackup(ctx, check.server, check.profile.StorageProfileID, check.parameters.BackupID)
+	if err != nil {
+		return errors.New("exact verified restore backup is no longer available")
+	}
+	_, _, manifest, err := validateServerRestoreBackup(w.schemas, check.server, check.parameters.BackupID, check.profile, backup)
+	if err != nil {
+		return err
+	}
+	apply := operationStep(check.operation, restoreApplyStep)
+	if err := validateRestoreStreamPlan(apply, backup.Result, manifest, check.server, check.profile, check.operation); err != nil {
+		return err
+	}
+	return validateRestoreReadbackPlan(check.step, manifest, check.profile.StorageAdapterID)
+}
+
+func validateRestoreReadbackPlan(step store.OperationStep, manifest provisionBackupManifest, adapterID string) error {
+	suffix := strings.TrimPrefix(step.StepID, restoreReadbackStepPrefix)
+	index, err := strconv.Atoi(suffix)
+	if err != nil || index < 0 || index >= len(manifest.Objects) {
+		return errors.New("restore readback does not name a planned manifest object")
+	}
+	planned := plannedRestoreReadback(manifest, index, adapterID)
+	if step.StepID != planned.StepID || step.AdapterID != planned.AdapterID || !equalJSON(effectiveStepInput(step), planned.Input) {
+		return errors.New("restore readback differs from the exact manifest object and storage adapter")
+	}
+	return nil
+}
+
+func (w *ServerRestoreWorkflow) stageRestoreReadback(ctx context.Context, operation store.OperationRecord, step store.OperationStep, deadline time.Time) ([]adapter.StreamTransfer, error) {
+	var input struct {
+		SizeBytes int64 `json:"expected_size_bytes"`
+		Checksum  struct {
+			Digest string `json:"digest"`
+		} `json:"expected_checksum"`
+	}
+	if err := json.Unmarshal(effectiveStepInput(step), &input); err != nil {
+		return nil, errors.New("restore readback input is invalid")
+	}
+	expected := restoreReadbackExpectation(step.StepID, input.SizeBytes, input.Checksum.Digest)
+	issueContext, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	transfer, err := w.readbacks.IssueRestoreReadback(issueContext, operation, step.StepID, expected)
+	if err != nil {
+		return nil, err
+	}
+	return []adapter.StreamTransfer{transfer}, nil
+}
+
+func restoreReadbackExpectation(stepID string, size int64, checksum string) ServerBackupStreamExpectation {
+	return ServerBackupStreamExpectation{DataSetID: stepID, SizeBytes: size, MaximumBytes: max(size, 1), SHA256: strings.ToLower(checksum)}
+}
+
+func (w *ServerRestoreWorkflow) openRestoreObject(ctx context.Context, operation store.OperationRecord, server store.LogicalServer, profile ServerRestoreProfile, manifest provisionBackupManifest, index int) (io.ReadCloser, error) {
+	object := manifest.Objects[index]
+	if w.readbacks == nil {
+		return w.backups.OpenServerRestoreBackupObject(ctx, server, profile.StorageProfileID, object.ObjectRef)
+	}
+	step := operationStep(operation, restoreReadbackStepID(index))
+	if err := validateRestoreReadbackPlan(step, manifest, profile.StorageAdapterID); err != nil {
+		return nil, err
+	}
+	expected := restoreReadbackExpectation(step.StepID, object.SizeBytes, object.Checksum)
+	return w.readbacks.OpenRestoreReadback(ctx, operation, step.StepID, expected)
+}
