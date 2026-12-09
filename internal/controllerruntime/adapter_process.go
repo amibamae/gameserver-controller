@@ -24,6 +24,9 @@ type ProcessSettings struct {
 	WorkingDirectory string   `yaml:"working_directory"`
 	StartTimeout     string   `yaml:"start_timeout"`
 	StopTimeout      string   `yaml:"stop_timeout"`
+	// StreamSocketRoot offers the local-unix-stream-v1 transport under this
+	// controller-owned 0700 directory. The adapter may decline it. Linux only.
+	StreamSocketRoot string `yaml:"stream_socket_root"`
 }
 
 var envNamePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
@@ -31,6 +34,7 @@ var envNamePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
 func (p *ProcessSettings) Validate(check config.SettingsCheck) {
 	check.Require(filepath.IsAbs(p.Path) && !strings.ContainsRune(p.Path, '\x00'), "path must be an absolute executable path")
 	check.Require(p.WorkingDirectory == "" || filepath.IsAbs(p.WorkingDirectory), "working_directory must be absolute when set")
+	check.Require(p.StreamSocketRoot == "" || filepath.IsAbs(p.StreamSocketRoot), "stream_socket_root must be absolute when set")
 	for _, arg := range p.Args {
 		check.Require(!strings.ContainsRune(arg, '\x00'), "args must not contain NUL")
 	}
@@ -61,6 +65,7 @@ func processConfig(profile config.AdapterProfile, options Options) adapterproces
 		Path: p.Path, Args: p.Args, Env: p.Env, Dir: p.WorkingDirectory,
 		ControllerID: "gameserver-controller", ControllerVersion: options.ControllerVersion,
 		StartTimeout: start, StopTimeout: stop,
+		StreamSocketRoot: p.StreamSocketRoot,
 	}
 }
 

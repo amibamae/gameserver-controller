@@ -104,13 +104,7 @@ func (w *ServerBackupWorkflow) BuildFailureResult(_ context.Context, operation s
 		"completed_steps": completedStepSummaries(operation), "failed_steps": failed,
 		"warnings": []string{}, "unresolved_conditions": []any{}, "audit_event_ids": []string{}, "partial": partial,
 	}
-	instanceRef := operation.Target.InstanceRef
-	if len(instanceRef) == 0 && w != nil && w.servers != nil {
-		if server, err := w.servers.GetLogicalServer(operation.Target.EnvironmentID, operation.Target.ServerID); err == nil {
-			instanceRef = server.Record.InstanceRef
-		}
-	}
-	if len(instanceRef) > 0 {
+	if instanceRef := w.backupAffectedInstance(operation); len(instanceRef) > 0 {
 		result["affected_resources"] = []any{instanceRef}
 	}
 	if step.StepID == "" {
@@ -120,6 +114,29 @@ func (w *ServerBackupWorkflow) BuildFailureResult(_ context.Context, operation s
 		}}
 	}
 	return json.Marshal(result)
+}
+
+// backupAffectedInstance names the instance a failed backup affected: the
+// accepted target's instance, else the instance the accepted plan pinned, so a
+// later replacement is never reported as this backup's target. Only a plan
+// without an inspection falls back to the server's current instance.
+func (w *ServerBackupWorkflow) backupAffectedInstance(operation store.OperationRecord) json.RawMessage {
+	if len(operation.Target.InstanceRef) > 0 {
+		return operation.Target.InstanceRef
+	}
+	if planned := stepField(operationStep(operation, backupInspectInstanceStep).Input, "instance_ref"); len(planned) > 0 {
+		return planned
+	}
+	if w == nil || w.servers == nil {
+		return nil
+	}
+	server, err := w.servers.GetLogicalServer(operation.Target.EnvironmentID, operation.Target.ServerID)
+	if err != nil {
+		// A failure result is still recorded when the server cannot be read;
+		// it then names no affected instance rather than guessing one.
+		return nil
+	}
+	return server.Record.InstanceRef
 }
 
 func backupStepMayMutate(capability string) bool {
@@ -184,7 +201,9 @@ func hasValidBackupResult(raw json.RawMessage, operation store.OperationRecord, 
 	if expectedState == protocolstate.ServerReady {
 		return backupResultReadinessBound(data.Readiness, server, schemas)
 	}
-	return backupFinalRuntimeStopped(operation)
+	// A backup that leaves the server stopped asserts no readiness: the
+	// schema only requires the assertion for ready, so this is checked here.
+	return len(data.Readiness) == 0 && backupFinalRuntimeStopped(operation)
 }
 
 func backupResultBindsOperation(data backupResultData, operation store.OperationRecord, expectedState protocolstate.ServerState) bool {

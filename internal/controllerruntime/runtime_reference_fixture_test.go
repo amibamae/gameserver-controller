@@ -70,6 +70,14 @@ var referenceCapabilities = map[string][]referenceFixtureCapability{
 		{"game.install", "game:install", "", "1", true},
 		{"game.readiness.check", "game:readiness-check", "", "2", false},
 		{"game.save.request", "game:save-request", "", "1", true},
+		{"game.data.describe", "game:data-describe", "", "1", false},
+		{"game.backup.prepare", "game:backup-prepare", "", "1", true},
+		{"game.backup.capture", "game:backup-capture", "", "1", true},
+		{"game.backup.validate", "game:backup-validate", "", "1", false},
+	},
+	referenceStorage: {
+		{"storage.object.put", "storage:object-put", "", "1", true},
+		{"storage.object.get", "storage:object-get", "", "1", false},
 	},
 }
 
@@ -99,6 +107,7 @@ func referenceDescriptor(id, protocolVersion string) adapter.Descriptor {
 				"readiness_check_set_id": referenceReadinessSet, "required_checks": []map[string]string{referenceCheckSet()},
 			}}}
 		}
+		applyReferenceBackupConstraints(&descriptor, &capability)
 		descriptor.Capabilities = append(descriptor.Capabilities, capability)
 	}
 	return descriptor
@@ -128,7 +137,7 @@ func TestHelperReferenceAdapter(t *testing.T) {
 }
 
 func serveReferenceProvider(provider *referenceProvider, schemas *schemaregistry.Registry) error {
-	options := adapterprocess.ServeOptions{Schemas: schemas}
+	options := adapterprocess.ServeOptions{Schemas: schemas, EnableLocalStreams: true}
 	if !provider.pauseCreate {
 		return adapterprocess.Serve(context.Background(), provider, os.Stdin, os.Stdout, options)
 	}
@@ -175,7 +184,7 @@ func (p *referenceProvider) Invoke(ctx context.Context, request adapter.InvokeRe
 		return adapter.InvokeResponse{}, err
 	}
 	now := time.Now().UTC()
-	result, err := p.observe(ctx, capability, input, now.Format(time.RFC3339Nano))
+	result, err := p.observeRequest(ctx, request, input, now.Format(time.RFC3339Nano))
 	if err != nil {
 		if ctx.Err() == nil && !errors.Is(err, io.ErrClosedPipe) {
 			fmt.Fprintln(os.Stderr, err)

@@ -38,7 +38,10 @@ func captureBackupInitialState(tx *bolt.Tx, operationID string, expectedRevision
 	if err != nil {
 		return StoredOperation{}, err
 	}
-	target := current.Record.Target
+	target, err := backupCaptureTarget(current.Record)
+	if err != nil {
+		return StoredOperation{}, err
+	}
 	if err := requireOperationLock(tx, operationID, LogicalServerLockScope(target.EnvironmentID, target.ServerID)); err != nil {
 		return StoredOperation{}, err
 	}
@@ -67,10 +70,48 @@ func readBackupCaptureOperation(value []byte, expectedRevision uint64) (StoredOp
 	if record.OperationType != "server.backup" || protocolstate.IsTerminalOperation(record.Status) {
 		return StoredOperation{}, fmt.Errorf("%w: active server.backup required", ErrInvalidRecord)
 	}
-	if !validBackupCaptureTarget(record.Target) {
-		return StoredOperation{}, ErrLogicalServerTargetMismatch
-	}
 	return current, nil
+}
+
+// backupCaptureTarget returns the effective target the capture checks. The
+// accepted target and its replay proof stay unchanged: a backup accepted
+// without an instance is checked against the instance its trusted plan
+// inspects, and an explicit instance must equal that planned instance. The
+// capture then requires the server to still hold the effective instance.
+func backupCaptureTarget(record OperationRecord) (OperationTarget, error) {
+	target := record.Target
+	planned := plannedBackupInstance(record.Steps)
+	if len(target.InstanceRef) == 0 {
+		target.InstanceRef = planned
+	}
+	if !plannedInstanceAgrees(target.InstanceRef, planned) || !validBackupCaptureTarget(target) {
+		return OperationTarget{}, ErrLogicalServerTargetMismatch
+	}
+	return target, nil
+}
+
+// plannedInstanceAgrees reports whether the effective instance equals the
+// plan's inspected instance; a plan without an inspection adds no constraint.
+func plannedInstanceAgrees(effective, planned json.RawMessage) bool {
+	return len(planned) == 0 || equalCanonicalJSON(effective, planned)
+}
+
+// plannedBackupInstance returns the instance_ref of the plan's first
+// hosting.instance.inspect step, or nil when the plan has none.
+func plannedBackupInstance(steps []OperationStep) json.RawMessage {
+	for _, step := range steps {
+		if step.CapabilityName != "hosting.instance.inspect" {
+			continue
+		}
+		var input struct {
+			InstanceRef json.RawMessage `json:"instance_ref"`
+		}
+		if json.Unmarshal(step.Input, &input) != nil {
+			return nil
+		}
+		return input.InstanceRef
+	}
+	return nil
 }
 
 func validBackupCaptureTarget(target OperationTarget) bool {

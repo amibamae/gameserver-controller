@@ -38,7 +38,7 @@ func (r *Runtime) SupportsOperation(operationType string) bool {
 		return ok
 	}
 	_, supported := definition.(acceptance.OperationPlanner)
-	return supported && r.referenceProfiles != nil && len(r.referenceProfiles.servers) != 0
+	return supported && r.referenceProfiles != nil && r.referenceProfiles.anySupports(operationType)
 }
 
 // SupportsServerOperation checks support for a particular server, including
@@ -51,7 +51,7 @@ func (r *Runtime) SupportsServerOperation(operationType, serverID, environmentID
 		return true
 	}
 	profile, configured := r.referenceProfiles.servers[serverID]
-	return configured && profile.server.EnvironmentID == environmentID
+	return configured && profile.server.EnvironmentID == environmentID && profile.supportsOperation(operationType)
 }
 
 // Descriptors returns the registered adapter descriptors, sorted by ID.
@@ -141,7 +141,11 @@ type scopeAuthorizer struct {
 }
 
 func (a scopeAuthorizer) AuthorizeTarget(_ context.Context, actorID string, record store.OperationRecord) error {
-	if actorID != a.principal.ActorID || !HasScope(a.principal, PermissionFor(record.OperationType), record.Target.EnvironmentID, record.Target.ServerID) {
+	target := record.Target
+	if actorID != a.principal.ActorID || !HasScope(a.principal, PermissionFor(record.OperationType), target.EnvironmentID, target.ServerID) {
+		return ErrNotAuthorized
+	}
+	if record.OperationType == "server.backup" && !HasScope(a.principal, "storage.backup.write", target.EnvironmentID, target.ServerID) {
 		return ErrNotAuthorized
 	}
 	return nil

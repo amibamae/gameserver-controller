@@ -16,7 +16,7 @@ const referenceReadinessTTL = time.Minute
 
 // Recovery still needs lifecycle projectors after the last profile is removed.
 // Admission is governed separately by the configured profiles.
-func registerReferenceOperations(definitions *workflow.Definitions, runtime *Runtime, profiles *referenceProfiles) error {
+func registerReferenceOperations(definitions *workflow.Definitions, runtime *Runtime, profiles *referenceProfiles, broker workflow.ServerBackupTransferBroker) error {
 	provision, err := workflow.NewServerProvisionWorkflow(runtime.Store, runtime.Store, runtime.Registry, runtime.Schemas, profiles, referenceReadinessTTL)
 	if err != nil {
 		return err
@@ -29,6 +29,10 @@ func registerReferenceOperations(definitions *workflow.Definitions, runtime *Run
 	if err != nil {
 		return err
 	}
+	backup, err := workflow.NewServerBackupWorkflow(runtime.Store, runtime.Registry, runtime.Schemas, profiles, broker, referenceReadinessTTL)
+	if err != nil {
+		return err
+	}
 	guard := referenceDispatchGuard{profiles: profiles}
 	operations := []struct {
 		name       string
@@ -37,6 +41,7 @@ func registerReferenceOperations(definitions *workflow.Definitions, runtime *Run
 		{"server.provision", referenceProvisionWorkflow{provision, guard}},
 		{"server.stop", referenceStopWorkflow{stop, guard}},
 		{"server.start", referenceStartWorkflow{start, guard}},
+		{"server.backup", referenceBackupWorkflow{backup, guard}},
 	}
 	for _, operation := range operations {
 		if err := definitions.Register(operation.name, operation.definition); err != nil {
@@ -232,7 +237,7 @@ func validateReferenceAdapterEnvironment(runtime *Runtime, servers []config.Serv
 }
 
 func usesReferenceAdapter(adapters config.ServerAdapters, adapterID string) bool {
-	return adapters.Hosting == adapterID || adapters.Execution == adapterID || adapters.Game == adapterID
+	return adapters.Hosting == adapterID || adapters.Execution == adapterID || adapters.Game == adapterID || adapters.Storage == adapterID
 }
 
 func referenceCapabilityAvailable(advertised []adapter.Capability, required referenceCapability, prefix string) bool {

@@ -22,6 +22,8 @@ type ReferenceLifecycle struct {
 	ExecutionProfile    string                    `yaml:"execution_profile"`
 	ReadinessCheckSetID string                    `yaml:"readiness_check_set_id"`
 	RequiredChecks      []ReferenceReadinessCheck `yaml:"required_checks"`
+	// Backup, when set, enables server.backup with this one trusted profile.
+	Backup *ReferenceBackup `yaml:"backup,omitempty"`
 }
 
 // ReferenceReadinessCheck identifies one required version of a game check.
@@ -41,6 +43,7 @@ func validateReferenceLifecycle(problems *[]string, label string, profile *Refer
 	requireConfig(problems, len(profile.Bootstrap) > 0, label+".bootstrap must be a nonempty object")
 	requireConfig(problems, len(profile.ArtifactChecksum) > 0, label+".artifact_checksum must be a nonempty object")
 	validateReferenceReadinessChecks(problems, label+".required_checks", profile.RequiredChecks)
+	validateReferenceBackup(problems, label+".backup", profile.Backup)
 }
 
 func validateReferenceDeploymentNames(problems *[]string, label string, profile *ReferenceLifecycle) {
