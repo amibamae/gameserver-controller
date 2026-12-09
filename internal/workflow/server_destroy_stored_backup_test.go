@@ -15,9 +15,10 @@ import (
 func TestStoredDestroyBackupResolverRejectsIneligibleEvidence(t *testing.T) {
 	schemas := workflowTestSchemas(t)
 	for _, test := range []struct {
-		name    string
-		change  func(*store.OperationRecord, *store.LogicalServer)
-		wantErr string
+		name             string
+		change           func(*store.OperationRecord, *store.LogicalServer)
+		wantErr          string
+		allowVersionless bool
 	}{
 		{name: "current offline backup"},
 		{name: "source from successful hosting inspection", change: func(record *store.OperationRecord, _ *store.LogicalServer) {
@@ -39,17 +40,22 @@ func TestStoredDestroyBackupResolverRejectsIneligibleEvidence(t *testing.T) {
 			record.ProtocolVersion = "0.20.0-draft"
 		}, wantErr: "stored backup uses an unsupported protocol version for destroy"},
 		{name: "second object crosses the profile", change: addForeignDestroyBackupObject,
-			wantErr: "stored backup contains an object outside the server's storage profile or environment"},
+			wantErr: "stored backup contains an object outside the server's storage adapter, profile, or environment"},
 		{name: "partial backup", change: changeDestroyBackupResult(`"partial":false`, `"partial":true`),
 			wantErr: "stored backup result does not carry complete verification for its recorded source"},
 		{name: "checksum missing", change: changeDestroyBackupResult(brokerR3Digest([]byte(restoreR3BackupData)), "invalid"),
 			wantErr: "stored backup result does not carry complete verification for its recorded source"},
 		{name: "game-native backup", change: changeDestroyBackupResult(`"mode":"offline"`, `"mode":"game_native"`),
 			wantErr: "stored backup was not captured offline"},
+		{name: "foreign storage adapter with same profile", change: changeDestroyBackupResult(restoreR3ObjectRef, strings.Replace(restoreR3ObjectRef, "storage.fake", "storage.other", 1)),
+			wantErr: "stored backup contains an object outside the server's storage adapter, profile, or environment"},
+		{name: "required version is missing", change: changeDestroyBackupResult(`,"version_id":"v1"`, ""),
+			wantErr: "stored backup object lacks an immutable version reference"},
+		{name: "versionless object allowed by trusted profile", change: changeDestroyBackupResult(`,"version_id":"v1"`, ""), allowVersionless: true},
 		{name: "foreign object profile", change: changeDestroyBackupResult(restoreR3ObjectRef, strings.Replace(restoreR3ObjectRef, "storage-1", "foreign-profile", 1)),
-			wantErr: "stored backup contains an object outside the server's storage profile or environment"},
+			wantErr: "stored backup contains an object outside the server's storage adapter, profile, or environment"},
 		{name: "foreign object environment", change: changeDestroyBackupResult(restoreR3ObjectRef, strings.Replace(restoreR3ObjectRef, "staging", "production", 1)),
-			wantErr: "stored backup contains an object outside the server's storage profile or environment"},
+			wantErr: "stored backup contains an object outside the server's storage adapter, profile, or environment"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server := restoreR3Server()
@@ -59,7 +65,9 @@ func TestStoredDestroyBackupResolverRejectsIneligibleEvidence(t *testing.T) {
 			if test.change != nil {
 				test.change(&record, &server)
 			}
-			resolver, err := NewStoredDestroyBackupResolver(storedRestoreBackupTestOperations{record: record}, schemas)
+			profile := destroyStoredBackupProfile()
+			profile.profile.StorageVersioningEnabled = !test.allowVersionless
+			resolver, err := NewStoredDestroyBackupResolver(storedRestoreBackupTestOperations{record: record}, schemas, profile)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,11 +98,12 @@ func TestDestroyPlansFromStoredBackupAfterReopeningBolt(t *testing.T) {
 	}
 	seedStoredRestoreBackup(t, operations, version, completedDestroyBackupResult(server.Record))
 	operations = reopenRestoreTestStore(t, operations, path)
-	resolver, err := NewStoredDestroyBackupResolver(operations, fixture.base.schemas)
+	profile := destroyStoredBackupProfile()
+	resolver, err := NewStoredDestroyBackupResolver(operations, fixture.base.schemas, profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture.workflow.servers, fixture.workflow.backups = operations, resolver
+	fixture.workflow.servers, fixture.workflow.backups, fixture.workflow.profiles = operations, resolver, profile
 	operation := fixture.operation.Record
 	operation.RequestSnapshot.Parameters = json.RawMessage(strings.Replace(string(operation.RequestSnapshot.Parameters), destroyTestBackupID, "backup-1", 1))
 	steps, err := fixture.workflow.BuildPlan(t.Context(), operation)
@@ -104,7 +113,7 @@ func TestDestroyPlansFromStoredBackupAfterReopeningBolt(t *testing.T) {
 }
 
 func TestStoredDestroyBackupResolverRequiresExactSelection(t *testing.T) {
-	resolver, err := NewStoredDestroyBackupResolver(storedRestoreBackupTestOperations{}, workflowTestSchemas(t))
+	resolver, err := NewStoredDestroyBackupResolver(storedRestoreBackupTestOperations{}, workflowTestSchemas(t), destroyStoredBackupProfile())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +130,12 @@ func TestStoredDestroyBackupResolverRequiresExactSelection(t *testing.T) {
 	if _, err := resolver.ResolveVerifiedServerBackup(ctx, server, server.StorageProfile, "missing"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled backup lookup error = %v, want cancellation", err)
 	}
+}
+
+func destroyStoredBackupProfile() *staticDestroyProfileResolver {
+	return &staticDestroyProfileResolver{profile: ServerDestroyProfile{
+		UnitRef: json.RawMessage(startTestUnit), StorageAdapterID: "storage.fake", StorageVersioningEnabled: true,
+	}}
 }
 
 func completedDestroyBackupResult(server store.LogicalServer) json.RawMessage {
