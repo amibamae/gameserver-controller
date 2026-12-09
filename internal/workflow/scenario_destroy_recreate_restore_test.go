@@ -31,11 +31,9 @@ import (
 // capabilities are split across two scripted fakes with the same adapter ID,
 // so provider call counts are summed over both.
 //
-// The backup is SEEDED, not produced by ServerBackupWorkflow: no existing
-// test runs server.backup end to end through the engine (it needs a storage
-// adapter and a capture stream broker). Like the destroy and provision-restore
-// tests, the backup is served by test resolvers; here one scenarioBackup
-// record backs both resolvers, so destroy and restore see the same backup.
+// The scenario uses a seeded backup served by test resolvers so destroy and
+// provision-restore see the same record. The backup-to-destroy pipeline
+// tests separately exercise a backup produced by ServerBackupWorkflow.
 
 const (
 	scenarioBackupID        = "backup-scenario-offline-001"
@@ -213,15 +211,17 @@ func scenarioOperation(base serverStartFixture, id, operationType string, instan
 // scenario backup, and returns the finished operation.
 func runScenarioDestroy(t *testing.T, base serverStartFixture, backup *scenarioBackup) (store.StoredOperation, *testServerDestroyAuthorizer) {
 	t.Helper()
-	profiles := &staticDestroyProfileResolver{profile: ServerDestroyProfile{UnitRef: json.RawMessage(startTestUnit)}}
+	return runScenarioDestroyWithBackup(t, base, backup, scenarioBackupID, destroyStoredBackupProfile())
+}
+
+func runScenarioDestroyWithBackup(t *testing.T, base serverStartFixture, backup ServerDestroyBackupResolver, backupID string, profiles ServerDestroyProfileResolver) (store.StoredOperation, *testServerDestroyAuthorizer) {
+	t.Helper()
 	authorizer := &testServerDestroyAuthorizer{}
 	destroy, err := NewServerDestroyWorkflow(base.store, base.registry, base.schemas, profiles, backup, authorizer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	parameters := mustMarshal(t, map[string]any{"expected_instance_ref": json.RawMessage(startTestInstance),
-		"backup_profile": scenarioStorageProfile, "verified_backup_id": scenarioBackupID, "approval_id": destroyTestApproval})
-	acceptScenarioOperation(t, base, scenarioOperation(base, scenarioDestroyOp, "server.destroy", json.RawMessage(startTestInstance), parameters), destroy, 91)
+	acceptScenarioOperation(t, base, scenarioDestroyOperation(t, base, backupID), destroy, 91)
 	at := time.Now().UTC().Add(time.Minute)
 	stamp := func(offset int) string { return at.Add(time.Duration(offset) * time.Second).Format(time.RFC3339Nano) }
 	applyScenarioScripts(t, []scenarioScript{
@@ -238,6 +238,13 @@ func runScenarioDestroy(t *testing.T, base serverStartFixture, backup *scenarioB
 		t.Fatal(err)
 	}
 	return finished, authorizer
+}
+
+func scenarioDestroyOperation(t *testing.T, base serverStartFixture, backupID string) store.OperationRecord {
+	t.Helper()
+	parameters := mustMarshal(t, map[string]any{"expected_instance_ref": json.RawMessage(startTestInstance),
+		"backup_profile": scenarioStorageProfile, "verified_backup_id": backupID, "approval_id": destroyTestApproval})
+	return scenarioOperation(base, scenarioDestroyOp, "server.destroy", json.RawMessage(startTestInstance), parameters)
 }
 
 // scenarioProvisionScripts scripts one successful recreate-and-restore on
