@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -22,6 +23,8 @@ type stagedRestoreCase struct {
 	corruptStage  bool
 	retryReadback bool
 	missingBroker bool
+	staleRuntime  bool
+	wantErrorCode string
 	wantStatus    protocolstate.OperationStatus
 }
 
@@ -30,7 +33,8 @@ func TestStagedRestoreUsesExactReadbackAfterRestart(t *testing.T) {
 		{name: "verified readback", wantStatus: protocolstate.OperationSucceeded},
 		{name: "retry uncertain readback", retryReadback: true, wantStatus: protocolstate.OperationSucceeded},
 		{name: "wrong result version", wrongVersion: true, wantStatus: protocolstate.OperationFailed},
-		{name: "corrupt staged bytes", corruptStage: true, wantStatus: protocolstate.OperationNeedsOperator},
+		{name: "corrupt staged bytes", corruptStage: true, wantStatus: protocolstate.OperationFailed, wantErrorCode: "core.restore.readback_unusable"},
+		{name: "stale stopped observation", staleRuntime: true, wantStatus: protocolstate.OperationFailed, wantErrorCode: "core.restore.runtime_unconfirmed"},
 		{name: "broker missing after restart", missingBroker: true, wantStatus: protocolstate.OperationNeedsOperator},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -49,6 +53,9 @@ func TestStagedRestoreUsesExactReadbackAfterRestart(t *testing.T) {
 				}
 			}
 			restartRestoreStaging(t, fixture, broker, readback, test.missingBroker)
+			if test.staleRuntime {
+				scriptStaleRestoreRuntime(t, fixture)
+			}
 			completed, err := stagedRestoreEngine(t, fixture).Run(context.Background(), operation.OperationID)
 			if err != nil {
 				fixture.reportRestoreRunFailure(t, operation.OperationID, err)
@@ -56,7 +63,7 @@ func TestStagedRestoreUsesExactReadbackAfterRestart(t *testing.T) {
 			assertStagedRestoreOutcome(t, fixture, completed, storage, test)
 			assertRestoreStagingRetention(t, broker, completed.Record)
 			if test.wantStatus != protocolstate.OperationSucceeded {
-				assertUnchangedRestoreTarget(t, fixture, completed, initial)
+				assertUnchangedRestoreTarget(t, fixture, completed, initial, test.wantErrorCode)
 			}
 		})
 	}
@@ -230,6 +237,15 @@ func stagedRestoreEngine(t *testing.T, fixture *restorePlanTestFixture) *Engine 
 	return engine
 }
 
+func scriptStaleRestoreRuntime(t *testing.T, fixture *restorePlanTestFixture) {
+	t.Helper()
+	stale := time.Now().UTC().Add(-5 * time.Minute).Format(time.RFC3339Nano)
+	output := json.RawMessage(fmt.Sprintf(`{"unit_ref":%s,"state":"stopped","observed_at":%q}`, startTestUnit, stale))
+	if err := fixture.execution.SetScript("execution.unit.inspect", fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: output, ObservedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (test stagedRestoreCase) wantReadCalls() int {
 	if test.retryReadback {
 		return 2
@@ -277,11 +293,20 @@ func restoreTestLogicalServer(t *testing.T, fixture *restorePlanTestFixture) sto
 	return server.Record
 }
 
-func assertUnchangedRestoreTarget(t *testing.T, fixture *restorePlanTestFixture, completed store.StoredOperation, initial store.LogicalServer) {
+func assertUnchangedRestoreTarget(t *testing.T, fixture *restorePlanTestFixture, completed store.StoredOperation, initial store.LogicalServer, wantCode string) {
 	t.Helper()
+	if wantCode != "" && stepFieldString(completed.Record.Error, "code") != wantCode {
+		t.Fatalf("restore refusal = %s, want %s", completed.Record.Error, wantCode)
+	}
 	apply := operationStep(completed.Record, restoreApplyStep)
 	if apply.Status != protocolstate.StepPending || apply.Attempt != 0 {
 		t.Fatalf("apply was claimed despite unverified data: %s at attempt %d", apply.Status, apply.Attempt)
+	}
+	if protocolstate.IsTerminalOperation(completed.Record.Status) {
+		scope := store.LogicalServerLockScope(initial.EnvironmentID, initial.ServerID)
+		if _, err := fixture.operationStore.GetResourceLock(scope); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("pre-apply failure did not release the logical server lock: %v", err)
+		}
 	}
 	server := restoreTestLogicalServer(t, fixture)
 	if server.LifecycleState != initial.LifecycleState || server.DataGenerationID != initial.DataGenerationID || server.DataGenerationStatus != initial.DataGenerationStatus {

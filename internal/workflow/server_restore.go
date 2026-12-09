@@ -633,8 +633,8 @@ func checkRestoreApply(ctx context.Context, w *ServerRestoreWorkflow, check rest
 	if !w.restoreDispatchCompatible(check) {
 		return errors.New("restore dispatch requires the exact backup to pass compatibility checks")
 	}
-	if !w.restoreRuntimeStillStopped(check) {
-		return errors.New("restore dispatch requires the runtime to remain stopped")
+	if !w.restoreRuntimeStillStopped(check.operation, check.profile) {
+		return errRestoreRuntimeUnconfirmed
 	}
 	if err := w.revalidateRestoreBackup(ctx, check); err != nil {
 		return err
@@ -655,9 +655,9 @@ func restoreDispatchLifecycle(state protocolstate.ServerState) bool {
 	return stoppedOrFailedLifecycle(state) || state == protocolstate.ServerRestoring
 }
 
-func (w *ServerRestoreWorkflow) restoreRuntimeStillStopped(check restorePrecondition) bool {
-	unit, err := restoreRuntimeInspection(check.operation, restoreInspectRuntimeStep)
-	if err != nil || (unit.State != "stopped" && unit.State != "absent") || !equalJSON(unit.UnitRef, check.profile.UnitRef) {
+func (w *ServerRestoreWorkflow) restoreRuntimeStillStopped(operation store.OperationRecord, profile ServerRestoreProfile) bool {
+	unit, err := restoreRuntimeInspection(operation, restoreInspectRuntimeStep)
+	if err != nil || (unit.State != "stopped" && unit.State != "absent") || !equalJSON(unit.UnitRef, profile.UnitRef) {
 		return false
 	}
 	return observationIsCurrent(unit.ObservedAt, w.assertionTTL, time.Now().UTC())
@@ -1001,6 +1001,10 @@ func (w *ServerRestoreWorkflow) openRestoreStreams(ctx context.Context, operatio
 		}
 		verifiedSource := &provisionVerifiedSource{source: source, maximum: object.SizeBytes, expected: strings.ToLower(object.Checksum), digest: sha256.New()}
 		transfers = append(transfers, adapter.StreamTransfer{Reference: capturestream.Reference{TransferID: hex.EncodeToString(nonce[:]), Direction: "controller_to_adapter", MaximumBytes: maximum, ExpiresAt: expires}, Source: verifiedSource, Verify: verifiedSource.Verify})
+	}
+	if restorePlanUsesReadbacks(operation) && !w.restoreRuntimeStillStopped(operation, plan.profile) {
+		closeAllStreamEnds(transfers)
+		return nil, errRestoreRuntimeUnconfirmed
 	}
 	return transfers, nil
 }

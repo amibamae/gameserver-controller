@@ -18,6 +18,11 @@ import (
 
 const restoreReadbackStepPrefix = "read-backup-object-"
 
+var (
+	errRestoreReadbackUnavailable = errors.New("verified restore readback is unavailable or invalid")
+	errRestoreRuntimeUnconfirmed  = errors.New("restore dispatch requires the runtime to remain stopped")
+)
+
 // WithStagedReadbacks returns a workflow that retrieves each exact backup
 // object through a durable storage step before supplying bytes to game.restore.
 func (w *ServerRestoreWorkflow) WithStagedReadbacks(broker *FileServerBackupTransferBroker) (*ServerRestoreWorkflow, error) {
@@ -170,16 +175,53 @@ func (w *ServerRestoreWorkflow) checkRestoreStagedSources(ctx context.Context, o
 	if !restorePlanUsesReadbacks(operation) {
 		return nil
 	}
+	if w.readbacks == nil {
+		return errors.New("planned restore readback requires the staging broker")
+	}
 	for index := range plan.manifest.Objects {
 		source, err := w.openRestoreObject(ctx, operation, plan, index)
 		if err != nil {
-			return err
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("%w: %w", errRestoreReadbackUnavailable, err)
 		}
 		if err := source.Close(); err != nil {
-			return errors.New("could not close verified restore readback")
+			return fmt.Errorf("%w: could not close verified restore readback", errRestoreReadbackUnavailable)
 		}
 	}
+	if !w.restoreRuntimeStillStopped(operation, plan.profile) {
+		return errRestoreRuntimeUnconfirmed
+	}
 	return nil
+}
+
+// HandlePreconditionFailure releases the server lock when no write was
+// attempted and the recorded read or stopped observation cannot be reused.
+func (*ServerRestoreWorkflow) HandlePreconditionFailure(ctx context.Context, operation store.OperationRecord, step store.OperationStep, cause error) (Resolution, error) {
+	if !liveContext(ctx) || !isRestoreApplyCall(operation, step) || !restorePlanUsesReadbacks(operation) {
+		return Resolution{State: ResolutionNeedsOperator}, nil
+	}
+	if step.Status != protocolstate.StepPending || step.Attempt != 0 {
+		return Resolution{State: ResolutionNeedsOperator}, nil
+	}
+	code, message := restoreEvidenceRefusal(cause)
+	if code == "" {
+		return Resolution{State: ResolutionNeedsOperator}, nil
+	}
+	return Resolution{State: ResolutionDefinitiveError,
+		Error: protocolError(code, "safety_blocked", message, operation.OperationID, false, "inspect_operation", true)}, nil
+}
+
+func restoreEvidenceRefusal(cause error) (code, message string) {
+	switch {
+	case errors.Is(cause, errRestoreReadbackUnavailable):
+		return "core.restore.readback_unusable", "Verified staged backup bytes are unavailable. No restore write was attempted."
+	case errors.Is(cause, errRestoreRuntimeUnconfirmed):
+		return "core.restore.runtime_unconfirmed", "The exact target runtime is not confirmed stopped. No restore write was attempted."
+	default:
+		return "", ""
+	}
 }
 
 func (w *ServerRestoreWorkflow) openRestoreObject(ctx context.Context, operation store.OperationRecord, plan restorePlan, index int) (io.ReadCloser, error) {
