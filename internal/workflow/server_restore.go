@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -50,7 +49,7 @@ type ServerRestoreProfileResolver interface {
 // opens the exact immutable objects named by its manifest.
 type ServerRestoreBackupResolver interface {
 	ResolveServerRestoreBackup(context.Context, store.LogicalServer, string, string) (VerifiedProvisionBackup, error)
-	OpenServerRestoreBackupObject(context.Context, store.LogicalServer, string, json.RawMessage) (io.ReadCloser, error)
+	ServerRestoreBackupObjects
 }
 
 // ServerRestoreAuthorizer checks overwrite approval against the exact request.
