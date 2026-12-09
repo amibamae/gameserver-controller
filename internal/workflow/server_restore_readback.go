@@ -156,12 +156,18 @@ func restoreReadbackExpectationFromStep(step store.OperationStep) (ServerBackupS
 	return restoreReadbackExpectation(step.StepID, input.SizeBytes, input.Checksum.Digest), nil
 }
 
-func (*ServerRestoreWorkflow) ValidateReadOnlyStepCompletion(step store.OperationStep, output json.RawMessage) error {
+func (*ServerRestoreWorkflow) ValidateReadOnlyStepResult(step store.OperationStep, result adapter.InvokeResult) error {
 	if !isRestoreReadback(step) {
 		return nil
 	}
+	if len(result.ExternalOperationRef) != 0 {
+		return errors.New("restore storage readback does not accept an external operation reference")
+	}
+	if result.Outcome != adapter.OutcomeCompleted {
+		return nil
+	}
 	expected, err := restoreReadbackExpectationFromStep(step)
-	if err != nil || !restoreReadbackResultMatches(effectiveStepInput(step), output, expected) {
+	if err != nil || !restoreReadbackResultMatches(effectiveStepInput(step), result.Output, expected) {
 		return errors.New("restore readback result does not match the exact planned object, size and checksum")
 	}
 	return nil

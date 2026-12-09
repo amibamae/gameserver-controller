@@ -31,6 +31,9 @@ type ServerRestoreProfile struct {
 	StorageProfileID              string
 	StorageAdapterID              string
 	StorageVersioningEnabled      bool
+	// ReadbackSecretRefs are controller-owned references for storage GET only.
+	// They are resolved at dispatch and are never persisted with the plan.
+	ReadbackSecretRefs []adapter.SecretReference
 	// TargetDataKnownEmpty is true only when controller-owned deployment
 	// metadata proves the exact target has no world data to replace.
 	TargetDataKnownEmpty    bool
@@ -180,6 +183,9 @@ func (w *ServerRestoreWorkflow) restorePlanRequest(ctx context.Context, operatio
 	}
 	if !restoreOperationPlannable(operation, w.schemas.ProtocolVersion()) {
 		return serverRestoreParameters{}, errors.New("server.restore operation and loaded protocol version are required")
+	}
+	if w.readbacks != nil && len(operation.RequestSnapshot.SecretRefs) != 0 {
+		return serverRestoreParameters{}, errRestoreReadbackRequestRefs
 	}
 	var parameters serverRestoreParameters
 	if err := json.Unmarshal(operation.RequestSnapshot.Parameters, &parameters); err != nil || parameters.BackupID == "" {
@@ -519,15 +525,10 @@ var restorePreconditionRules = map[string]restorePreconditionRule{
 }
 
 func (w *ServerRestoreWorkflow) CheckPreconditions(ctx context.Context, operation store.OperationRecord, step store.OperationStep) error {
-	parameters, err := w.restorePreconditionRequest(ctx, operation)
+	check, err := w.loadRestorePrecondition(ctx, operation, step)
 	if err != nil {
 		return err
 	}
-	server, profile, err := w.restorePreconditionTarget(ctx, operation, parameters)
-	if err != nil {
-		return err
-	}
-	check := restorePrecondition{operation: operation, step: step, parameters: parameters, server: server, profile: profile}
 	if isRestoreReadback(step) {
 		return w.checkRestoreReadback(ctx, check)
 	}
@@ -536,6 +537,18 @@ func (w *ServerRestoreWorkflow) CheckPreconditions(ctx context.Context, operatio
 		return fmt.Errorf("unsupported server.restore step %q", step.StepID)
 	}
 	return rule(ctx, w, check)
+}
+
+func (w *ServerRestoreWorkflow) loadRestorePrecondition(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (restorePrecondition, error) {
+	parameters, err := w.restorePreconditionRequest(ctx, operation)
+	if err != nil {
+		return restorePrecondition{}, err
+	}
+	server, profile, err := w.restorePreconditionTarget(ctx, operation, parameters)
+	if err != nil {
+		return restorePrecondition{}, err
+	}
+	return restorePrecondition{operation: operation, step: step, parameters: parameters, server: server, profile: profile}, nil
 }
 
 // restorePreconditionRequest checks the context and decodes the persisted
