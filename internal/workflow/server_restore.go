@@ -639,7 +639,13 @@ func checkRestoreApply(ctx context.Context, w *ServerRestoreWorkflow, check rest
 	if err := w.revalidateRestoreBackup(ctx, check); err != nil {
 		return err
 	}
-	return w.revalidateRestoreApproval(ctx, check)
+	if err := w.revalidateRestoreApproval(ctx, check); err != nil {
+		return err
+	}
+	if restorePlanUsesReadbacks(check.operation) && !w.restoreRuntimeStillStopped(check.operation, check.profile) {
+		return errRestoreRuntimeUnconfirmed
+	}
+	return nil
 }
 
 func (w *ServerRestoreWorkflow) restoreDispatchCompatible(check restorePrecondition) bool {

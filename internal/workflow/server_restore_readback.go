@@ -190,9 +190,6 @@ func (w *ServerRestoreWorkflow) checkRestoreStagedSources(ctx context.Context, o
 			return fmt.Errorf("%w: could not close verified restore readback", errRestoreReadbackUnavailable)
 		}
 	}
-	if !w.restoreRuntimeStillStopped(operation, plan.profile) {
-		return errRestoreRuntimeUnconfirmed
-	}
 	return nil
 }
 
