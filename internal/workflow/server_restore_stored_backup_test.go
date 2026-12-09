@@ -36,13 +36,9 @@ func TestStoredRestoreBackupResolverBindsCompletedSource(t *testing.T) {
 		wantError string
 	}{
 		{name: "historical source after current instance changes"},
-		{name: "instance pinned by the accepted plan", change: func(r *store.OperationRecord) {
-			r.Target.InstanceRef = nil
-			r.Steps = []store.OperationStep{{
-				StepID: backupInspectInstanceStep,
-				Input:  json.RawMessage("{\"instance_ref\":" + restoreR3Instance + "}"),
-			}}
-		}},
+		{name: "instance pinned by a completed inspection", change: backupSourceInspection("hosting.instance.inspect", protocolstate.StepSucceeded)},
+		{name: "uncompleted source inspection", change: backupSourceInspection("hosting.instance.inspect", protocolstate.StepPending), wantError: "stored backup result does not carry complete verification for its recorded source"},
+		{name: "source step has a different capability", change: backupSourceInspection("hosting.instance.wait", protocolstate.StepSucceeded), wantError: "stored backup result does not carry complete verification for its recorded source"},
 		{name: "wrong operation type", change: func(r *store.OperationRecord) { r.OperationType = "server.stop" }, wantError: "selected operation is not a completed backup of this server and environment"},
 		{name: "not verified yet", change: func(r *store.OperationRecord) { r.Status = protocolstate.OperationRunning }, wantError: "selected operation is not a completed backup of this server and environment"},
 		{name: "different environment", change: func(r *store.OperationRecord) { r.Target.EnvironmentID = "production" }, wantError: "selected operation is not a completed backup of this server and environment"},
@@ -156,4 +152,14 @@ func reopenRestoreTestStore(t *testing.T, operations *store.BoltStore, path stri
 		t.Fatal(err)
 	}
 	return reopened
+}
+
+func backupSourceInspection(capability string, status protocolstate.StepStatus) func(*store.OperationRecord) {
+	return func(record *store.OperationRecord) {
+		record.Target.InstanceRef = nil
+		record.Steps = []store.OperationStep{{
+			StepID: backupInspectInstanceStep, CapabilityName: capability, Status: status,
+			Input: json.RawMessage("{\"instance_ref\":" + restoreR3Instance + "}"),
+		}}
+	}
 }

@@ -70,10 +70,18 @@ func storedBackupBindsManifest(record store.OperationRecord) bool {
 	if data.BackupID != record.OperationID || data.EnvironmentID != record.Target.EnvironmentID || data.DataGeneration == "" {
 		return false
 	}
-	source := record.Target.InstanceRef
-	if len(source) == 0 {
-		source = stepField(operationStep(record, backupInspectInstanceStep).Input, "instance_ref")
-	}
+	source := storedBackupSourceInstance(record)
 	binding := backupResultData{DataGenerationID: data.DataGeneration, Manifest: data.Manifest}
 	return isObject(source) && backupResultManifestBound(binding, record, store.LogicalServer{InstanceRef: source})
+}
+
+func storedBackupSourceInstance(record store.OperationRecord) json.RawMessage {
+	if len(record.Target.InstanceRef) != 0 {
+		return record.Target.InstanceRef
+	}
+	inspection := operationStep(record, backupInspectInstanceStep)
+	if inspection.CapabilityName != "hosting.instance.inspect" || inspection.Status != protocolstate.StepSucceeded {
+		return nil
+	}
+	return stepField(inspection.Input, "instance_ref")
 }
