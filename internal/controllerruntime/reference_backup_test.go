@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +23,6 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/config"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
-	"github.com/amibamae/gameserver-controller/internal/wasabistorage"
 	"github.com/amibamae/gameserver-controller/internal/workflow"
 )
 
@@ -210,7 +210,9 @@ func referenceWasabiConfig(t *testing.T, text, processStorage string) string {
 
 func TestReferenceWasabiBackupRequiresCompatibleStorage(t *testing.T) {
 	f := prepareReferenceFixture(t)
-	text := referenceWasabiConfig(t, f.configText(t, false), "  - {id: "+referenceStorage+", category: storage}")
+	base := replaceReferenceConfig(t, f.configText(t, false), "  defaults: {",
+		"  backup_staging: {path: ./backup-staging, max_staging_bytes: 4096, transfer_lifetime: 1m, artifact_lifetime: 10m}\n  defaults: {")
+	text := referenceWasabiConfig(t, base+referenceBackupYAML, "  - {id: "+referenceStorage+", category: storage}")
 	for _, tc := range []struct {
 		name, old, replacement, refusal string
 	}{
@@ -223,18 +225,20 @@ func TestReferenceWasabiBackupRequiresCompatibleStorage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			value := f.load(t, replaceReferenceConfig(t, text, tc.old, tc.replacement))
-			server, profile := value.Servers[0], value.Adapters[3]
-			if err := wasabistorage.ValidateConfig(wasabiConfig(profile)); err != nil {
-				t.Fatalf("test fixture failed Wasabi adapter validation: %v", err)
-			}
-			storage, err := referenceWasabiBackupStorage(profile, server, "reference-backups")
+			// Isolate the adapter under test from host executable checks.
+			value.Adapters = slices.DeleteFunc(value.Adapters, func(profile config.AdapterProfile) bool {
+				return profile.ID != referenceStorage
+			})
+			err := Validate(value)
 			if tc.refusal != "" {
-				if err == nil || err.Error() != tc.refusal || storage != nil {
-					t.Fatalf("storage = %v, error = %v, want %q", storage != nil, err, tc.refusal)
+				want := "adapter configuration is invalid:\n - adapter " + referenceStorage +
+					": server " + referenceServer + " lifecycle.reference.backup: " + tc.refusal
+				if err == nil || err.Error() != want {
+					t.Fatalf("offline validation = %v, want %q", err, want)
 				}
 				return
 			}
-			if err != nil || storage == nil {
+			if err != nil {
 				t.Fatalf("configured Wasabi access refused: %v", err)
 			}
 		})
@@ -322,7 +326,7 @@ func TestReferenceControllerVerifiesWasabiBackupAcrossRestart(t *testing.T) {
 	root := privateReferenceStreamRoot(t)
 	text := referenceWasabiConfig(t, f.backupConfigText(t, root), f.processAdapterYAML(t, referenceStorage, "storage", false)+referenceStreamRootYAML(root))
 	writeReferenceWasabiTestCredentials(t, f.credentials)
-	storage := fakeReferenceWasabiTransport(t)
+	storage := fakeReferenceWasabiTransport(t, false)
 	controller := f.openConfig(t, text)
 	cleanupReferenceController(t, controller)
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
@@ -348,6 +352,36 @@ func TestReferenceControllerVerifiesWasabiBackupAcrossRestart(t *testing.T) {
 	storage.assertVerified(t, backup)
 }
 
+func TestReferenceControllerSuspendsUnclearWasabiUpload(t *testing.T) {
+	requireReferenceLocalStreams(t)
+	f := prepareReferenceFixture(t)
+	root := privateReferenceStreamRoot(t)
+	text := referenceWasabiConfig(t, f.backupConfigText(t, root), f.processAdapterYAML(t, referenceStorage, "storage", false)+referenceStreamRootYAML(root))
+	writeReferenceWasabiTestCredentials(t, f.credentials)
+	storage := fakeReferenceWasabiTransport(t, true)
+	controller := f.openConfig(t, text)
+	cleanupReferenceController(t, controller)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	controller.StartRunner(ctx, nil)
+	provisionReferenceBackupServer(t, ctx, controller)
+	accepted, replay, err := acceptReferenceOperation(t, ctx, controller, "server.backup", referenceBackupRequest())
+	if err != nil || replay {
+		t.Fatalf("accept backup: replay = %t, err = %v", replay, err)
+	}
+	suspended := waitReferenceOperationState(t, ctx, controller, accepted.Record.OperationID, protocolstate.OperationNeedsOperator)
+	upload := assertReferenceStepStatus(t, suspended, referenceBackupStepID("upload"), protocolstate.StepOutcomeUnknown)
+	if upload.Attempt != 1 || len(suspended.Result) != 0 {
+		t.Fatalf("uncertain backup upload attempt = %d, result = %s", upload.Attempt, suspended.Result)
+	}
+	assertReferenceLock(t, controller.Store, suspended.OperationID)
+	storage.mu.Lock()
+	defer storage.mu.Unlock()
+	if storage.puts != 1 || storage.gets != 0 || string(storage.body) != referenceBackupWorld {
+		t.Fatalf("unclear upload caused %d writes and %d reads", storage.puts, storage.gets)
+	}
+}
+
 func writeReferenceWasabiTestCredentials(t *testing.T, directory string) {
 	t.Helper()
 	for name, content := range map[string]string{
@@ -360,15 +394,17 @@ func writeReferenceWasabiTestCredentials(t *testing.T, directory string) {
 }
 
 type referenceWasabiTransport struct {
-	mu   sync.Mutex
-	key  string
-	body []byte
-	gets int
+	mu           sync.Mutex
+	key          string
+	body         []byte
+	gets         int
+	puts         int
+	rejectUpload bool
 }
 
-func fakeReferenceWasabiTransport(t *testing.T) *referenceWasabiTransport {
+func fakeReferenceWasabiTransport(t *testing.T, rejectUpload bool) *referenceWasabiTransport {
 	t.Helper()
-	storage := &referenceWasabiTransport{}
+	storage := &referenceWasabiTransport{rejectUpload: rejectUpload}
 	previous := http.DefaultClient
 	// Keep the actual Wasabi and AWS client path, with no network transport.
 	// This test is serial, and controller cleanup runs before restoring the client.
@@ -390,6 +426,10 @@ func (s *referenceWasabiTransport) RoundTrip(request *http.Request) (*http.Respo
 		if err := s.put(request); err != nil {
 			return nil, err
 		}
+		if s.rejectUpload {
+			return &http.Response{StatusCode: http.StatusInternalServerError, Header: make(http.Header),
+				Body: io.NopCloser(strings.NewReader("<Error><Code>InternalError</Code></Error>"))}, nil
+		}
 	case http.MethodGet:
 		if s.key != request.URL.Path || request.URL.Query().Get("versionId") != referenceWasabiVersion {
 			return nil, errors.New("synthetic download did not request the exact stored version")
@@ -408,6 +448,7 @@ func (s *referenceWasabiTransport) RoundTrip(request *http.Request) (*http.Respo
 
 func (s *referenceWasabiTransport) put(request *http.Request) error {
 	defer request.Body.Close()
+	s.puts++
 	if s.key != "" {
 		return errors.New("synthetic object uploaded more than once")
 	}
@@ -428,7 +469,7 @@ func (s *referenceWasabiTransport) assertVerified(t *testing.T, backup store.Ope
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	wantKey := "/reference-backups/" + referenceServer + "/" + backup.OperationID + "/" + referenceBackupDataSet
-	if s.gets != 1 || s.key != wantKey || string(s.body) != referenceBackupWorld {
+	if s.puts != 1 || s.gets != 1 || s.key != wantKey || string(s.body) != referenceBackupWorld {
 		t.Fatalf("storage did not receive one exact PUT and GET: key %q, readbacks %d, bytes %d", s.key, s.gets, len(s.body))
 	}
 	encoded := referenceJSON(t, backup)

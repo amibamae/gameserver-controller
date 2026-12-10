@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
@@ -314,4 +317,45 @@ func TestStorageR3GetSuccessOutput(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, test.run)
 	}
+}
+
+func TestWasabiUploadDoesNotRetryAnUnclearWrite(t *testing.T) {
+	input := storageR3PutInput()
+	staged, err := stageVerifiedUpload(bytes.NewReader(storageR3Content), input.ExpectedSizeBytes, input.ExpectedChecksum.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer discardStaged(staged)
+	provider := &unclearUploadTransport{}
+	client := s3.New(s3.Options{
+		Region: "us-west-1", BaseEndpoint: aws.String("https://unreachable.invalid"), UsePathStyle: true,
+		Credentials: credentials.NewStaticCredentialsProvider(strings.Repeat("x", 20), strings.Repeat("y", 40), ""),
+		HTTPClient:  provider,
+	})
+	result, err := uploadStaged(t.Context(), client, input, staged)
+	var invocation *adapter.InvocationError
+	if result != nil || !errors.As(err, &invocation) || !invocation.MayHaveSideEffects {
+		t.Fatalf("ambiguous upload returned result = %t, err = %v", result != nil, err)
+	}
+	if provider.uploads != 1 {
+		t.Fatalf("provider got %d writes for one recorded upload attempt, want 1", provider.uploads)
+	}
+}
+
+type unclearUploadTransport struct {
+	uploads int
+}
+
+func (p *unclearUploadTransport) Do(request *http.Request) (*http.Response, error) {
+	defer request.Body.Close()
+	if request.Method != http.MethodPut {
+		return nil, errors.New("unexpected storage request")
+	}
+	if _, err := io.Copy(io.Discard, request.Body); err != nil {
+		return nil, err
+	}
+	p.uploads++
+	// The provider recorded the write but returned a retryable server error.
+	return &http.Response{StatusCode: http.StatusInternalServerError, Header: make(http.Header),
+		Body: io.NopCloser(strings.NewReader("<Error><Code>InternalError</Code></Error>"))}, nil
 }

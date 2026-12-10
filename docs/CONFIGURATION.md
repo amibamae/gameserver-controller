@@ -88,7 +88,7 @@ controller:
     artifact_lifetime: 1h           # at least transfer_lifetime
 ```
 
-A relative `path` resolves against the configuration file's directory. The game and storage adapters exchange backup bytes with the controller over the `local-unix-stream-v1` transport. Offer it to each process adapter with `process.stream_socket_root` (see [Adapter implementations](#adapter-implementations)). If either adapter is not offered the transport, the controller refuses to start.
+A relative `path` resolves against the configuration file's directory. Built-in Wasabi exchanges bounded streams within the controller process. Each game or storage process adapter needs the `local-unix-stream-v1` transport. Offer it through `process.stream_socket_root` (see [Adapter implementations](#adapter-implementations)). Startup requires the process adapter to advertise the streamed capabilities.
 
 ### Signed release manifest
 

@@ -69,6 +69,19 @@ func loadReferenceBackupStorage(runtime *Runtime, value config.Config, server co
 	return nil, nil
 }
 
+func validateWasabiReferenceBackups(value config.Config, profile config.AdapterProfile) error {
+	for _, server := range value.Servers {
+		lifecycle := server.Lifecycle.Reference
+		if server.Adapters.Storage != profile.ID || lifecycle == nil || lifecycle.Backup == nil {
+			continue
+		}
+		if _, err := referenceWasabiBackupStorage(profile, server, lifecycle.Backup.StorageContainer); err != nil {
+			return fmt.Errorf("server %s lifecycle.reference.backup: %w", server.ID, err)
+		}
+	}
+	return nil
+}
+
 func referenceWasabiBackupStorage(profile config.AdapterProfile, server config.ServerProfile, container string) (*referenceBackupStorage, error) {
 	settings, ok := config.SettingsOf[*WasabiSettings](profile)
 	if !ok {

@@ -57,7 +57,12 @@ func init() {
 		Name: "wasabi", Category: "storage", Secrets: []string{wasabiAccessKeyIDSecret, wasabiSecretAccessKeySecret},
 		NewSettings: func() config.ImplementationSettings { return &WasabiSettings{} },
 	}, adapterBuilder{
-		check: func(b adapterBuild) error { return wasabistorage.ValidateConfig(wasabiConfig(b.profile)) },
+		check: func(b adapterBuild) error {
+			if err := wasabistorage.ValidateConfig(wasabiConfig(b.profile)); err != nil {
+				return err
+			}
+			return validateWasabiReferenceBackups(b.value, b.profile)
+		},
 		build: func(b adapterBuild) (builtAdapter, error) {
 			credentials, err := b.credentials()
 			if err != nil {
