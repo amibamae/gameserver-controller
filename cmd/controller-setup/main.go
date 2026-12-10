@@ -51,6 +51,9 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	if len(args) > 0 && args[0] == "keys" {
 		return runKeyCommand(args[1:], stdout, stderr, os.Geteuid() == 0, os.Geteuid())
 	}
+	if len(args) > 0 && args[0] == "approvals" {
+		return runApprovalCommand(args[1:], stdout, stderr, os.Geteuid() == 0, os.Geteuid())
+	}
 	if len(args) > 0 && args[0] == "credentials" {
 		host := inspectHost()
 		if host.OSReleaseID != "debian" || !host.Systemd {
