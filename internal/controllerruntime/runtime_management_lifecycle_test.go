@@ -28,7 +28,8 @@ func TestManagementRunsTheSevenStandardOperations(t *testing.T) {
 	fixture := runtime.NewManagementReferenceFixture(t)
 	controller, text := fixture.OpenFullLifecycle(t)
 	h := serveReferenceHTTP(t, controller)
-	h.issueKey(t, append(slices.Clone(referenceLifecyclePermissions), "server.backup", "server.restore", "server.destroy"))
+	// Accepting server.backup also needs storage.backup.write.
+	h.issueKey(t, append(slices.Clone(referenceLifecyclePermissions), "server.backup", "storage.backup.write", "server.restore", "server.destroy"))
 	var sent []sentReferenceSubmission
 	run := func(submission referenceSubmission, expected protocolstate.ServerState) string {
 		id := h.runSubmission(t, submission, expected)
