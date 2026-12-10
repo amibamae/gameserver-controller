@@ -22,7 +22,10 @@ func evaluateInstanceCreateRecovery(pkg *protocolPackage, fixture map[string]any
 		bound := resourceKey != "" && stringValue(output, "resource_key") == resourceKey
 		matches := arrayValue(output, "matches")
 		schemaValid := inputValid && outputValid
-		exactMatch := hasExactRecoveryInstance(matches, stringValue(createRequest, "environment_id"))
+		exactMatch := hasExactRecoveryInstance(matches, recoveryScope{
+			adapterID:     stringValue(input, "create_step_adapter_id"),
+			environmentID: stringValue(createRequest, "environment_id"),
+		})
 		reconciled := createValid && schemaValid && bound && exactMatch
 		lookups = append(lookups, map[string]any{
 			"case_id":              stringValue(lookup, "case_id"),
@@ -36,18 +39,34 @@ func evaluateInstanceCreateRecovery(pkg *protocolPackage, fixture map[string]any
 	return map[string]any{
 		"create_request_schema_valid": createValid,
 		"lookups":                     lookups,
-		"retry_requires_authoritative_safe_to_retry_evidence": true,
+		// The controller never resends a create whose dispatch may have
+		// happened, whatever the lookup returns (hosting.md section 2.1).
+		"create_resent_after_uncertain_dispatch": false,
 	}, nil
 }
 
-func hasExactRecoveryInstance(matches []any, environmentID string) bool {
-	if len(matches) != 1 {
+// recoveryScope is the adapter and environment of the create step whose
+// response was lost.
+type recoveryScope struct{ adapterID, environmentID string }
+
+// adoptableRecoveryStates are the provider states in which one exact match
+// may be adopted as the created instance.
+var adoptableRecoveryStates = map[string]bool{"creating": true, "active": true, "stopped": true}
+
+// hasExactRecoveryInstance reports whether the lookup returned exactly one
+// match that belongs to the create step's adapter and environment and is in
+// an adoptable state.
+func hasExactRecoveryInstance(matches []any, scope recoveryScope) bool {
+	if len(matches) != 1 || scope.adapterID == "" {
 		return false
 	}
-	ref := asObject(asObject(matches[0])["instance_ref"])
-	return stringValue(ref, "resource_kind") == "instance" &&
-		stringValue(ref, "environment_id") == environmentID &&
-		stringValue(ref, "adapter_id") != "" && stringValue(ref, "external_id") != ""
+	match := asObject(matches[0])
+	ref := asObject(match["instance_ref"])
+	if stringValue(ref, "resource_kind") != "instance" || stringValue(ref, "external_id") == "" {
+		return false
+	}
+	sameScope := stringValue(ref, "adapter_id") == scope.adapterID && stringValue(ref, "environment_id") == scope.environmentID
+	return sameScope && adoptableRecoveryStates[stringValue(match, "state")]
 }
 
 func init() {

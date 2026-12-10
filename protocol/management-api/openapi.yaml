@@ -339,5 +339,5 @@ components:
         detail: { type: string }
         instance: { type: string, format: uri-reference }
         protocol_error:
-          type: object
-          description: Structured protocol error; see ../rpc/errors.md.
+          description: Structured protocol error; see ../rpc/errors.md sections 5 and 6. A client handles a Problem without it by its HTTP status alone.
+          $ref: "../schemas/common/protocol-error.schema.json"

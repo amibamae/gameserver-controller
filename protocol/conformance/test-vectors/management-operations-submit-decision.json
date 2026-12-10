@@ -2,7 +2,7 @@
   "fixture_id": "management.operations.submit-decision",
   "protocol_version": "0.21.0-draft",
   "contract_area": "management_api.operations",
-  "purpose": "Define and submit requests are decided in a fixed order: request shape, then exact-scope authorization (an inaccessible server is not found), then registered workflow and network capabilities, then idempotency, then server ID uniqueness. Nothing is accepted that the actor may not run or the controller could never run.",
+  "purpose": "Define and submit requests are decided in a fixed order: request shape, then exact-scope authorization (an inaccessible server is not found), then registered workflow and network capabilities, then idempotency, then server ID uniqueness (define) or lifecycle and lock conflicts (submit). Nothing is accepted that the actor may not run or the controller could never run. In every submit case with a prior_use, the prior operation is still non-terminal and holds the server lock: an identical same-key request replays it, a request that differs only in deadline is identical because deadline is not part of the idempotency binding, and the same request under another key is a new conflicting request.",
   "side_effect_expected": "none",
   "input": {
     "servers": [
@@ -349,6 +349,47 @@
             "resource_id": "paper-staging"
           }
         ]
+      },
+      {
+        "case_id": "submit-replay-with-another-deadline",
+        "route": "submit",
+        "operation_type": "server.start",
+        "server_id": "paper-staging",
+        "idempotency_key": "key-0001",
+        "prior_use": "same_request",
+        "actor_scopes": [
+          {
+            "permission": "server.inspect",
+            "environment_id": "staging",
+            "resource_id": "paper-staging"
+          },
+          {
+            "permission": "server.start",
+            "environment_id": "staging",
+            "resource_id": "paper-staging"
+          }
+        ],
+        "replay_deadline": "2099-01-01T00:00:00Z"
+      },
+      {
+        "case_id": "submit-new-key-while-original-holds-lock",
+        "route": "submit",
+        "operation_type": "server.start",
+        "server_id": "paper-staging",
+        "idempotency_key": "key-0001",
+        "prior_use": "other_key",
+        "actor_scopes": [
+          {
+            "permission": "server.inspect",
+            "environment_id": "staging",
+            "resource_id": "paper-staging"
+          },
+          {
+            "permission": "server.start",
+            "environment_id": "staging",
+            "resource_id": "paper-staging"
+          }
+        ]
       }
     ]
   },
@@ -484,6 +525,20 @@
         "case_id": "submit-reused-key-different-request",
         "status": 409,
         "error_code": "core.operation.idempotency_conflict",
+        "accepted": false,
+        "replayed": false
+      },
+      {
+        "case_id": "submit-replay-with-another-deadline",
+        "status": 202,
+        "error_code": null,
+        "accepted": true,
+        "replayed": true
+      },
+      {
+        "case_id": "submit-new-key-while-original-holds-lock",
+        "status": 409,
+        "error_code": "core.operation.conflict",
         "accepted": false,
         "replayed": false
       }

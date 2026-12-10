@@ -69,8 +69,10 @@ Fixtures MUST contain synthetic identifiers and credentials only. They MUST NOT 
 - Operation record commits before side effect.
 - Same idempotency key and same request returns the same stable operation reference and does not dispatch a second side effect.
 - Same key and changed request is conflict.
+- Same key and same request while the original operation is non-terminal and holds its server lock returns that original operation without a new dispatch; the request is checked for replay before lifecycle and lock conflicts. A request that differs only in `deadline` is the same request. The same request under another key is refused with 409 `core.operation.conflict` and records nothing ([management-operations-submit-decision.json](test-vectors/management-operations-submit-decision.json)).
 - A matching actor/key with an expired operation record and retained tombstone returns `core.operation.idempotency_key_expired`; the old operation is not replayed and no new operation or side effect is created.
 - Unknown external outcome enters reconciliation.
+- A `hosting.instance.create` that may have been dispatched is never resent. Reconciliation uses the `resource_key` recorded in the create step's durable input and adopts only one exact match in an adoptable state; anything else moves the operation to `needs_operator` with its lock held ([hosting adapter section 2.1](../adapters/hosting.md#21-resource-key-and-lost-create-responses), [hosting-instance-find-by-resource-key-recovery.json](test-vectors/hosting-instance-find-by-resource-key-recovery.json)).
 - Cancellation does not imply rollback. A controller that does not support cancellation answers a cancel request with 501 `core.api.not_implemented` ([management API overview section 3](../management-api/overview.md#3-initial-endpoints)). When a controller supports cancellation, an undispatched step with no possible external effect can be cancelled without a provider call. In either case, a mutating call that may have been dispatched without a definitive response remains `reconciling` or `needs_operator`, is not reported `cancelled`, and is not retried before reconciliation.
 - Controller restart preserves non-terminal operations and resource locks; an unresolved non-terminal operation restores its owned lock before conflicting work can dispatch, and elapsed time alone does not release that lock.
 - Partial effects remain visible.
@@ -295,6 +297,7 @@ A contributed implementation SHOULD preserve the published protocol meaning. Gen
 - [execution-unit-force-stop-target-mismatch.json](test-vectors/execution-unit-force-stop-target-mismatch.json)
 - [execution-unit-force-stop-unknown-requires-inspection.json](test-vectors/execution-unit-force-stop-unknown-requires-inspection.json)
 
+- [hosting-instance-find-by-resource-key-recovery.json](test-vectors/hosting-instance-find-by-resource-key-recovery.json)
 - [hosting-instance-inspect-exact-active.json](test-vectors/hosting-instance-inspect-exact-active.json)
 - [hosting-instance-inspect-unknown-not-active.json](test-vectors/hosting-instance-inspect-unknown-not-active.json)
 - [hosting-instance-inspect-target-mismatch.json](test-vectors/hosting-instance-inspect-target-mismatch.json)

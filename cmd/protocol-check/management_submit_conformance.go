@@ -122,6 +122,9 @@ func managementKeyDecision(prior string) (int, string) {
 		return 409, "core.operation.idempotency_conflict"
 	case "expired_key":
 		return 409, "core.operation.idempotency_key_expired"
+	case "other_key":
+		// The prior operation still holds the server lock.
+		return 409, "core.operation.conflict"
 	default:
 		return 202, ""
 	}

@@ -281,7 +281,7 @@ func TestSubmitDecisionsMatchThePublishedVector(t *testing.T) {
 				f = newAPIFixtureAt(t, databasePath)
 				f.controller.registered, f.controller.network = vector.Input.Registered, vector.Input.Network
 			}
-			response := f.do(http.MethodPost, path, f.as("case", scopes...), key, body)
+			response := f.do(http.MethodPost, path, f.as("case", scopes...), key, submitDecisionCaseBody(body, c))
 			assertSubmitDecisionOutcome(t, f, response, want, priorID)
 		})
 	}

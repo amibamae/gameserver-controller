@@ -46,8 +46,11 @@ The management API decides each define or submit request in this order, and stop
 3. The actor lacks the operation type's permission (for example `server.start`) for that server and environment: 403, `core.authorization.denied`.
 4. The controller has no runnable workflow for the operation type: 422, `core.operation.unsupported_type`. Nothing is accepted that could never run.
 5. The server's network profile needs a missing integration capability: 422, `core.network.capability_missing`.
-6. Key reuse behaves as for define: replay (202), 409 `core.operation.idempotency_conflict`, or 409 `core.operation.idempotency_key_expired` for a retained tombstone after full-record expiry.
-7. Otherwise the operation is accepted (202).
+6. Key reuse behaves as for define: replay (202), 409 `core.operation.idempotency_conflict`, or 409 `core.operation.idempotency_key_expired` for a retained tombstone after full-record expiry. A replay returns the original operation even while that operation is non-terminal and holds the server lock, and it dispatches nothing.
+7. The request is new, and the server's lifecycle state does not permit the operation or another operation holds the server lock: 409, `core.operation.conflict`. Nothing is recorded, and the key stays unbound.
+8. Otherwise the operation is accepted (202).
+
+A refused request records nothing and does not bind its `Idempotency-Key`. The same key can later be used for that request once the refusal no longer applies; it then starts a new operation.
 
 ## 3. Evaluate before accepting and dispatching
 

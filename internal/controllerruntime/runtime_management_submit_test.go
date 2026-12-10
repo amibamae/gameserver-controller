@@ -123,6 +123,15 @@ func openReferenceHTTP(t *testing.T, fixture runtime.ManagementReferenceFixture,
 // its runner. The controller is closed at cleanup unless closed earlier.
 func serveReferenceHTTP(t *testing.T, controller *runtime.Runtime) *referenceHTTP {
 	t.Helper()
+	h := serveReferenceHTTPWithoutRunner(t, controller)
+	h.controller.StartRunner(h.ctx, nil)
+	return h
+}
+
+// serveReferenceHTTPWithoutRunner serves the management API for controller
+// without running accepted operations, so they stay pending.
+func serveReferenceHTTPWithoutRunner(t *testing.T, controller *runtime.Runtime) *referenceHTTP {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	h := &referenceHTTP{controller: controller, ctx: ctx}
 	t.Cleanup(cancel)
@@ -138,7 +147,6 @@ func serveReferenceHTTP(t *testing.T, controller *runtime.Runtime) *referenceHTT
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.controller.StartRunner(ctx, nil)
 	return h
 }
 

@@ -136,7 +136,7 @@ Idempotency prevents a lost response or client retry from unintentionally starti
 
 For management HTTP operation-acceptance requests, the caller MUST supply the `Idempotency-Key` header. Its value MUST contain 1–128 visible ASCII characters (U+0021 through U+007E), is case-sensitive, and MUST be scoped to the authenticated actor. The key is a deduplication identifier, not an authentication credential. Clients SHOULD use at least 128 bits of randomness.
 
-The controller MUST bind the actor and key to the operation type, target, environment, and RFC 8785 JCS fingerprint of the canonical validated request parameters. It MUST reject a same-actor reuse with different bound request data using `core.operation.idempotency_conflict`. The same actor, key, and request MUST identify the original operation while its full record is retained.
+The controller MUST bind the actor and key to the operation type, target, environment, and RFC 8785 JCS fingerprint of the canonical validated request parameters. It MUST reject a same-actor reuse with different bound request data using `core.operation.idempotency_conflict`. The same actor, key, and request MUST identify the original operation while its full record is retained. The binding covers `parameters` only; the optional request `deadline` is outside it. The controller checks for such a replay before it checks lifecycle state or resource locks, so a replay returns the original operation while that operation is non-terminal and holds its locks, and it causes no new dispatch. A request that is refused before acceptance records no operation and does not bind the key.
 
 The actor/key association MUST be durable. It MUST remain associated for the entire non-terminal operation lifetime and MUST be retained with the complete operation record for at least 90 days after the operation becomes terminal. After that period, the controller MAY discard the full operation and request mapping, but MUST retain a privacy-minimized tombstone for the actor/key pair for the lifetime of the active controller installation, including restart, storage migration, and recovery from backup. A tombstone MUST retain only an opaque verifier and any metadata required to evaluate it; it MUST NOT retain request parameters, actor display data, or the full operation record. Implementations MUST restrict verifier access to idempotency lookup and recovery. A matching request after full-record expiry MUST be rejected with `core.operation.idempotency_key_expired`; it MUST NOT replay the old operation or create or dispatch a new one. Tombstones MAY be removed only when the controller installation is permanently retired and cannot be resumed from its durable state or recovery backups.
 
@@ -159,8 +159,9 @@ A timeout describes the controller's wait, not necessarily the external action. 
 Retry rules:
 1. Each implementation or adapter profile MUST declare bounded retry and backoff policies where automatic retry is supported; no universal duration or attempt count is imposed by the protocol.
 2. Backoff and provider retry guidance SHOULD be respected.
-3. An action MAY be retried automatically only when it is known to be safe to repeat, protected by a provider idempotency mechanism, or reconciled to prove the prior attempt did not take effect.
+3. An action MAY be retried automatically only when it is known to be safe to repeat, protected by a provider idempotency mechanism, or reconciled to prove the prior attempt did not take effect. Rules 4 and 4a still apply when the earlier outcome is unknown.
 4. A mutating call with an unknown outcome MUST be reconciled before retry.
+   a. Reconciliation can show that an earlier attempt did not take effect only with positive, authoritative evidence, such as durable state proving it was never dispatched. Zero lookup matches, a timeout, or an unknown outcome is not such evidence. A capability contract MAY forbid any retry after an uncertain dispatch; the `hosting.instance.create` contract does ([hosting adapter section 2.1](adapters/hosting.md#21-resource-key-and-lost-create-responses)).
 5. Validation, authorization, unsupported-capability, integrity, compatibility, and safety-blocked errors MUST NOT be automatically retried without a changed request or explicit policy.
 6. If an explicit safe retry policy is absent, the default is zero automatic retries for a mutating adapter call.
 7. Exhausted retries MUST lead to a definitive failure only when the outcome is known; otherwise the operation enters `needs_operator` or remains in a documented reconciliation state.
@@ -196,6 +197,8 @@ For each interrupted step:
 If dispatch status or external result is unknown, the step is `outcome_unknown` and the operation is `reconciling`. The controller MUST NOT infer success or failure from a missing response.
 
 If the adapter cannot determine the external outcome, the operation MUST move to `needs_operator`. It MUST retain resource locks or mark the affected resource as requiring recovery so that a second operation cannot race the unresolved work.
+
+Protocol 1.0.0 defines no management API action that moves an operation out of `needs_operator`. Clients and operators observe it through `GET /v1/operations/{operation_id}`. Leaving `needs_operator` uses an implementation-specific, out-of-band procedure under the transitions in [section 15](#15-legal-operation-status-transitions). Until such a procedure resolves the operation, it remains suspended and keeps its locks.
 
 Recovery MUST NOT:
 - Repeat a possibly completed destructive action blindly.

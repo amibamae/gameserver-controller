@@ -59,11 +59,11 @@ Codes are namespaced identifiers. The protocol reserves `core.*` for controllers
 
 Registered codes:
 
-- `core.validation.invalid_request`
-- `core.authorization.denied`
+- `core.validation.invalid_request` (category `validation`)
+- `core.authorization.denied` (category `authorization`)
 - `core.lifecycle.invalid_transition`
 - `core.operation.conflict` (category `conflict`)
-- `core.operation.idempotency_conflict`
+- `core.operation.idempotency_conflict` (category `conflict`)
 - `core.operation.idempotency_key_expired` (category `conflict`)
 - `core.operation.outcome_unknown`
 - `core.operation.unsupported_type` (category `unsupported_capability`): the controller has no runnable workflow for the requested operation type.
@@ -86,7 +86,7 @@ A controller MAY emit a `core.*` code that this section does not register. Such 
 
 ## 5. HTTP mapping
 
-Before operation acceptance, the management API uses HTTP status codes and RFC 9457 Problem Details with protocol fields in extensions. After acceptance, the durable operation resource carries the result or failure.
+Before operation acceptance, the management API uses HTTP status codes and RFC 9457 Problem Details with protocol fields in extensions. The protocol error object of section 2, as defined by [protocol-error.schema.json](../schemas/common/protocol-error.schema.json), is the `protocol_error` extension member of the Problem. After acceptance, the durable operation resource carries the result or failure.
 
 Recommended mappings:
 
@@ -101,3 +101,15 @@ Recommended mappings:
 - 502, 503, or 504: external dependency or gateway failure, provided uncertain side effects are still reconciled.
 
 An HTTP 5xx response does not prove that a dispatched provider action failed to occur.
+
+## 6. Client handling of management API responses
+
+A client decides what to do next from the HTTP status and, when present, `protocol_error.category`. It never branches on `message` or `title`, and it treats an unregistered code, including an implementation-defined `core.*` code (section 4), by its category. A Problem without a `protocol_error` member is handled by its HTTP status alone. A client MUST NOT coerce an unknown category into a known one.
+
+For a mutating request (`POST /servers` or `POST /servers/{server_id}/operations`), the client does exactly one of the following:
+
+1. **Resend the same request.** When no response arrives (timeout or disconnect), or the response is 429, 500, 502, 503 or 504, the client MAY send the identical request again: the same authenticated actor, the same `Idempotency-Key`, and the same `operation_type` and `parameters`. After a 401 it may do so only after authenticating again as the same actor. The idempotency binding makes this safe ([operations section 7](../operations.md#7-idempotency-and-duplicate-requests)): if the first request was accepted, the resend returns 202 with that original operation; otherwise it is decided as a new request. The client MUST NOT change the key or the request to recover from an uncertain answer.
+2. **Poll the operation.** After any 202, including a 202 that replays an earlier acceptance, the client reads the operation at its `Location`. From then on the operation record is authoritative. An `error` in the record, whatever its `retryable` value, does not ask the client to resend the acceptance request.
+3. **Stop.** After 400, 403, 404, 409, 422 or 501, or a category the client does not recognise, the client does not resend automatically. A 409 `core.operation.conflict` means the request was refused and recorded nothing; any later submission, even after the conflict clears, is a new decision by the caller. A 409 `core.operation.idempotency_conflict` or `core.operation.idempotency_key_expired` means the key cannot be used for this request. When the first request's fate is still uncertain, the client reconciles through authorized inspection or operator assistance, as [management API overview section 6](../management-api/overview.md#6-errors) describes, rather than submit a new mutation.
+
+The `retryable` flag says only whether repeating the same request, with the same idempotency key where one applies, might succeed without any change. It never permits a new `Idempotency-Key`, a changed request or a new operation. Further work after a failed operation requires a new, separately authorized operation ([operations section 15](../operations.md#15-legal-operation-status-transitions)).

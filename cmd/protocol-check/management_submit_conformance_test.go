@@ -16,7 +16,9 @@ func TestManagementSubmitExpiredKey(t *testing.T) {
 	}
 	fixture := asObject(raw)
 	input := asObject(fixture["input"])
-	cases := make([]any, 0, 2)
+	// define-replay-same-request, submit-replay-same-request and
+	// submit-replay-with-another-deadline.
+	cases := make([]any, 0, 3)
 	for _, rawCase := range arrayValue(input, "evaluations") {
 		c := asObject(rawCase)
 		if stringValue(c, "prior_use") == "same_request" {
@@ -24,8 +26,8 @@ func TestManagementSubmitExpiredKey(t *testing.T) {
 			cases = append(cases, c)
 		}
 	}
-	if len(cases) != 2 {
-		t.Fatalf("expected two authorized replay cases, got %d", len(cases))
+	if len(cases) != 3 {
+		t.Fatalf("expected three authorized replay cases, got %d", len(cases))
 	}
 	input["evaluations"] = cases
 	result, err := evaluateManagementSubmitDecision(nil, fixture)

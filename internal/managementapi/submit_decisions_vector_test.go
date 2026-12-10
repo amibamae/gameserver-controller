@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
@@ -21,11 +22,25 @@ func (request submitDecisionRequest) acceptPrior(t *testing.T, f *apiFixture, to
 	if priorUse == "different_request" {
 		priorBody = request.changedBody
 	}
-	response := f.do(http.MethodPost, request.path, token, request.key, priorBody)
+	priorKey := request.key
+	if priorUse == "other_key" {
+		priorKey += "-prior"
+	}
+	response := f.do(http.MethodPost, request.path, token, priorKey, priorBody)
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("prior request = %d %s", response.Code, response.Body)
 	}
 	return submitDecisionOperationID(t, response)
+}
+
+// submitDecisionCaseBody returns body with the case's replay_deadline, if
+// any, added as the request deadline.
+func submitDecisionCaseBody(body string, c map[string]any) string {
+	deadline, ok := c["replay_deadline"].(string)
+	if !ok {
+		return body
+	}
+	return strings.TrimSuffix(body, "}") + `,"deadline":"` + deadline + `"}`
 }
 
 func expirePriorSubmitDecision(t *testing.T, f *apiFixture, path, operationID, operationType string) {
