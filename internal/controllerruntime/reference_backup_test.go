@@ -214,17 +214,20 @@ func TestReferenceWasabiBackupRequiresCompatibleStorage(t *testing.T) {
 	base := replaceReferenceConfig(t, f.configText(t, false), "  defaults: {",
 		"  backup_staging: {path: ./backup-staging, max_staging_bytes: 4096, transfer_lifetime: 1m, artifact_lifetime: 10m}\n  defaults: {")
 	text := referenceWasabiConfig(t, base+referenceBackupYAML, "  - {id: "+referenceStorage+", category: storage}")
+	const serverError = "server " + referenceServer + " lifecycle.reference.backup: "
+	const incompatible = serverError + "Wasabi backup storage must match the server environment, storage profile ID, container and backup key prefix"
+	const scopeRequired = serverError + "configured Wasabi backup credential scope must allow both backup read and write"
 	for _, tc := range []struct {
 		name, old, replacement, refusal string
 	}{
 		{"matching profile", "max_object_bytes: 4096", "max_object_bytes: 4096", ""},
-		{"different identity", "storage_profile_id: storage.reference", "storage_profile_id: other", "Wasabi backup storage must match the server environment, storage profile ID, container and backup key prefix"},
-
-		{"different container", "      container: reference-backups", "      container: different-backups", "Wasabi backup storage must match the server environment, storage profile ID, container and backup key prefix"},
-		{"different prefix", "key_prefix: reference-paper/", "key_prefix: another-server/", "Wasabi backup storage must match the server environment, storage profile ID, container and backup key prefix"},
-		{"read only", "[storage.backup.read, storage.backup.write]", "[storage.backup.read]", "configured Wasabi backup credential scope must allow both backup read and write"},
-		{"empty scope", "[storage.backup.read, storage.backup.write]", "[]", "configured Wasabi backup credential scope must allow both backup read and write"},
-		{"omitted scope", "        permission_scope: [storage.backup.read, storage.backup.write]\n", "", "configured Wasabi backup credential scope must allow both backup read and write"},
+		{"wrong endpoint host", "https://" + referenceWasabiHost, "https://backup.invalid", "Wasabi endpoint host must be within wasabisys.com"},
+		{"different identity", "storage_profile_id: storage.reference", "storage_profile_id: other", incompatible},
+		{"different container", "      container: reference-backups", "      container: different-backups", incompatible},
+		{"different prefix", "key_prefix: reference-paper/", "key_prefix: another-server/", incompatible},
+		{"read only", "[storage.backup.read, storage.backup.write]", "[storage.backup.read]", scopeRequired},
+		{"empty scope", "[storage.backup.read, storage.backup.write]", "[]", scopeRequired},
+		{"omitted scope", "        permission_scope: [storage.backup.read, storage.backup.write]\n", "", scopeRequired},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			value := f.load(t, replaceReferenceConfig(t, text, tc.old, tc.replacement))
@@ -235,7 +238,7 @@ func TestReferenceWasabiBackupRequiresCompatibleStorage(t *testing.T) {
 			err := Validate(value)
 			if tc.refusal != "" {
 				want := "adapter configuration is invalid:\n - adapter " + referenceStorage +
-					": server " + referenceServer + " lifecycle.reference.backup: " + tc.refusal
+					": " + tc.refusal
 				if err == nil || err.Error() != want {
 					t.Fatalf("offline validation = %v, want %q", err, want)
 				}
