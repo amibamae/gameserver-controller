@@ -45,6 +45,14 @@ const (
 // and requires two opaque references before each object invocation.
 type referenceBackupStorage struct {
 	refs [2]config.SecretReference
+	// versioned is the adapter's require_version_ids setting.
+	versioned bool
+}
+
+// requiresVersions reports whether every stored backup object must carry an
+// immutable version ID. Storage without a Wasabi binding requires none.
+func (s *referenceBackupStorage) requiresVersions() bool {
+	return s != nil && s.versioned
 }
 
 func loadReferenceBackupStorage(runtime *Runtime, value config.Config, server config.ServerProfile) (*referenceBackupStorage, error) {
@@ -93,7 +101,7 @@ func referenceWasabiBackupStorage(profile config.AdapterProfile, server config.S
 	}
 	storage := &referenceBackupStorage{refs: [2]config.SecretReference{
 		profile.SecretRefs[wasabiAccessKeyIDSecret], profile.SecretRefs[wasabiSecretAccessKeySecret],
-	}}
+	}, versioned: settings.RequireVersionIDs}
 	for _, ref := range storage.refs {
 		scopes := ref.PermissionScope
 		if !slices.Contains(scopes, backupStorageRead) || !slices.Contains(scopes, backupStorageWrite) {
@@ -342,10 +350,17 @@ func (w referenceBackupWorkflow) HandlePreconditionFailure(ctx context.Context, 
 }
 
 // supportsOperation reports whether this server's profile admits the
-// operation. Backup needs a configured backup profile; the other reference
-// operations need only the reference profile itself.
+// operation. Backup needs a configured backup profile and destroy needs
+// allow_destroy; the other reference operations need only the profile.
 func (p referenceProfile) supportsOperation(operationType string) bool {
-	return operationType != "server.backup" || p.backup != nil
+	switch operationType {
+	case "server.backup":
+		return p.backup != nil
+	case "server.destroy":
+		return p.destroy != nil
+	default:
+		return true
+	}
 }
 
 // anySupports reports whether at least one configured reference server

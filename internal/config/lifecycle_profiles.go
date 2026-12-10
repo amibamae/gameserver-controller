@@ -24,6 +24,10 @@ type ReferenceLifecycle struct {
 	RequiredChecks      []ReferenceReadinessCheck `yaml:"required_checks"`
 	// Backup, when set, enables server.backup with this one trusted profile.
 	Backup *ReferenceBackup `yaml:"backup,omitempty"`
+	// AllowDestroy enables server.destroy. Destroy needs a verified offline
+	// backup of the current data generation, so it requires Backup, and each
+	// destroy also needs an operator-granted approval for its exact plan.
+	AllowDestroy bool `yaml:"allow_destroy,omitempty"`
 }
 
 // ReferenceReadinessCheck identifies one required version of a game check.
@@ -44,6 +48,7 @@ func validateReferenceLifecycle(problems *[]string, label string, profile *Refer
 	requireConfig(problems, len(profile.ArtifactChecksum) > 0, label+".artifact_checksum must be a nonempty object")
 	validateReferenceReadinessChecks(problems, label+".required_checks", profile.RequiredChecks)
 	validateReferenceBackup(problems, label+".backup", profile.Backup)
+	requireConfig(problems, !profile.AllowDestroy || profile.Backup != nil, label+".allow_destroy requires backup")
 }
 
 func validateReferenceDeploymentNames(problems *[]string, label string, profile *ReferenceLifecycle) {
