@@ -281,9 +281,10 @@ sudo controller-setup approvals revoke \
   --confirm-approval-id "$APPROVAL_ID"
 ```
 
-Normal controller startup does not yet enable `server.destroy` or
-`server.restore`. The workflows use these approvals once a profile enables
-them.
+A reference profile enables `server.destroy` with `allow_destroy: true` and
+`server.restore` with a `restore` block; see "Reference destroy" and
+"Reference restore" in [CONFIGURATION.md](CONFIGURATION.md). Each destroy
+or restore names one of these approvals in its `approval_id`.
 
 ## Offline operation inspection
 
