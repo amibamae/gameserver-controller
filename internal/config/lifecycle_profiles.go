@@ -28,6 +28,8 @@ type ReferenceLifecycle struct {
 	// backup of the current data generation, so it requires Backup, and each
 	// destroy also needs an operator-granted approval for its exact plan.
 	AllowDestroy bool `yaml:"allow_destroy,omitempty"`
+	// Restore, when set, enables server.restore with these check policies.
+	Restore *ReferenceRestore `yaml:"restore,omitempty"`
 }
 
 // ReferenceReadinessCheck identifies one required version of a game check.
@@ -49,6 +51,7 @@ func validateReferenceLifecycle(problems *[]string, label string, profile *Refer
 	validateReferenceReadinessChecks(problems, label+".required_checks", profile.RequiredChecks)
 	validateReferenceBackup(problems, label+".backup", profile.Backup)
 	requireConfig(problems, !profile.AllowDestroy || profile.Backup != nil, label+".allow_destroy requires backup")
+	validateReferenceRestore(problems, label, profile)
 }
 
 func validateReferenceDeploymentNames(problems *[]string, label string, profile *ReferenceLifecycle) {

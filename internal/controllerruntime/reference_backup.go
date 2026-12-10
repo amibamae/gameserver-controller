@@ -49,6 +49,21 @@ type referenceBackupStorage struct {
 	versioned bool
 }
 
+// scopedReferences returns the configured Wasabi references limited to one
+// backup storage scope, or none for storage without a Wasabi binding.
+func (s *referenceBackupStorage) scopedReferences(scope string) []adapter.SecretReference {
+	if s == nil {
+		return nil
+	}
+	refs := make([]adapter.SecretReference, 0, len(s.refs))
+	for _, ref := range s.refs {
+		refs = append(refs, adapter.SecretReference{
+			SecretRef: ref.SecretRef, Purpose: ref.Purpose, VersionRef: ref.VersionRef, PermissionScope: []string{scope},
+		})
+	}
+	return refs
+}
+
 // requiresVersions reports whether every stored backup object must carry an
 // immutable version ID. Storage without a Wasabi binding requires none.
 func (s *referenceBackupStorage) requiresVersions() bool {
@@ -286,13 +301,7 @@ func (w referenceBackupWorkflow) SecretReferencesForStep(_ context.Context, reco
 	if !profile.matchesBackupStorageStep(record, step) {
 		return nil, errors.New("Wasabi backup references require the configured storage and backup object")
 	}
-	refs := make([]adapter.SecretReference, 0, len(profile.backupStorage.refs))
-	for _, ref := range profile.backupStorage.refs {
-		refs = append(refs, adapter.SecretReference{
-			SecretRef: ref.SecretRef, Purpose: ref.Purpose, VersionRef: ref.VersionRef, PermissionScope: []string{scope},
-		})
-	}
-	return refs, nil
+	return profile.backupStorage.scopedReferences(scope), nil
 }
 
 func referenceBackupStorageScope(capability string) string {
@@ -350,14 +359,17 @@ func (w referenceBackupWorkflow) HandlePreconditionFailure(ctx context.Context, 
 }
 
 // supportsOperation reports whether this server's profile admits the
-// operation. Backup needs a configured backup profile and destroy needs
-// allow_destroy; the other reference operations need only the profile.
+// operation. Backup needs a configured backup profile, destroy needs
+// allow_destroy and restore needs a restore block; the other reference
+// operations need only the profile.
 func (p referenceProfile) supportsOperation(operationType string) bool {
 	switch operationType {
 	case "server.backup":
 		return p.backup != nil
 	case "server.destroy":
 		return p.destroy != nil
+	case "server.restore":
+		return p.restore != nil
 	default:
 		return true
 	}

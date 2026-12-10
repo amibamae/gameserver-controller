@@ -34,6 +34,7 @@ var referenceStreamDirections = map[string]string{
 	"storage.object.put":   "controller_to_adapter",
 	"storage.object.get":   "adapter_to_controller",
 	"game.backup.validate": "controller_to_adapter",
+	"game.restore":         "controller_to_adapter",
 }
 
 // applyReferenceBackupConstraints declares the game's persistent data and
@@ -57,12 +58,15 @@ func applyReferenceBackupConstraints(descriptor *adapter.Descriptor, capability 
 type referenceBackupHandler func(*referenceProvider, adapter.RequestContext, referenceDocument, string) (referenceDocument, error)
 
 var referenceBackupHandlers = map[string]referenceBackupHandler{
-	"game.data.describe":   (*referenceProvider).describeData,
-	"game.backup.prepare":  (*referenceProvider).prepareBackup,
-	"game.backup.capture":  (*referenceProvider).captureBackup,
-	"game.backup.validate": (*referenceProvider).validateBackup,
-	"storage.object.put":   (*referenceProvider).putObject,
-	"storage.object.get":   (*referenceProvider).getObject,
+	"game.data.describe":       (*referenceProvider).describeData,
+	"game.backup.prepare":      (*referenceProvider).prepareBackup,
+	"game.backup.capture":      (*referenceProvider).captureBackup,
+	"game.backup.validate":     (*referenceProvider).validateBackup,
+	"storage.object.put":       (*referenceProvider).putObject,
+	"storage.object.get":       (*referenceProvider).getObject,
+	"game.compatibility.check": (*referenceProvider).checkCompatibility,
+	"game.restore":             (*referenceProvider).restoreWorld,
+	"game.restore.inspect":     (*referenceProvider).inspectRestore,
 }
 
 func (p *referenceProvider) observeRequest(ctx context.Context, request adapter.InvokeRequest, input referenceDocument, now string) (referenceDocument, error) {
