@@ -64,6 +64,12 @@ jobs:
         run: go test -count=1 -v ./internal/pilothandoff/
       - name: Verify reference controller lifecycle and restart
         run: go test ./internal/controllerruntime -run '^TestReferenceController(RestartReconcilesCreatedVM|Lifecycle)$' -count=1 -v
+      - name: Verify the seven standard operations, restore and destroy
+        shell: bash
+        run: |
+          go test ./internal/controllerruntime -run '^(TestManagementRunsTheSevenStandardOperations|TestReferenceController(Restores|Destroys)WithAnExactApproval)$' -count=1 -v | tee lifecycle-evidence.log
+          if grep -q -- '--- SKIP' lifecycle-evidence.log; then echo "a lifecycle evidence test was skipped"; exit 1; fi
+          test "$(grep -c -- '^--- PASS' lifecycle-evidence.log)" -eq 3
       - name: Verify recovery across embedded protocol packages
         env:
           GSC_TEST_CROSS_PROTOCOL_BUILDS: "1"
@@ -112,6 +118,12 @@ jobs:
           sudo mkdir -p /run/sshd
       - name: Verify reference controller lifecycle and restart
         run: go test ./internal/controllerruntime -run '^TestReferenceController(RestartReconcilesCreatedVM|Lifecycle)$' -count=1 -v
+      - name: Verify the seven standard operations, restore and destroy
+        shell: bash
+        run: |
+          go test ./internal/controllerruntime -run '^(TestManagementRunsTheSevenStandardOperations|TestReferenceController(Restores|Destroys)WithAnExactApproval)$' -count=1 -v | tee lifecycle-evidence.log
+          if grep -q -- '--- SKIP' lifecycle-evidence.log; then echo "a lifecycle evidence test was skipped"; exit 1; fi
+          test "$(grep -c -- '^--- PASS' lifecycle-evidence.log)" -eq 3
       - name: Test packages
         run: go test -count=1 ./...
       - name: Build packages
