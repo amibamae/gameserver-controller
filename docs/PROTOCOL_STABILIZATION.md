@@ -67,14 +67,19 @@ which optional capabilities are not claimed.
 
 - Restore component tests select a durable verified backup, reopen bbolt and exact staged readback bytes, and retry a read interrupted before its reply. Wrong-version or corrupt staging blocks the game write. Only the active storage read receives the current trusted read-only references. [PR #634](https://github.com/amibamae/gameserver-controller/pull/634), [PR #635](https://github.com/amibamae/gameserver-controller/pull/635), [PR #636](https://github.com/amibamae/gameserver-controller/pull/636), [PR #639](https://github.com/amibamae/gameserver-controller/pull/639)
 - Destroy component tests select the completed offline result for the exact current instance, generation, and trusted storage scope. A backup verified by the workflow permits one scripted destroy. A same-length corrupt readback blocks the destroy plan before approval or hosting. [PR #637](https://github.com/amibamae/gameserver-controller/pull/637), [PR #638](https://github.com/amibamae/gameserver-controller/pull/638)
+- Normal startup registers `server.destroy` for a reference profile with `allow_destroy: true`. Each destroy needs a verified offline backup and a durable approval for its exact plan. A missing or mismatched approval is refused before any adapter call. The management API now binds a destroy target to `expected_instance_ref`; before this, no destroy could be planned through it. [PR #646](https://github.com/amibamae/gameserver-controller/pull/646), [PR #648](https://github.com/amibamae/gameserver-controller/pull/648)
+- Normal startup registers `server.restore` for a reference profile with a `restore` block. The backup is read back through durable, read-scoped storage steps and the exact bytes are streamed to the game. Every restore needs `replace_existing_data` and an exact approval, which is checked and bound immediately before `game.restore`. [PR #649](https://github.com/amibamae/gameserver-controller/pull/649)
+- One normally built controller runs define, provision, stop, start, stop, backup, restore, backup and destroy through the management API. After a restart, every submission replays its recorded operation without an adapter call. A named Go validation step fails if this test or the restore and destroy tests are skipped; all three pass on amd64 and ARM64. [PR #650](https://github.com/amibamae/gameserver-controller/pull/650), [test log](https://github.com/amibamae/gameserver-controller/actions/runs/48645839013)
 
 ## Concrete follow-up work
 
-1. Finish the reference composition by integrating restore and destroy.
-   Use scripted adapters through normal controller startup. Verify durable
-   acceptance, results, interruption recovery, and destroy → recreate →
-   restore from a verified backup. Include define, provision, start, stop,
-   and backup in the exact candidate's verification.
+1. Finish the reference composition. Restore and destroy now run through
+   normal controller startup, and all seven operations run through the
+   management API with restart replay (#648, #649, #650). Still needed with
+   scripted adapters: interruption recovery for restore and destroy, and
+   destroy → recreate → restore from a verified backup through the running
+   controller. Include all seven operations in the exact candidate's
+   verification.
 2. Repeat the cross-build protocol recovery check on the exact release
    candidate. Verify that the accepted contract and provider intent survive
    restart and that an unavailable recorded protocol safely suspends.
