@@ -286,7 +286,6 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 | `fancy-regex` | 0.20.2 | MIT | Raph Levien, Robin Stocker, Keith Hall | [source](https://github.com/fancy-regex/fancy-regex) |  |
 | `fluent-uri` | 0.4.1 | MIT | Scallop Ye | [source](https://github.com/yescallop/fluent-uri-rs) |  |
 | `foldhash` | 0.2.0 | Zlib | Orson Peters | [source](https://github.com/orlp/foldhash) |  |
-| `fraction` | 0.17.0 | MIT OR Apache-2.0 | dnsl48 | [source](https://github.com/dnsl48/fraction) |  |
 | `generic-array` | 0.14.7 | MIT | Bartłomiej Kamiński, Aaron Trent | [source](https://github.com/fizyk20/generic-array) |  |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 | The Rand Project Developers | [source](https://github.com/rust-random/getrandom) |  |
 | `hashbrown` | 0.17.1 | MIT OR Apache-2.0 | see repository | [source](https://github.com/rust-lang/hashbrown) |  |
@@ -294,20 +293,16 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 | RustCrypto Developers | [source](https://github.com/RustCrypto/hybrid-array) |  |
 | `itoa` | 1.0.19 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/itoa) |  |
 | `js-sys` | 0.3.107 | MIT OR Apache-2.0 | The wasm-bindgen Developers | [source](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) | non-Linux targets only; not built in CI |
-| `jsonschema` | 0.63.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
-| `jsonschema-regex` | 0.63.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
-| `jsonschema-value` | 0.63.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
+| `jsonschema` | 0.64.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
+| `jsonschema-regex` | 0.64.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
+| `jsonschema-value` | 0.64.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 | see repository | [source](https://github.com/rust-lang/libc) |  |
 | `lock_api` | 0.4.14 | MIT OR Apache-2.0 | Amanieu d'Antras | [source](https://github.com/Amanieu/parking_lot) |  |
 | `memchr` | 2.8.3 | Unlicense OR MIT | Andrew Gallant, bluss | [source](https://github.com/BurntSushi/memchr) |  |
 | `micromap` | 0.3.0 | MIT | see repository | [source](https://github.com/yegor256/micromap) |  |
-| `num` | 0.4.3 | MIT OR Apache-2.0 | The Rust Project Developers | [source](https://github.com/rust-num/num) |  |
 | `num-bigint` | 0.4.8 | MIT OR Apache-2.0 | The Rust Project Developers | [source](https://github.com/rust-num/num-bigint) |  |
 | `num-cmp` | 0.1.0 | MIT/Apache-2.0 | Kang Seonghoon | [source](https://github.com/lifthrasiir/num-cmp) |  |
-| `num-complex` | 0.4.6 | MIT OR Apache-2.0 | The Rust Project Developers | [source](https://github.com/rust-num/num-complex) |  |
 | `num-integer` | 0.1.47 | MIT OR Apache-2.0 | The Rust Project Developers | [source](https://github.com/rust-num/num-integer) |  |
-| `num-iter` | 0.1.46 | MIT OR Apache-2.0 | The Rust Project Developers | [source](https://github.com/rust-num/num-iter) |  |
-| `num-rational` | 0.4.2 | MIT OR Apache-2.0 | The Rust Project Developers | [source](https://github.com/rust-num/num-rational) |  |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 | The Rust Project Developers | [source](https://github.com/rust-num/num-traits) |  |
 | `once_cell` | 1.21.4 | MIT OR Apache-2.0 | Aleksey Kladov | [source](https://github.com/matklad/once_cell) |  |
 | `outref` | 0.5.2 | MIT | see repository | [source](https://github.com/Nugine/outref) |  |
@@ -320,7 +315,7 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 | `redox_syscall` | 0.5.18 | MIT | Jeremy Soller | [source](https://gitlab.redox-os.org/redox-os/syscall) | non-Linux targets only; not built in CI |
 | `ref-cast` | 1.0.27 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/ref-cast) |  |
 | `ref-cast-impl` | 1.0.27 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/ref-cast) |  |
-| `referencing` | 0.63.2 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
+| `referencing` | 0.64.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
 | `regex` | 1.13.2 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
 | `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
 | `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
