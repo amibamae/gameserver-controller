@@ -55,9 +55,9 @@ Every error includes `code`, `category`, `message`, and `retryable`. Optional fi
 
 ## 4. Stable codes
 
-Codes are stable, namespaced identifiers. The protocol reserves `core.*`; adapters and domains MUST use their own documented namespaces and MUST NOT emit another owner's codes.
+Codes are namespaced identifiers. The protocol reserves `core.*` for controllers; adapters and domains MUST use their own documented namespaces and MUST NOT emit another owner's codes.
 
-Initial codes include:
+Registered codes:
 
 - `core.validation.invalid_request`
 - `core.authorization.denied`
@@ -81,6 +81,8 @@ Initial codes include:
 - `integration.proxy.backend_not_ready`
 
 Once registered, a code keeps its meaning and category. Adding a code with its category is compatible; changing or removing a code requires a breaking protocol revision. Clients use the category for broad handling, tolerate unknown codes according to category, and never branch on message text.
+
+A controller MAY emit a `core.*` code that this section does not register. Such a code is implementation-defined: it still carries one of the categories in section 3, but its meaning is not stable across implementations or releases, and another implementation need not emit it. Clients handle it like any unknown code, by its category, `retryable` flag and recovery fields. Registering it later is a compatible change.
 
 ## 5. HTTP mapping
 
