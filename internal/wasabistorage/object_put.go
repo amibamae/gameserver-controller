@@ -64,6 +64,10 @@ func uploadStaged(ctx context.Context, client s3Client, input PutInput, staged *
 		u.PartSize = partSize(input.ExpectedSizeBytes)
 		u.Concurrency = 1
 		u.LeavePartsOnError = false
+		// An ambiguous write must return to the controller for reconciliation.
+		u.ClientOptions = append(u.ClientOptions, func(options *s3.Options) {
+			options.Retryer = aws.NopRetryer{}
+		})
 	})
 	result, err := uploader.Upload(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(input.Target.Container), Key: aws.String(input.Target.Key),

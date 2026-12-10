@@ -326,6 +326,11 @@ func acceptReferenceOperation(t *testing.T, ctx context.Context, controller *Run
 	principal := authkey.Principal{KeyID: "test-key", ActorID: "test-operator", Scopes: []authkey.Scope{
 		{Permission: operation, Environment: referenceEnvironment, Resource: referenceServer},
 	}}
+	if operation == "server.backup" {
+		principal.Scopes = append(principal.Scopes, authkey.Scope{
+			Permission: "storage.backup.write", Environment: referenceEnvironment, Resource: referenceServer,
+		})
+	}
 	return controller.Accept(ctx, principal, operation, record)
 }
 

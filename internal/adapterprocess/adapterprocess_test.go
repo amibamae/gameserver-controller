@@ -186,9 +186,17 @@ func TestProcessFailuresAreUncertainForMutatingCalls(t *testing.T) {
 	}
 }
 
-func TestProcessRejectsStreamCapabilitiesWithoutStreamProfile(t *testing.T) {
-	if _, err := startChild(t, loadSchemas(t), "storage"); err == nil || !strings.Contains(err.Error(), "local-unix-stream-v1") {
-		t.Fatalf("want stream-profile rejection, got %v", err)
+// TestServeHidesStreamCapabilitiesWithoutStreamProfile starts a storage
+// child without stream negotiation: Serve must not advertise put, so the
+// controller never sees a streamed capability it cannot dispatch.
+func TestServeHidesStreamCapabilitiesWithoutStreamProfile(t *testing.T) {
+	process, err := startChild(t, loadSchemas(t), "storage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor := process.Descriptor()
+	if len(descriptor.Capabilities) != 0 || len(descriptor.StreamTransportProfiles) != 0 {
+		t.Fatalf("stdio-only storage child advertised %+v", descriptor.Capabilities)
 	}
 }
 

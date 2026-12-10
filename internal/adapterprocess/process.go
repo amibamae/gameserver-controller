@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -35,21 +36,27 @@ type Config struct {
 	// graceful exit after stdin closes. Both default to 10 seconds.
 	StartTimeout time.Duration
 	StopTimeout  time.Duration
+	// StreamSocketRoot opts in to local streams under an existing private
+	// directory owned by the controller user and located below a trusted
+	// parent. An empty root leaves the stdio-only transport unchanged.
+	StreamSocketRoot string
 }
 
 // Process is a controller-side adapter.Implementation backed by a child
 // process speaking jsonrpc-stdio-v1. Calls are serialized.
 type Process struct {
-	schemas    *schemaregistry.Registry
-	cmd        *exec.Cmd
-	stdin      io.WriteCloser
-	frames     chan frameResult
-	exited     chan struct{}
-	closed     chan struct{} // closed once the process is failed or closed; stops the reader
-	closeOnce  sync.Once
-	stderr     *boundedBuffer
-	stop       time.Duration
-	descriptor adapter.Descriptor
+	schemas     *schemaregistry.Registry
+	cmd         *exec.Cmd
+	stdin       io.WriteCloser
+	frames      chan frameResult
+	exited      chan struct{}
+	closed      chan struct{} // closed once the process is failed or closed; stops the reader
+	closeOnce   sync.Once
+	stderr      *boundedBuffer
+	stop        time.Duration
+	descriptor  adapter.Descriptor
+	streams     *localStreamSession
+	streamReady bool
 
 	mu     sync.Mutex
 	nextID uint64
@@ -68,7 +75,25 @@ func Start(ctx context.Context, schemas *schemaregistry.Registry, config Config)
 	if schemas == nil || !filepath.IsAbs(config.Path) || config.ControllerID == "" || config.ControllerVersion == "" {
 		return nil, errors.New("schema registry, absolute adapter path, and controller identity are required")
 	}
-	startTimeout, stopTimeout := orDefault(config.StartTimeout), orDefault(config.StopTimeout)
+	streams, err := optionalStreamSession(config.StreamSocketRoot)
+	if err != nil {
+		return nil, err
+	}
+	p, err := launchProcess(schemas, config, streams)
+	if err != nil {
+		closeStreamSession(streams)
+		return nil, err
+	}
+	startContext, cancel := context.WithTimeout(ctx, orDefault(config.StartTimeout))
+	defer cancel()
+	if err := p.handshake(startContext, config); err != nil {
+		p.kill()
+		return nil, err
+	}
+	return p, nil
+}
+
+func launchProcess(schemas *schemaregistry.Registry, config Config, streams *localStreamSession) (*Process, error) {
 	cmd := exec.Command(config.Path, config.Args...)
 	cmd.Env = append([]string{}, config.Env...) // non-nil: never inherit the controller environment
 	cmd.Dir = config.Dir
@@ -80,29 +105,30 @@ func Start(ctx context.Context, schemas *schemaregistry.Registry, config Config)
 	// written just before the child exits can still be read.
 	stdout, childStdout, err := os.Pipe()
 	if err != nil {
+		_ = stdin.Close()
 		return nil, err
 	}
 	cmd.Stdout = childStdout
 	stderr := &boundedBuffer{limit: 8 << 10}
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
 		_ = stdout.Close()
 		_ = childStdout.Close()
 		return nil, fmt.Errorf("could not start adapter process: %w", err)
 	}
 	_ = childStdout.Close()
 	p := &Process{schemas: schemas, cmd: cmd, stdin: stdin, frames: make(chan frameResult), exited: make(chan struct{}),
-		closed: make(chan struct{}), stderr: stderr, stop: stopTimeout}
+		closed: make(chan struct{}), stderr: stderr, stop: orDefault(config.StopTimeout), streams: streams}
 	go p.readFrames(stdout)
-	go func() { _ = cmd.Wait(); close(p.exited) }()
-
-	startContext, cancel := context.WithTimeout(ctx, startTimeout)
-	defer cancel()
-	if err := p.handshake(startContext, config); err != nil {
-		p.kill()
-		return nil, err
-	}
+	go p.waitForExit()
 	return p, nil
+}
+
+func (p *Process) waitForExit() {
+	_ = p.cmd.Wait()
+	closeStreamSession(p.streams)
+	close(p.exited)
 }
 
 func orDefault(value time.Duration) time.Duration {
@@ -114,10 +140,14 @@ func orDefault(value time.Duration) time.Duration {
 
 func (p *Process) handshake(ctx context.Context, config Config) error {
 	version := p.schemas.ProtocolVersion()
-	frame, err := p.call(ctx, "adapter.initialize", map[string]any{
+	params := map[string]any{
 		"protocol_versions": []string{version},
 		"controller":        map[string]string{"implementation_id": config.ControllerID, "implementation_version": config.ControllerVersion},
-	})
+	}
+	if p.streams != nil {
+		params["stream_transport"] = localStreamOffer{Profile: localStreamProfile, Endpoint: p.streams.Endpoint()}
+	}
+	frame, err := p.call(ctx, "adapter.initialize", params)
 	if err != nil {
 		return fmt.Errorf("adapter initialize failed: %w", err)
 	}
@@ -133,11 +163,24 @@ func (p *Process) handshake(ctx context.Context, config Config) error {
 	if err := json.Unmarshal(frame, &initialized); err != nil || initialized.Result.SelectedProtocolVersion != version {
 		return errors.New("adapter selected a protocol version the controller did not offer")
 	}
-	if initialized.Result.SelectedStreamTransport != "" {
+	selected := initialized.Result.SelectedStreamTransport
+	if selected != "" && (p.streams == nil || selected != localStreamProfile) {
 		return errors.New("adapter selected a stream transport the controller did not offer")
 	}
+	p.streamReady = selected == localStreamProfile
+	if p.streamReady {
+		// A streamed child can see bearer handles. Keep its untrusted stderr
+		// out of controller diagnostics before any streamed request is sent.
+		p.stderr.disable()
+	} else {
+		closeStreamSession(p.streams)
+	}
+	return p.readDescriptor(ctx)
+}
 
-	frame, err = p.call(ctx, "adapter.describe", map[string]any{})
+func (p *Process) readDescriptor(ctx context.Context) error {
+	version := p.schemas.ProtocolVersion()
+	frame, err := p.call(ctx, "adapter.describe", map[string]any{})
 	if err != nil {
 		return fmt.Errorf("adapter describe failed: %w", err)
 	}
@@ -152,12 +195,11 @@ func (p *Process) handshake(ctx context.Context, config Config) error {
 	if err := schemaregistry.DecodeStrictJSON(frame, &described); err != nil {
 		return fmt.Errorf("adapter descriptor is invalid: %w", err)
 	}
-	for _, capability := range described.Result.Capabilities {
-		if capability.Name == "storage.object.put" || capability.Name == "storage.object.get" {
-			return fmt.Errorf("adapter advertises %s, which needs the local-unix-stream-v1 profile that this transport does not negotiate", capability.Name)
-		}
+	descriptor, err := processDescriptorForTransport(described.Result, p.streamReady)
+	if err != nil {
+		return err
 	}
-	p.descriptor = described.Result
+	p.descriptor = descriptor
 	return nil
 }
 
@@ -167,12 +209,24 @@ func (p *Process) Descriptor() adapter.Descriptor { return p.descriptor }
 // Invoke sends one adapter.invoke request and waits for its response. Any
 // transport failure marks the process failed; the registry then reports the
 // call as possibly having side effects when the capability is mutating.
+// Controller-provided stream endpoints must let Close interrupt outstanding
+// reads and writes so a canceled invocation can release them.
 func (p *Process) Invoke(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
-	if len(request.Params.RequestContext.StreamTransfers) > 0 {
-		return adapter.InvokeResponse{}, errors.New("stream transfers are not supported by this process transport")
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.failed != nil {
+		return adapter.InvokeResponse{}, p.failed
+	}
+	if len(request.Params.RequestContext.StreamTransfers) > 0 {
+		return p.invokeStreamed(ctx, request)
+	}
+	if processStreamDirection(request.Params.Capability) != "" {
+		return adapter.InvokeResponse{}, errors.New("streamed capability requires transient transfer references")
+	}
+	return p.invokeRPC(ctx, request)
+}
+
+func (p *Process) invokeRPC(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
 	frame, err := p.exchange(ctx, request.ID, request)
 	if err != nil {
 		return adapter.InvokeResponse{}, err
@@ -281,6 +335,32 @@ func (p *Process) kill() {
 	if p.cmd.Process != nil {
 		_ = p.cmd.Process.Kill()
 	}
+	closeStreamSession(p.streams)
+}
+
+func processDescriptorForTransport(descriptor adapter.Descriptor, selected bool) (adapter.Descriptor, error) {
+	declared := slices.Contains(descriptor.StreamTransportProfiles, localStreamProfile)
+	if selected && !declared {
+		return adapter.Descriptor{}, errors.New("adapter selected a local stream profile it did not declare")
+	}
+	if selected {
+		return descriptor, nil
+	}
+	previous := descriptor.Capabilities
+	descriptor.Capabilities = make([]adapter.Capability, 0, len(previous))
+	descriptor.StreamTransportProfiles = nil
+	for _, capability := range previous {
+		if slices.Contains([]string{"storage.object.put", "storage.object.get"}, capability.Name) {
+			return adapter.Descriptor{}, fmt.Errorf("adapter advertises %s, which needs the local-unix-stream-v1 profile that this transport does not negotiate", capability.Name)
+		}
+		if processStreamDirection(capability.Name) == "" {
+			descriptor.Capabilities = append(descriptor.Capabilities, capability)
+		}
+	}
+	if len(descriptor.Capabilities) == 0 && len(previous) != 0 {
+		return adapter.Descriptor{}, errors.New("adapter has no usable capabilities without a negotiated local stream profile")
+	}
+	return descriptor, nil
 }
 
 // Close asks the adapter to exit by closing stdin, then kills it after the
@@ -304,7 +384,8 @@ func (p *Process) Close() error {
 }
 
 // Diagnostics returns the last few kilobytes the adapter wrote to stderr.
-// Adapters must redact stderr, but callers should still treat it as untrusted.
+// A session that has selected byte streams disables this buffer. Adapters
+// must redact stderr, and callers should still treat it as untrusted.
 func (p *Process) Diagnostics() string { return p.stderr.String() }
 
 type boundedBuffer struct {
@@ -316,11 +397,20 @@ type boundedBuffer struct {
 func (b *boundedBuffer) Write(data []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.limit == 0 {
+		return len(data), nil
+	}
 	b.data = append(b.data, data...)
 	if len(b.data) > b.limit {
 		b.data = append([]byte(nil), b.data[len(b.data)-b.limit:]...)
 	}
 	return len(data), nil
+}
+
+func (b *boundedBuffer) disable() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.limit, b.data = 0, nil
 }
 
 func (b *boundedBuffer) String() string {

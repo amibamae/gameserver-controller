@@ -337,7 +337,15 @@ func recordOpenedStream(file *os.File, target streamTarget, discard ...string) e
 func (b *FileServerBackupTransferBroker) invocationVerifier(
 	issue *streamIssue, expectation ServerBackupStreamExpectation,
 ) func() error {
-	return func() error { return b.verifyInvocationStream(issue, expectation) }
+	return func() error {
+		if issue.operation.OperationType != "server.restore" {
+			return b.verifyInvocationStream(issue, expectation)
+		}
+		if b == nil || !restoreReadbackStep(issue.operation, issue.step, expectation, protocolstate.StepRunning) {
+			return errors.New("running restore storage readback and exact expectation are required")
+		}
+		return b.verifyMeasuredInvocationStream(issue, expectation)
+	}
 }
 
 // abandon closes every stream opened so far, then removes the staging paths

@@ -54,29 +54,33 @@ which optional capabilities are not claimed.
 | Independent implementability | Rust consumer described in the interoperability plan; limited profile, not full controller | Ensure a human can implement the contract from the pinned package without consulting Go or AI; review examples, public fixtures, error semantics and transport bindings. Independent implementation is welcome but not mandatory. |
 | Compatibility and release | No stable release authorized by this assessment | Verify exact-version negotiation and recovery, review breaking changes and migrate or safely suspend old operations, prepare immutable package, review release notes and obtain my approval. |
 
-## Evidence added on main through 5240416e
+## Evidence added on main through a858b38c
 
 - Package validation passed for 168 schemas, 145 examples, and 193 fixtures. With Git configured to convert working-tree files to CRLF, a fresh export after the checkout fix preserved LF in all 363 schema, fixture, and manifest JSON files. The Go validator regenerated the exact published manifest. [PR #628](https://github.com/amibamae/gameserver-controller/pull/628)
-- A normally built controller suspends a scripted interrupted create when its persisted operation names an unavailable older protocol. It retains the recorded contract, server lock and capacity reservation and makes no further provider calls. Controller builds for two different protocol packages still need a compatibility run. [PR #626](https://github.com/amibamae/gameserver-controller/pull/626)
+- Two separately built controller test executables embed different protocol packages. The first accepts provision and is interrupted during create. The second reopens the same bbolt store, preserves the accepted request and fingerprint, exact create input, adapter capability, server lock, and capacity reservation, and suspends before another provider call. The alternate build uses a synthetic version namespace for the candidate schemas. [PR #640](https://github.com/amibamae/gameserver-controller/pull/640), [AMD64 test log](https://github.com/amibamae/gameserver-controller/actions/runs/48434887411/job/148770929627)
 - A restarted controller restores the pending provision lock before admitting new work. It rejects a competing request for the same server, accepts an unrelated definition, and discovers and completes the original provision with one provider create. [PR #627](https://github.com/amibamae/gameserver-controller/pull/627)
-- The running-controller checklist still needs backup, restore and destroy. The streamed backup branch depends on the local process transport. The profile decisions and stable release still require owner sign-off. [Transport PR #601](https://github.com/amibamae/gameserver-controller/pull/601)
+- The published management submit-decision vector includes expired-key cases for both routes. The restarted controller rejects a modeled expired key for define and per-server start without recording another operation. For an opted-out start, the handler refuses the unsupported operation before checking replay. [PR #598](https://github.com/amibamae/gameserver-controller/pull/598), [PR #603](https://github.com/amibamae/gameserver-controller/pull/603), [PR #610](https://github.com/amibamae/gameserver-controller/pull/610)
+- After losing the acceptance response for define, a client using a rotated key for the same actor recovers the original operation URL after restart. A changed request with the same idempotency key receives a conflict. This proves lost-response recovery for define. [PR #584](https://github.com/amibamae/gameserver-controller/pull/584)
+- With a start reply withheld after the execution unit starts, a restarted controller inspects the exact unit, verifies readiness for the new runtime, and completes without dispatching a second start. [PR #630](https://github.com/amibamae/gameserver-controller/pull/630)
+- The bounded local process transport landed with scripted tests for negotiation, transfer in both directions, and session cleanup. [PR #601](https://github.com/amibamae/gameserver-controller/pull/601)
+- Normal startup registers streamed backup when the reference profile opts in. A new controller resumes the original operation from a committed upload, reads back the exact version, and verifies the backup without another upload. Same-length corrupt bytes fail verification. Backup submission and replay also enforce the exact server and environment write scope. [PR #632](https://github.com/amibamae/gameserver-controller/pull/632)
+
+- Restore component tests select a durable verified backup, reopen bbolt and exact staged readback bytes, and retry a read interrupted before its reply. Wrong-version or corrupt staging blocks the game write. Only the active storage read receives the current trusted read-only references. [PR #634](https://github.com/amibamae/gameserver-controller/pull/634), [PR #635](https://github.com/amibamae/gameserver-controller/pull/635), [PR #636](https://github.com/amibamae/gameserver-controller/pull/636), [PR #639](https://github.com/amibamae/gameserver-controller/pull/639)
+- Destroy component tests select the completed offline result for the exact current instance, generation, and trusted storage scope. A backup verified by the workflow permits one scripted destroy. A same-length corrupt readback blocks the destroy plan before approval or hosting. [PR #637](https://github.com/amibamae/gameserver-controller/pull/637), [PR #638](https://github.com/amibamae/gameserver-controller/pull/638)
 
 ## Concrete follow-up work
 
-1. Extend the published management submit-decision fixture with expired-key
-   cases for both authorized routes. The existing operation-level expired-key
-   fixture covers tombstone behavior; the new Go evaluator regression test
-   checks the HTTP decision mapping. Also test the actual handler and
-   unauthorized/unsupported precedence. Regenerate the manifest with the
-   repository command and update independent consumers where applicable.
-2. Verify lost acceptance-response handling through the management API:
-   known reference polling, replay with identical actor/key/request when
-   reference is unknown, changed request conflict, tombstone rejection and
-   denial after authorization changes. Assert no duplicate side effects.
-3. Build the minimal composition using the existing scripted adapters and
-   workflow definitions, not production fake adapters. Exercise durable
-   acceptance, dispatch and results through the controller boundary, including
-   crash recovery, queue saturation, retries and uncertain effects.
+1. Finish the reference composition by integrating restore and destroy.
+   Use scripted adapters through normal controller startup. Verify durable
+   acceptance, results, interruption recovery, and destroy → recreate →
+   restore from a verified backup. Include define, provision, start, stop,
+   and backup in the exact candidate's verification.
+2. Repeat the cross-build protocol recovery check on the exact release
+   candidate. Verify that the accepted contract and provider intent survive
+   restart and that an unavailable recorded protocol safely suspends.
+3. Resolve the open applicability decisions in the
+   [reference profile](PROTOCOL_1_0_PROFILE.md) with the owner, including
+   any game-adapter duties that require implementation or a scope decision.
 4. Record the evidence at the exact candidate commit. Review the mandatory
    conformance groups, including readiness, storage integrity, destructive
    approvals, isolation and privacy. Keep missing or failing requirements

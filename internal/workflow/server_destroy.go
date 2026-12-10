@@ -18,11 +18,12 @@ const (
 	destroyVerifyInstanceStep  = "verify-instance-absence"
 )
 
-// ServerDestroyProfile contains trusted execution references selected from
-// controller-owned deployment metadata. Client parameters cannot choose the
-// unit inspected before destruction.
+// ServerDestroyProfile contains trusted runtime and storage policy selected
+// from controller-owned deployment metadata.
 type ServerDestroyProfile struct {
-	UnitRef json.RawMessage
+	UnitRef                  json.RawMessage
+	StorageAdapterID         string
+	StorageVersioningEnabled bool
 }
 
 // ServerDestroyProfileResolver resolves the exact configured runtime unit for

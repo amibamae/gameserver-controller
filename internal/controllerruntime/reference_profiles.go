@@ -28,6 +28,9 @@ type referenceProfile struct {
 	execution string
 	unit      referenceResource
 	provision workflow.ServerProvisionProfile
+	// backup is nil unless lifecycle.reference.backup is configured.
+	backup        *workflow.ServerBackupProfile
+	backupStorage *referenceBackupStorage
 }
 
 type referenceResource struct {
@@ -76,7 +79,7 @@ func newReferenceProfiles(runtime *Runtime, value config.Config, manifest *relea
 		}
 		profile, err := buildReferenceProfile(runtime, value, server, &capacity)
 		if err == nil {
-			profile.provision.GameReleaseDescription, err = referenceReleaseDescription(manifest, server.Adapters.Game, profile.provision.GameReleaseID)
+			err = profile.bindReferenceRelease(manifest)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("server %s lifecycle.reference: %w", server.ID, err)
@@ -104,6 +107,10 @@ func buildReferenceProfile(runtime *Runtime, value config.Config, server config.
 	if err := validateReferenceAdapters(runtime, value, server); err != nil {
 		return referenceProfile{}, err
 	}
+	storage, err := loadReferenceBackupStorage(runtime, value, server)
+	if err != nil {
+		return referenceProfile{}, err
+	}
 	unit := referenceResource{Adapter: server.Adapters.Execution, Environment: server.EnvironmentID, Kind: "systemd-unit", ID: settings.UnitID}
 	profile, err := referenceProvisionProfile(settings, unit)
 	if err != nil {
@@ -112,7 +119,7 @@ func buildReferenceProfile(runtime *Runtime, value config.Config, server config.
 	if err := validateReferenceInputs(runtime, server, profile); err != nil {
 		return referenceProfile{}, err
 	}
-	return referenceProfile{server: server, release: settings.ReleaseChannel, execution: settings.ExecutionProfile, unit: unit, provision: profile}, nil
+	return referenceProfile{server: server, release: settings.ReleaseChannel, execution: settings.ExecutionProfile, unit: unit, provision: profile, backupStorage: storage}, nil
 }
 
 func referenceProvisionProfile(settings config.ReferenceLifecycle, unit referenceResource) (workflow.ServerProvisionProfile, error) {
@@ -356,6 +363,9 @@ func (p *referenceProfiles) checkRecordedStep(ctx context.Context, record store.
 	if record.OperationType == "server.provision" {
 		return p.checkRecordedProvision(record, step, profile)
 	}
+	if record.OperationType == "server.backup" {
+		return profile.checkRecordedBackup(stored.Record, record)
+	}
 	return profile.checkRecordedRuntime(stored.Record, record)
 }
 
@@ -363,7 +373,7 @@ func (p *referenceProfiles) profileForRecordedOperation(ctx context.Context, ser
 	switch operationType {
 	case "server.provision":
 		return p.forServer(ctx, server)
-	case "server.start", "server.stop":
+	case "server.start", "server.stop", "server.backup":
 		return p.deployedProfile(ctx, server)
 	default:
 		return referenceProfile{}, ErrUnsupportedOperation
@@ -380,6 +390,8 @@ func (p referenceProfile) allowsStepAdapter(step store.OperationStep) bool {
 		return step.AdapterID == adapters.Execution
 	case adapter.CategoryGame:
 		return step.AdapterID == adapters.Game
+	case adapter.CategoryStorage:
+		return step.AdapterID == adapters.Storage
 	default:
 		return false
 	}

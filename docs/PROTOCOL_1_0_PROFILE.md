@@ -2,7 +2,7 @@
 
 **Status:** draft for the 1.0.0 release candidate. This is the profile statement that [PROTOCOL_STABILIZATION.md](PROTOCOL_STABILIZATION.md) ("Document which requirements apply to each profile and which optional capabilities are not claimed") and [CONFORMANCE_EVIDENCE.md](CONFORMANCE_EVIDENCE.md) (`n/a` rows) refer to. Verify every pin below again on the exact candidate commit.
 
-It adds no protocol behaviour. Each limit below is something the protocol already allows, and each one is pinned to a test of the controller's rejection.
+It adds no protocol behaviour. Each limit below is something the protocol already allows. Each unsupported feature is refused explicitly and pinned to a test of that refusal.
 
 ## Claimed profile
 
@@ -27,9 +27,9 @@ L74's safety clauses still apply: cancellation never implies rollback, and an un
 
 Rows L59, L64 and L74 are `n/a` for this profile on the owner's decision in #594. The post-1.0 cancellation design is parked on branch `claude/post-1.0-cancellation-protocol` (`docs/POST_1_0_CANCELLATION.md` there). It is not part of 1.0.0.
 
-## Proposed not applicable: awaiting owner sign-off
+## Not applicable: signed off by the owner
 
-These rows stay `n/a (proposed)` in CONFORMANCE_EVIDENCE.md until the owner signs them off here.
+The owner signed these rows off as not applicable to the 1.0.0 reference profile on 2026-12-10.
 
 | Row | Requirement | Reason |
 |---|---|---|
@@ -38,9 +38,12 @@ These rows stay `n/a (proposed)` in CONFORMANCE_EVIDENCE.md until the owner sign
 | L147 | Client never assumes a request timeout means failure | Same as L146. |
 | L150 | Local authentication by operating-system peer identity | The local-socket profile is optional (`protocol/management-api/authentication.md:13`). The controller serves only TLS over TCP with bearer authentication; loopback TCP still needs a token. |
 
-**Owner sign-off:** _not yet given._
+**Owner sign-off:** given 2026-12-10 for L92, L146, L147 and L150.
 
-## Not decided here
+## Scope decisions for 1.0.0
 
-- **L93 (configure digest) and L140 (restore archive-path safety)** are game-adapter duties. Main ships no real game adapter. They need either an adapter implementation or a separate owner decision. This statement does not mark them `n/a`.
-- **Capability discovery.** `GET /v1/capabilities` lists adapter descriptors only. A client learns that cancellation, events or `server.recover` are unsupported from the 501 or 422 answer, not from discovery.
+The owner made these decisions on 2026-12-10. They add no protocol behaviour.
+
+- **Game-adapter duties: L93 (configure digest) and L140 (restore archive-path safety).** The controller core does not claim them. They are duties of a game adapter that advertises `game.configure` or performs restore extraction. Main ships no real game adapter, and no non-test code dispatches `game.configure`. An adapter that claims these capabilities must pass L93 and L140 itself.
+- **Installation validation (part of L95).** `game.validate_installation` is not a separate step of any 1.0.0 operation, and no non-test code dispatches it. The controller relies on the install result instead: an `installed` or `already_installed` result must carry exactly one `verified` result per pinned artifact, with the pinned checksum as both expected and observed (`internal/workflow/server_provision_release_pins.go`). A contradictory or unknown install result stops the operation for an operator without retry (`internal/controllerruntime/runtime_reference_install_test.go:TestReferenceControllerRejectsContradictoryAlreadyInstalled`). L95 stays partial for the validation and configuration clauses.
+- **Capability discovery.** It is unchanged for 1.0.0. `GET /v1/capabilities` lists adapter descriptors only. A client learns that cancellation, events or `server.recover` are unsupported from the 501 or 422 answer, as overview section 3 defines.

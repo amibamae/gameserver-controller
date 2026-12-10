@@ -34,6 +34,7 @@ type restorePlanTestFixture struct {
 	execution           *fakeadapter.Scripted
 	gameScript          *fakeadapter.Scripted
 	operationStore      *store.BoltStore
+	storePath           string
 	workflow            *ServerRestoreWorkflow
 	profile             ServerRestoreProfile
 	authorizer          *countingServerRestoreAuthorizer
@@ -92,7 +93,8 @@ func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
 			t.Fatal(err)
 		}
 	}
-	operationStore, err := store.OpenBolt(filepath.Join(t.TempDir(), "controller.db"))
+	storePath := filepath.Join(t.TempDir(), "controller.db")
+	operationStore, err := store.OpenBolt(storePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +105,7 @@ func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
 	objectRef := json.RawMessage(`{"adapter_id":"storage.fake","storage_profile_id":"test-storage","environment_id":"staging","container":"backups","key":"start-test/world.tar","version_id":"v1"}`)
 	backupBytes := "x"
 	backupDigest := sha256.Sum256([]byte(backupBytes))
-	manifest := json.RawMessage(`{"manifest_version":"1","backup_id":"backup-1","server_id":"start-test","environment_id":"staging","data_generation_id":"generation-source","created_at":"2026-11-08T10:00:00Z","source_operation_id":"backup-op","game":{"adapter_id":"game.paper","name":"Paper","version":"1.21.4"},"consistency":{"mode":"offline","evidence":"stopped"},"objects":[{"object_ref":` + string(objectRef) + `,"size_bytes":1,"checksum_algorithm":"sha256","checksum":"` + hex.EncodeToString(backupDigest[:]) + `"}]}`)
+	manifest := json.RawMessage(`{"manifest_version":"2","backup_id":"backup-1","server_id":"start-test","environment_id":"staging","data_generation_id":"generation-source","created_at":"2026-11-08T10:00:00Z","source_operation_id":"backup-1","source_instance_ref":` + startTestInstance + `,"game":{"adapter_id":"game.paper","name":"Paper","version":"1.21.4"},"consistency":{"mode":"offline","evidence":"stopped"},"objects":[{"object_ref":` + string(objectRef) + `,"size_bytes":1,"checksum_algorithm":"sha256","checksum":"` + hex.EncodeToString(backupDigest[:]) + `"}]}`)
 	backupResult := json.RawMessage(`{"outcome_summary":"Verified backup","operation_type":"server.backup","affected_resources":[],"completed_steps":[],"failed_steps":[],"warnings":[],"unresolved_conditions":[],"audit_event_ids":[],"partial":false,"operation_data":{"backup_id":"backup-1","environment_id":"staging","data_generation_id":"generation-source","manifest":` + string(manifest) + `,"verified_at":"2026-11-08T10:00:00Z","final_lifecycle_state":"stopped"}}`)
 	release := json.RawMessage(`{"game_adapter_id":"game.paper","game_name":"Paper","release_id":"paper-1","game_version":"1.21.4","targets":[{"os_family":"linux","architecture":"x86_64"}],"artifacts":[{"artifact_id":"server-jar","artifact_uri":"https://example.invalid/paper.jar","checksum":{"algorithm":"sha256","digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}],"runtime_requirements":[{"runtime_id":"java","version_requirement":"21"}],"configuration_schema_uri":"https://example.invalid/config.schema.json","configuration_schema_checksum":{"algorithm":"sha256","digest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"data_format":{"format_id":"paper-world","version":"1"},"required_execution_capabilities":["systemd"]}`)
 	profile := ServerRestoreProfile{ProfileID: "profile-1", GameReleaseID: "paper-1", GameAdapterID: "game.paper", GameVersion: "1.21.4",
@@ -111,8 +113,15 @@ func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
 		StorageProfileID: "test-storage", StorageAdapterID: "storage.fake", StorageVersioningEnabled: true, TargetDataKnownEmpty: true,
 		UnitRef: json.RawMessage(startTestUnit), ReadinessCheckSetID: "paper.checks", RequiredReadinessChecks: readiness}
 	authorizer := &countingServerRestoreAuthorizer{}
+	seedStoredRestoreBackup(t, operationStore, version, backupResult)
+	operationStore = reopenRestoreTestStore(t, operationStore, storePath)
+	backupSource, err := NewStoredRestoreBackupResolver(operationStore, schemas,
+		staticServerRestoreBackupResolver{object: objectRef, data: backupBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
 	workflow, err := NewServerRestoreWorkflow(operationStore, registry, schemas, staticServerRestoreProfileResolver{profile},
-		staticServerRestoreBackupResolver{result: backupResult, object: objectRef, data: backupBytes}, authorizer, time.Minute)
+		backupSource, authorizer, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +132,7 @@ func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
 		execution:      execution,
 		gameScript:     gameScript,
 		operationStore: operationStore,
+		storePath:      storePath,
 		workflow:       workflow,
 		profile:        profile,
 		authorizer:     authorizer,
