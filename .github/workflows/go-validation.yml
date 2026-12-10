@@ -64,6 +64,10 @@ jobs:
         run: go test -count=1 -v ./internal/pilothandoff/
       - name: Verify reference controller lifecycle and restart
         run: go test ./internal/controllerruntime -run '^TestReferenceController(RestartReconcilesCreatedVM|Lifecycle)$' -count=1 -v
+      - name: Verify recovery across embedded protocol packages
+        env:
+          GSC_TEST_CROSS_PROTOCOL_BUILDS: "1"
+        run: go test ./internal/controllerruntime -run '^TestReferenceControllerSuspendsInterruptedCreateAcrossProtocolBuilds$' -count=1 -v
       - name: Test packages
         run: go test -count=1 ./...
       - name: Build packages
