@@ -1,15 +1,26 @@
 package controllerruntime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httputil"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/config"
+	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 	"github.com/amibamae/gameserver-controller/internal/workflow"
 )
@@ -164,5 +175,260 @@ func TestProcessStreamSocketRootMustBeAbsolute(t *testing.T) {
 	_, err := config.Load(f.configPath)
 	if err == nil || !strings.Contains(err.Error(), "stream_socket_root must be absolute when set") {
 		t.Fatalf("Load error = %v", err)
+	}
+}
+
+const referenceWasabiVersion = "test-object-version-1"
+
+func referenceWasabiConfig(t *testing.T, text, processStorage string) string {
+	t.Helper()
+	return replaceReferenceConfig(t, text, processStorage, `  - id: storage.reference
+    category: storage
+    implementation: wasabi
+    secret_refs:
+      access_key_id:
+        secret_ref: systemd-credential://test-storage-access-id
+        purpose: Synthetic storage access ID
+        permission_scope: [storage.backup.read, storage.backup.write]
+      secret_access_key:
+        secret_ref: systemd-credential://test-storage-access-key
+        purpose: Synthetic storage access key
+    wasabi:
+      storage_profile_id: storage.reference
+      environment_id: staging
+      container: reference-backups
+      key_prefix: reference-paper/
+      region: us-west-1
+      endpoint_url: https://backup.invalid
+      max_object_bytes: 4096
+      require_version_ids: true`)
+}
+
+func TestReferenceWasabiBackupRequiresCompatibleStorage(t *testing.T) {
+	f := prepareReferenceFixture(t)
+	text := referenceWasabiConfig(t, f.configText(t, false), "  - {id: "+referenceStorage+", category: storage}")
+	for _, tc := range []struct {
+		name, old, replacement, refusal string
+	}{
+		{"matching profile", "max_object_bytes: 4096", "max_object_bytes: 4096", ""},
+		{"different identity", "storage_profile_id: storage.reference", "storage_profile_id: other", "Wasabi backup storage must match the server environment, storage profile ID, container and backup key prefix"},
+
+		{"different container", "      container: reference-backups", "      container: different-backups", "Wasabi backup storage must match the server environment, storage profile ID, container and backup key prefix"},
+		{"different prefix", "key_prefix: reference-paper/", "key_prefix: another-server/", "Wasabi backup storage must match the server environment, storage profile ID, container and backup key prefix"},
+		{"read only", "[storage.backup.read, storage.backup.write]", "[storage.backup.read]", "configured Wasabi backup credential scope must allow both backup read and write"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value := f.load(t, replaceReferenceConfig(t, text, tc.old, tc.replacement))
+			server := value.Servers[0]
+			storage, err := referenceWasabiBackupStorage(value.Adapters[3], server, "reference-backups")
+			if tc.refusal != "" {
+				if err == nil || err.Error() != tc.refusal || storage != nil {
+					t.Fatalf("storage = %v, error = %v, want %q", storage != nil, err, tc.refusal)
+				}
+				return
+			}
+			if err != nil || storage == nil {
+				t.Fatalf("configured Wasabi access refused: %v", err)
+			}
+		})
+	}
+}
+
+func TestReferenceWasabiBackupReferencesAreScopedToActiveStorageStep(t *testing.T) {
+	for _, capability := range []struct{ action, scope, target string }{
+		{"storage.object.put", "storage.backup.write", "target"},
+		{"storage.object.get", "storage.backup.read", "object_ref"},
+	} {
+		t.Run(capability.action, func(t *testing.T) {
+			profile := referenceBackupTestProfile()
+			profile.backupStorage = &referenceBackupStorage{refs: [2]config.SecretReference{
+				{SecretRef: "systemd-credential://test-storage-access-id", Purpose: "Synthetic ID", VersionRef: "v2"},
+				{SecretRef: "systemd-credential://test-storage-access-key", Purpose: "Synthetic key"},
+			}}
+			profiles := &referenceProfiles{servers: map[string]referenceProfile{referenceServer: profile}}
+			w := referenceBackupWorkflow{guard: referenceDispatchGuard{profiles: profiles}}
+			target := referenceDocument{"adapter_id": referenceStorage, "storage_profile_id": referenceStorage, "environment_id": referenceEnvironment,
+				"container": "reference-backups", "key": referenceServer + "/backup-1/world"}
+			record, step := runningReferenceStorageTestStep(t, capability.action, capability.target, target)
+			refs, err := w.SecretReferencesForStep(t.Context(), record, step)
+			want := []adapter.SecretReference{
+				{SecretRef: "systemd-credential://test-storage-access-id", Purpose: "Synthetic ID", VersionRef: "v2", PermissionScope: []string{capability.scope}},
+				{SecretRef: "systemd-credential://test-storage-access-key", Purpose: "Synthetic key", PermissionScope: []string{capability.scope}},
+			}
+			if err != nil || !reflect.DeepEqual(refs, want) {
+				t.Fatalf("scope did not match %s: %v", capability.scope, err)
+			}
+			assertReferenceBackupRefusesOtherStorage(t, w, record, step, capability.target, target)
+		})
+	}
+}
+
+func runningReferenceStorageTestStep(t *testing.T, capability, field string, target referenceDocument) (store.OperationRecord, store.OperationStep) {
+	t.Helper()
+	step := store.OperationStep{
+		StepID: "storage", Status: protocolstate.StepRunning, Attempt: 1,
+		AdapterID: referenceStorage, CapabilityName: capability, CapabilityVersion: "1",
+		Input: json.RawMessage("{}"), ResolvedInput: referenceJSON(t, referenceDocument{field: target}),
+	}
+	record := store.OperationRecord{
+		OperationID: "backup-1", OperationType: "server.backup", Status: protocolstate.OperationRunning,
+		Target:        store.OperationTarget{ServerID: referenceServer, EnvironmentID: referenceEnvironment},
+		CurrentStepID: &step.StepID, Steps: []store.OperationStep{step},
+	}
+	return record, step
+}
+
+func assertReferenceBackupRefusesOtherStorage(t *testing.T, w referenceBackupWorkflow, record store.OperationRecord, step store.OperationStep, field string, target referenceDocument) {
+	t.Helper()
+	for name, value := range map[string]string{
+		"adapter_id": "storage.other", "environment_id": "unused-production", "storage_profile_id": "other",
+		"container": "other-backups", "key": referenceServer + "/other-backup/world",
+	} {
+		t.Run(name, func(t *testing.T) {
+			other := maps.Clone(target)
+			other[name] = value
+			changedRecord, changedStep := runningReferenceStorageTestStep(t, step.CapabilityName, field, other)
+			assertReferenceWasabiRefused(t, w, changedRecord, changedStep, "Wasabi backup references require the configured storage and backup object")
+		})
+	}
+	stale := step
+	stale.Attempt++
+	assertReferenceWasabiRefused(t, w, record, stale, "Wasabi backup references require the exact running step and no request-supplied references")
+	step.CapabilityName = "storage.object.delete"
+	if refs, err := w.SecretReferencesForStep(t.Context(), record, step); len(refs) != 0 || err != nil {
+		t.Fatalf("unrelated capability received references or an error: %v", err)
+	}
+	record.RequestSnapshot.SecretRefs = []store.SecretReference{{SecretRef: "systemd-credential://untrusted"}}
+	assertReferenceWasabiRefused(t, w, record, record.Steps[0], "Wasabi backup references require the exact running step and no request-supplied references")
+}
+
+func assertReferenceWasabiRefused(t *testing.T, w referenceBackupWorkflow, record store.OperationRecord, step store.OperationStep, reason string) {
+	t.Helper()
+	if refs, err := w.SecretReferencesForStep(t.Context(), record, step); len(refs) != 0 || err == nil || err.Error() != reason {
+		t.Fatalf("references returned = %t, error = %v, want %q", len(refs) > 0, err, reason)
+	}
+}
+
+func TestReferenceControllerVerifiesWasabiBackupAcrossRestart(t *testing.T) {
+	requireReferenceLocalStreams(t)
+	f := prepareReferenceFixture(t)
+	root := privateReferenceStreamRoot(t)
+	text := referenceWasabiConfig(t, f.backupConfigText(t, root), f.processAdapterYAML(t, referenceStorage, "storage", false)+referenceStreamRootYAML(root))
+	writeReferenceWasabiTestCredentials(t, f.credentials)
+	storage := fakeReferenceWasabiTransport(t)
+	controller := f.openConfig(t, text)
+	cleanupReferenceController(t, controller)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	controller.StartRunner(ctx, func(message string, fields map[string]any) { t.Logf("runner: %s %v", message, fields) })
+	provisionReferenceBackupServer(t, ctx, controller)
+	if err := controller.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := f.openConfig(t, text)
+	cleanupReferenceController(t, before)
+	uploaded := advanceReferenceBackupToUpload(t, ctx, before)
+	assertReferenceUploadCheckpoint(t, before, uploaded)
+	if err := before.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restarted := f.openConfig(t, text)
+	cleanupReferenceController(t, restarted)
+	restarted.StartRunner(ctx, nil)
+	backup := waitReferenceOperation(t, ctx, restarted, uploaded.OperationID)
+	assertReferenceUpgradeIdentity(t, uploaded, backup)
+	assertReferenceBackupResult(t, restarted, backup)
+	storage.assertVerified(t, backup)
+}
+
+func writeReferenceWasabiTestCredentials(t *testing.T, directory string) {
+	t.Helper()
+	for name, content := range map[string]string{
+		"test-storage-access-id": strings.Repeat("x", 20), "test-storage-access-key": strings.Repeat("y", 40),
+	} {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type referenceWasabiTransport struct {
+	mu   sync.Mutex
+	key  string
+	body []byte
+	gets int
+}
+
+func fakeReferenceWasabiTransport(t *testing.T) *referenceWasabiTransport {
+	t.Helper()
+	storage := &referenceWasabiTransport{}
+	previous := http.DefaultClient
+	// Keep the actual Wasabi and AWS client path, with no network transport.
+	// This test is serial, and controller cleanup runs before restoring the client.
+	http.DefaultClient = &http.Client{Transport: storage}
+	t.Cleanup(func() { http.DefaultClient = previous })
+	return storage
+}
+
+func (s *referenceWasabiTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.URL.Scheme != "https" || request.URL.Host != "backup.invalid" ||
+		!strings.Contains(request.Header.Get("Authorization"), "Credential="+strings.Repeat("x", 20)+"/") {
+		return nil, errors.New("unexpected or unsigned synthetic storage request")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var body []byte
+	switch request.Method {
+	case http.MethodPut:
+		if err := s.put(request); err != nil {
+			return nil, err
+		}
+	case http.MethodGet:
+		if s.key != request.URL.Path || request.URL.Query().Get("versionId") != referenceWasabiVersion {
+			return nil, errors.New("synthetic download did not request the exact stored version")
+		}
+		s.gets++
+		body = s.body
+	default:
+		return nil, errors.New("unexpected synthetic storage method")
+	}
+	response := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: int64(len(body)),
+		Body: io.NopCloser(bytes.NewReader(body))}
+	response.Header.Set("x-amz-version-id", referenceWasabiVersion)
+	response.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	return response, nil
+}
+
+func (s *referenceWasabiTransport) put(request *http.Request) error {
+	defer request.Body.Close()
+	if s.key != "" {
+		return errors.New("synthetic object uploaded more than once")
+	}
+	var upload io.Reader = request.Body
+	if request.Header.Get("Content-Encoding") == "aws-chunked" {
+		upload = httputil.NewChunkedReader(upload)
+	}
+	body, err := io.ReadAll(io.LimitReader(upload, 4096))
+	if err != nil {
+		return err
+	}
+	s.key, s.body = request.URL.Path, body
+	return nil
+}
+
+func (s *referenceWasabiTransport) assertVerified(t *testing.T, backup store.OperationRecord) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	wantKey := "/reference-backups/" + referenceServer + "/" + backup.OperationID + "/" + referenceBackupDataSet
+	if s.gets != 1 || s.key != wantKey || string(s.body) != referenceBackupWorld {
+		t.Fatalf("storage did not receive one exact PUT and GET: key %q, readbacks %d, bytes %d", s.key, s.gets, len(s.body))
+	}
+	encoded := referenceJSON(t, backup)
+	if bytes.Contains(encoded, []byte("systemd-credential://test-storage-")) {
+		t.Fatal("verified backup persisted storage credential references")
+	}
+	if !bytes.Contains(backup.Result, []byte(referenceWasabiVersion)) {
+		t.Fatal("verified backup did not record the uploaded version")
 	}
 }
