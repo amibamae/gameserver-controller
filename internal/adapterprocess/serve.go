@@ -140,6 +140,9 @@ func (s *server) invoke(message envelope, id string, frame []byte) error {
 	if request.Params.ProtocolVersion != s.protocolVersion {
 		return s.fail(message.ID, codeInvalidParams, "invoke uses a protocol version other than the negotiated one", nil)
 	}
+	if !s.advertises(request.Params.Capability) {
+		return s.fail(message.ID, codeServerError, unsupportedCapabilityMessage, protocolError("adapterprocess.unsupported_capability", "unsupported_capability", unsupportedCapabilityMessage))
+	}
 	callContext, cancel := context.WithDeadline(s.ctx, request.Params.RequestContext.Deadline)
 	defer cancel()
 	streams, err := s.attachLocalStreams(callContext, &request.Params)
@@ -163,6 +166,22 @@ func (s *server) invokeWithLocalStreams(ctx context.Context, request adapter.Inv
 		err = &adapter.InvocationError{MayHaveSideEffects: streams.mutating, Cause: errLocalStreamInterrupted}
 	}
 	return response, err
+}
+
+// unsupportedCapabilityMessage answers an invoke for a capability the adapter
+// does not advertise (protocol/adapters/README.md, step 4).
+const unsupportedCapabilityMessage = "capability is not advertised by this adapter"
+
+// advertises reports whether the descriptor this session returns from
+// adapter.describe lists the capability. Stream capabilities count only when
+// local streams were negotiated.
+func (s *server) advertises(name string) bool {
+	for _, capability := range advertisedDescriptor(s.impl.Descriptor(), s.streamEndpoint != "").Capabilities {
+		if capability.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *server) failInvocation(id json.RawMessage, err error) error {
