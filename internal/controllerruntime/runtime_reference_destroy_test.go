@@ -47,7 +47,8 @@ func TestReferenceControllerDestroysWithAnExactApproval(t *testing.T) {
 	exact := grantReferenceApproval(t, manager, plan)
 
 	before := referenceCallCounts(t, f.dir)
-	assertReferenceDestroyRefused(t, ctx, controller, referenceDestroyRequest(backup.OperationID, ""), approval.ErrApprovalRequired.Error())
+	assertReferenceDestroyRefused(t, ctx, controller, referenceDestroyRequest(backup.OperationID, ""),
+		"server.destroy requires an exact instance, backup profile, verified backup ID, and approval ID")
 	assertReferenceDestroyRefused(t, ctx, controller, referenceDestroyRequest(backup.OperationID, otherApproval), approval.ErrPlanMismatch.Error())
 	if after := referenceCallCounts(t, f.dir); !reflect.DeepEqual(after, before) {
 		t.Fatalf("refused destroy reached adapters: %v -> %v", before, after)
