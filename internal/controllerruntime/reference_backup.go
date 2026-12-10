@@ -96,7 +96,7 @@ func referenceWasabiBackupStorage(profile config.AdapterProfile, server config.S
 	}}
 	for _, ref := range storage.refs {
 		scopes := ref.PermissionScope
-		if len(scopes) > 0 && !(slices.Contains(scopes, backupStorageRead) && slices.Contains(scopes, backupStorageWrite)) {
+		if !slices.Contains(scopes, backupStorageRead) || !slices.Contains(scopes, backupStorageWrite) {
 			return nil, errors.New("configured Wasabi backup credential scope must allow both backup read and write")
 		}
 	}

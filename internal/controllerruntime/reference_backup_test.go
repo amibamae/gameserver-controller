@@ -193,10 +193,11 @@ func referenceWasabiConfig(t *testing.T, text, processStorage string) string {
       access_key_id:
         secret_ref: systemd-credential://test-storage-access-id
         purpose: Synthetic storage access ID
-        permission_scope: [storage.backup.read, storage.backup.write]
+        permission_scope: [storage.backup.write, storage.backup.read]
       secret_access_key:
         secret_ref: systemd-credential://test-storage-access-key
         purpose: Synthetic storage access key
+        permission_scope: [storage.backup.read, storage.backup.write]
     wasabi:
       storage_profile_id: storage.reference
       environment_id: staging
@@ -222,6 +223,8 @@ func TestReferenceWasabiBackupRequiresCompatibleStorage(t *testing.T) {
 		{"different container", "      container: reference-backups", "      container: different-backups", "Wasabi backup storage must match the server environment, storage profile ID, container and backup key prefix"},
 		{"different prefix", "key_prefix: reference-paper/", "key_prefix: another-server/", "Wasabi backup storage must match the server environment, storage profile ID, container and backup key prefix"},
 		{"read only", "[storage.backup.read, storage.backup.write]", "[storage.backup.read]", "configured Wasabi backup credential scope must allow both backup read and write"},
+		{"empty scope", "[storage.backup.read, storage.backup.write]", "[]", "configured Wasabi backup credential scope must allow both backup read and write"},
+		{"omitted scope", "        permission_scope: [storage.backup.read, storage.backup.write]\n", "", "configured Wasabi backup credential scope must allow both backup read and write"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			value := f.load(t, replaceReferenceConfig(t, text, tc.old, tc.replacement))
