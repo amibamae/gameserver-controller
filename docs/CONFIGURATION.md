@@ -107,6 +107,26 @@ A relative `path` resolves against the configuration file's directory. Built-in 
 - `approval_id` names an approval granted locally with `controller-setup approvals grant` for this exact plan: the server, its current instance and data generation, the backup and its storage profile. Planning refuses a request without a matching approval before any adapter call. The controller checks the approval again immediately before the provider call and binds it to the operation, so no other operation can use it.
 - The server must be stopped or failed. Submit and replay need the `server.destroy` scope for the logical server ID and its environment.
 
+### Reference restore
+
+`server.restore` is off unless the reference profile has a `restore` block. It needs the backup block above, because a restore reads a verified `server.backup` of the same server back from its storage adapter:
+
+```yaml
+      reference:
+        # ...
+        backup:
+          # ...
+        restore:
+          compatibility_check_ids: [paper.world-format]
+          restore_check_ids: [paper.level-dat]
+```
+
+- `compatibility_check_ids` lists the checks `game.compatibility.check` must report compatible for the configured release. `restore_check_ids` lists the checks `game.restore` must report passed. Each list has 1-64 unique entries of 1-200 characters.
+- The game adapter must advertise `game.compatibility.check`, `game.restore` and `game.restore.inspect`. Startup fails if it does not.
+- The controller reads each backup object back with `storage.object.get` into private staging, using only the read-scoped storage references, and streams it to `game.restore`. With `wasabi.require_version_ids`, every backup object must carry a version ID.
+- The profile never claims the target data is empty, so every request sets `replace_existing_data: true` and names an `approval_id`. The approval is granted locally with `controller-setup approvals grant` for this exact plan: the server, its current instance and data generation, and the backup. Planning checks only that the request names one. The controller checks the approval immediately before `game.restore` and binds it to the operation. If it does not match, the operation moves to `needs_operator` with `core.safety.precondition_unmet` before any write, after the read and readback steps have run. Grant the approval for the exact plan before submitting.
+- The server must be stopped or failed. `start_after_restore: true` starts the unit and runs the provision readiness checks afterwards. Submit and replay need the `server.restore` scope for the logical server ID and its environment.
+
 ### Signed release manifest
 
 A reference profile takes its artifact pins only from a signed release manifest. It never takes them from an adapter's own `game.release.describe` output. Configure the manifest and the keys allowed to sign it:

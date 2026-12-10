@@ -76,6 +76,9 @@ var referenceCapabilities = map[string][]referenceFixtureCapability{
 		{"game.backup.prepare", "game:backup-prepare", "", "1", true},
 		{"game.backup.capture", "game:backup-capture", "", "1", true},
 		{"game.backup.validate", "game:backup-validate", "", "1", false},
+		{"game.compatibility.check", "game:compatibility-check", "", "1", false},
+		{"game.restore", "game:restore", "", "1", true},
+		{"game.restore.inspect", "game:restore-inspect", "game:restore-output", "1", false},
 	},
 	referenceStorage: {
 		{"storage.object.put", "storage:object-put", "", "1", true},

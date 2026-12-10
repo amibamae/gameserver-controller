@@ -2,7 +2,6 @@ package controllerruntime
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -66,7 +65,7 @@ func TestReferenceControllerDestroysWithAnExactApproval(t *testing.T) {
 	if unused, err := controller.Store.GetDestructiveApproval(otherApproval); err != nil || unused.BoundOperationID != "" {
 		t.Fatalf("mismatched approval was bound to %q, %v", unused.BoundOperationID, err)
 	}
-	assertReferenceDestroyReplayAfterRestart(t, f, text, controller, destroyed)
+	assertReferenceReplayAfterRestart(t, f, text, controller, destroyed)
 }
 
 func referenceDestroyRequest(backupID, approvalID string) referenceDocument {
@@ -112,33 +111,4 @@ func referenceCallCapabilities(t *testing.T, directory, category, capability str
 		}
 	}
 	return count
-}
-
-// assertReferenceDestroyReplayAfterRestart reopens the controller over the
-// same store and replays the identical request. The replay returns the
-// recorded outcome without calling an adapter.
-func assertReferenceDestroyReplayAfterRestart(t *testing.T, f referenceFixture, text string, first *Runtime, original store.OperationRecord) {
-	t.Helper()
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
-	}
-	before := referenceCallCounts(t, f.dir)
-	restarted := f.openConfig(t, text)
-	cleanupReferenceController(t, restarted)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	var request referenceDocument
-	if err := json.Unmarshal(original.RequestSnapshot.Parameters, &request); err != nil {
-		t.Fatal(err)
-	}
-	replay, replayed, err := acceptReferenceOperation(t, ctx, restarted, "server.destroy", request)
-	if err != nil || !replayed || replay.Record.OperationID != original.OperationID {
-		t.Fatalf("restarted destroy replay = id %q, replayed %v, error %v; want %q", replay.Record.OperationID, replayed, err, original.OperationID)
-	}
-	if replay.Record.Status != protocolstate.OperationSucceeded || !reflect.DeepEqual(replay.Record.Result, original.Result) {
-		t.Fatalf("restarted replay returned a different outcome: %s %s", replay.Record.Status, replay.Record.Result)
-	}
-	if after := referenceCallCounts(t, f.dir); !reflect.DeepEqual(after, before) {
-		t.Fatalf("replay after restart called adapters: %v -> %v", before, after)
-	}
 }

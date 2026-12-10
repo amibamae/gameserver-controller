@@ -1,0 +1,44 @@
+package config
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const referenceRestoreYAML = `        restore:
+          compatibility_check_ids: [world.format]
+          restore_check_ids: [world.loaded, level-dat]
+`
+
+func TestParseReferenceRestore(t *testing.T) {
+	parsed, err := Parse(strings.NewReader(referenceBackupConfig(backupStagingYAML) + referenceRestoreYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &ReferenceRestore{CompatibilityCheckIDs: []string{"world.format"}, RestoreCheckIDs: []string{"world.loaded", "level-dat"}}
+	if got := parsed.Servers[1].Lifecycle.Reference.Restore; !reflect.DeepEqual(got, want) {
+		t.Fatalf("restore = %+v, want %+v", got, want)
+	}
+}
+
+func TestValidateRejectsInvalidReferenceRestore(t *testing.T) {
+	const label = "lifecycle.reference.restore"
+	withBackup := referenceBackupConfig(backupStagingYAML) + referenceRestoreYAML
+	for _, tc := range []struct {
+		name, input, old, replacement, want string
+	}{
+		{"no backup", validConfig + referenceLifecycleYAML + referenceRestoreYAML, "", "", label + " requires backup"},
+		{"no compatibility checks", withBackup, "[world.format]", "[]", label + ".compatibility_check_ids must list 1-64 check IDs"},
+		{"blank restore check", withBackup, "[world.loaded, level-dat]", "[world.loaded, ' ']", label + ".restore_check_ids entries must be 1-200 characters"},
+		{"repeated restore check", withBackup, "[world.loaded, level-dat]", "[world.loaded, world.loaded]", label + ".restore_check_ids must not repeat a check ID"},
+		{"too many checks", withBackup, "[world.format]", "[" + strings.Repeat("a,", 64) + "b]", label + ".compatibility_check_ids must list 1-64 check IDs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse(strings.NewReader(strings.Replace(tc.input, tc.old, tc.replacement, 1)))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Parse error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

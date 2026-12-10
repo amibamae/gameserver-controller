@@ -33,6 +33,8 @@ type referenceProfile struct {
 	backupStorage *referenceBackupStorage
 	// destroy is nil unless lifecycle.reference.allow_destroy is set.
 	destroy *workflow.ServerDestroyProfile
+	// restore is nil unless lifecycle.reference.restore is set.
+	restore *workflow.ServerRestoreProfile
 }
 
 type referenceResource struct {
@@ -85,6 +87,9 @@ func newReferenceProfiles(runtime *Runtime, value config.Config, manifest *relea
 		}
 		if err == nil {
 			err = profile.bindReferenceDestroy(runtime, value)
+		}
+		if err == nil {
+			err = profile.bindReferenceRestore(runtime, value)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("server %s lifecycle.reference: %w", server.ID, err)
@@ -365,23 +370,25 @@ func (p *referenceProfiles) checkRecordedStep(ctx context.Context, record store.
 	if !profile.allowsStepAdapter(step) {
 		return errors.New("the recorded step's adapter is not configured for its category and server environment")
 	}
-	if record.OperationType == "server.provision" {
+	switch record.OperationType {
+	case "server.provision":
 		return p.checkRecordedProvision(record, step, profile)
-	}
-	if record.OperationType == "server.backup" {
+	case "server.backup":
 		return profile.checkRecordedBackup(stored.Record, record)
-	}
-	if record.OperationType == "server.destroy" {
+	case "server.destroy":
 		return profile.checkRecordedDestroy(stored.Record, record)
+	case "server.restore":
+		return profile.checkRecordedRestore(stored.Record, record)
+	default:
+		return profile.checkRecordedRuntime(stored.Record, record)
 	}
-	return profile.checkRecordedRuntime(stored.Record, record)
 }
 
 func (p *referenceProfiles) profileForRecordedOperation(ctx context.Context, server store.LogicalServer, operationType string) (referenceProfile, error) {
 	switch operationType {
 	case "server.provision":
 		return p.forServer(ctx, server)
-	case "server.start", "server.stop", "server.backup", "server.destroy":
+	case "server.start", "server.stop", "server.backup", "server.destroy", "server.restore":
 		return p.deployedProfile(ctx, server)
 	default:
 		return referenceProfile{}, ErrUnsupportedOperation
