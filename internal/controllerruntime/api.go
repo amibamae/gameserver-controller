@@ -2,6 +2,7 @@ package controllerruntime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -91,6 +92,7 @@ func (r *Runtime) Accept(ctx context.Context, principal authkey.Principal, idemp
 		return store.StoredOperation{}, false, err
 	}
 	record.ProtocolVersion = r.Schemas.ProtocolVersion()
+	record = bindDestroyTarget(record)
 	accepted, replayed, err := service.Accept(ctx, principal.ActorID, idempotencyKey, record)
 	if err != nil {
 		return accepted, replayed, err
@@ -99,6 +101,25 @@ func (r *Runtime) Accept(ctx context.Context, principal authkey.Principal, idemp
 		r.runner.submit(accepted.Record.OperationID)
 	}
 	return accepted, replayed, nil
+}
+
+// bindDestroyTarget sets a server.destroy target to the instance the request
+// names in its required expected_instance_ref. The destroy workflow refuses
+// the plan unless both name the server's current instance, and the capacity
+// release records that instance from the target.
+func bindDestroyTarget(record store.OperationRecord) store.OperationRecord {
+	if record.OperationType != "server.destroy" || len(record.Target.InstanceRef) != 0 {
+		return record
+	}
+	var parameters struct {
+		ExpectedInstanceRef json.RawMessage `json:"expected_instance_ref"`
+	}
+	// Malformed parameters leave the target unset. Request validation refuses
+	// them, and the plan refuses a destroy without a target instance.
+	if json.Unmarshal(record.RequestSnapshot.Parameters, &parameters) == nil {
+		record.Target.InstanceRef = parameters.ExpectedInstanceRef
+	}
+	return record
 }
 
 // plan builds the trusted step plan. server.define has no adapter steps.

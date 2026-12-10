@@ -37,6 +37,7 @@ const (
 	referenceDirectoryEnv = "GSC_REFERENCE_TEST_DIRECTORY"
 	referencePauseEnv     = "GSC_REFERENCE_TEST_PAUSE_CREATE"
 	referenceVMLedger     = "provider-vm.json"
+	referenceVMDestroyed  = "provider-vm-destroyed.json"
 	referenceReleaseFile  = "release-create"
 	referenceProviderExit = "provider-exited.json"
 	// referenceInstallReplyFile, when present, holds members that replace the
@@ -59,6 +60,7 @@ var referenceCapabilities = map[string][]referenceFixtureCapability{
 		{"hosting.instance.inspect", "hosting:instance-inspect", "", "1", false},
 		{"hosting.bootstrap.deliver", "hosting:bootstrap-deliver", "hosting:bootstrap-execution-output", "1", true},
 		{"hosting.bootstrap.inspect", "hosting:bootstrap-inspect", "hosting:bootstrap-execution-output", "1", false},
+		{"hosting.instance.destroy", "hosting:instance-destroy", "", "1", true},
 	},
 	referenceExecution: {
 		{"execution.unit.create", "execution:systemd-unit-create", "", "1", true},
@@ -251,12 +253,29 @@ func (p *referenceProvider) hosting(ctx context.Context, capability string, inpu
 	case "hosting.instance.wait":
 		return referenceDocument{"instance_ref": instance, "operation_status": "succeeded", "instance_state": "active", "observed_at": now}, nil
 	case "hosting.instance.inspect":
-		return referenceDocument{"instance_ref": instance, "state": "active", "region_id": "region-test", "plan_id": "small", "os": referenceOS(), "observed_at": now}, nil
+		return p.inspectVM(instance, now), nil
+	case "hosting.instance.destroy":
+		return p.destroyVM(instance, now)
 	case "hosting.bootstrap.deliver", "hosting.bootstrap.inspect":
 		return referenceBootstrapResult(instance, now), nil
 	default:
 		return nil, fmt.Errorf("unexpected hosting capability %q", capability)
 	}
+}
+
+// inspectVM reports the VM destroyed once the fixture destroyed it.
+func (p *referenceProvider) inspectVM(instance referenceDocument, now string) referenceDocument {
+	if referenceFileExists(p.directory, referenceVMDestroyed) {
+		return referenceDocument{"instance_ref": instance, "state": "destroyed", "observed_at": now}
+	}
+	return referenceDocument{"instance_ref": instance, "state": "active", "region_id": "region-test", "plan_id": "small", "os": referenceOS(), "observed_at": now}
+}
+
+func (p *referenceProvider) destroyVM(instance referenceDocument, now string) (referenceDocument, error) {
+	if err := referenceWriteJSON(filepath.Join(p.directory, referenceVMDestroyed), instance["external_id"]); err != nil {
+		return nil, err
+	}
+	return referenceDocument{"instance_ref": instance, "outcome": "completed", "state": "destroyed", "observed_at": now}, nil
 }
 
 func referenceBootstrapResult(instance referenceDocument, now string) referenceDocument {

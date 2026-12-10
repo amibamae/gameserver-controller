@@ -31,6 +31,8 @@ type referenceProfile struct {
 	// backup is nil unless lifecycle.reference.backup is configured.
 	backup        *workflow.ServerBackupProfile
 	backupStorage *referenceBackupStorage
+	// destroy is nil unless lifecycle.reference.allow_destroy is set.
+	destroy *workflow.ServerDestroyProfile
 }
 
 type referenceResource struct {
@@ -80,6 +82,9 @@ func newReferenceProfiles(runtime *Runtime, value config.Config, manifest *relea
 		profile, err := buildReferenceProfile(runtime, value, server, &capacity)
 		if err == nil {
 			err = profile.bindReferenceRelease(manifest)
+		}
+		if err == nil {
+			err = profile.bindReferenceDestroy(runtime, value)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("server %s lifecycle.reference: %w", server.ID, err)
@@ -366,6 +371,9 @@ func (p *referenceProfiles) checkRecordedStep(ctx context.Context, record store.
 	if record.OperationType == "server.backup" {
 		return profile.checkRecordedBackup(stored.Record, record)
 	}
+	if record.OperationType == "server.destroy" {
+		return profile.checkRecordedDestroy(stored.Record, record)
+	}
 	return profile.checkRecordedRuntime(stored.Record, record)
 }
 
@@ -373,7 +381,7 @@ func (p *referenceProfiles) profileForRecordedOperation(ctx context.Context, ser
 	switch operationType {
 	case "server.provision":
 		return p.forServer(ctx, server)
-	case "server.start", "server.stop", "server.backup":
+	case "server.start", "server.stop", "server.backup", "server.destroy":
 		return p.deployedProfile(ctx, server)
 	default:
 		return referenceProfile{}, ErrUnsupportedOperation

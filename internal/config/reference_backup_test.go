@@ -146,3 +146,21 @@ func TestValidateBoundsReferenceBackupEntries(t *testing.T) {
 		t.Fatalf("Parse error = %v, want %q", err, want)
 	}
 }
+
+// TestValidateReferenceAllowDestroyRequiresBackup pins that server.destroy
+// can be enabled only with the backup profile whose verified offline backup
+// each destroy must name.
+func TestValidateReferenceAllowDestroyRequiresBackup(t *testing.T) {
+	const allow = "        allow_destroy: true\n"
+	_, err := Parse(strings.NewReader(validConfig + referenceLifecycleYAML + allow))
+	if want := "lifecycle.reference.allow_destroy requires backup"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("Parse without backup error = %v, want %q", err, want)
+	}
+	parsed, err := Parse(strings.NewReader(referenceBackupConfig(backupStagingYAML) + allow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reference := parsed.Servers[1].Lifecycle.Reference; reference == nil || !reference.AllowDestroy {
+		t.Fatalf("parsed reference lifecycle = %+v, want allow_destroy", reference)
+	}
+}

@@ -90,6 +90,23 @@ controller:
 
 A relative `path` resolves against the configuration file's directory. Built-in Wasabi exchanges bounded streams within the controller process. Each game or storage process adapter needs the `local-unix-stream-v1` transport. Offer it through `process.stream_socket_root` (see [Adapter implementations](#adapter-implementations)). Startup requires the process adapter to advertise the streamed capabilities.
 
+### Reference destroy
+
+`server.destroy` is off unless the reference profile sets `allow_destroy: true`. It needs the backup block above, because each destroy must name a verified offline backup of the server's current data generation:
+
+```yaml
+      reference:
+        # ...
+        backup:
+          # ...
+        allow_destroy: true
+```
+
+- The hosting adapter must advertise `hosting.instance.destroy`. Startup fails if it does not.
+- A request names `expected_instance_ref`, `verified_backup_id`, `backup_profile` and `approval_id`. `backup_profile` is the server's storage adapter ID. The backup must be a completed offline `server.backup` of the current instance and data generation. With `wasabi.require_version_ids`, every backup object must carry a version ID.
+- `approval_id` names an approval granted locally with `controller-setup approvals grant` for this exact plan: the server, its current instance and data generation, the backup and its storage profile. Planning refuses a request without a matching approval before any adapter call. The controller checks the approval again immediately before the provider call and binds it to the operation, so no other operation can use it.
+- The server must be stopped or failed. Submit and replay need the `server.destroy` scope for the logical server ID and its environment.
+
 ### Signed release manifest
 
 A reference profile takes its artifact pins only from a signed release manifest. It never takes them from an adapter's own `game.release.describe` output. Configure the manifest and the keys allowed to sign it:
