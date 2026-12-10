@@ -1,6 +1,7 @@
 package controllerruntime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io/fs"
@@ -31,19 +32,18 @@ func TestReferenceControllerSuspendsInterruptedCreateAcrossProtocolBuilds(t *tes
 	if os.Getenv(crossBuildTestEnv) != "1" {
 		t.Skip("cross-build recovery runs in the dedicated native CI step")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
-	defer cancel()
-	priorBinary := buildReferenceControllerWithAlternatePackage(t, ctx)
+	priorBinary := buildReferenceControllerWithAlternatePackage(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("alternate embedded package verified; the recovery fixture requires Unix process file modes")
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
 	f := prepareReferenceFixture(t)
 	old := f
 	old.executable = priorBinary
 	old.load(t, old.configText(t, true))
 	operationID, providerKey := interruptReferenceController(t, ctx, old)
-	assertReferenceInterruptedCreate(t, old.dir, operationID, providerKey)
-	before := readCrossBuildOperation(t, old.dir, operationID)
+	before := assertReferenceInterruptedCreate(t, old.dir, operationID, providerKey)
 	if before.ProtocolVersion != crossBuildPriorProtocol {
 		t.Fatalf("the prior build accepted protocol %q, want %q", before.ProtocolVersion, crossBuildPriorProtocol)
 	}
@@ -67,33 +67,21 @@ func TestReferenceControllerSuspendsInterruptedCreateAcrossProtocolBuilds(t *tes
 func assertCrossBuildCreateIntent(t *testing.T, before, recovered store.OperationRecord) {
 	t.Helper()
 	assertReferenceUpgradeIdentity(t, before, recovered)
+	if before.RequestFingerprint != recovered.RequestFingerprint || !reflect.DeepEqual(before.RequestSnapshot, recovered.RequestSnapshot) {
+		t.Fatal("recovery changed the accepted request or its fingerprint")
+	}
 	originalStep := referenceStep(t, before, "create-instance")
 	recoveredStep := referenceStep(t, recovered, "create-instance")
-	if originalStep.AdapterID != recoveredStep.AdapterID || originalStep.CapabilityVersion != recoveredStep.CapabilityVersion ||
-		!reflect.DeepEqual(originalStep.ResolvedInput, recoveredStep.ResolvedInput) {
-		t.Fatal("recovery changed the adapter, recorded capability version, or provider request")
+	if originalStep.AdapterID != recoveredStep.AdapterID || originalStep.CapabilityName != recoveredStep.CapabilityName ||
+		originalStep.CapabilityVersion != recoveredStep.CapabilityVersion {
+		t.Fatal("recovery changed the recorded create capability or adapter")
+	}
+	if len(originalStep.Input) == 0 || !bytes.Equal(originalStep.Input, recoveredStep.Input) {
+		t.Fatal("recovery lost or changed the recorded provider create input")
 	}
 }
 
-func readCrossBuildOperation(t *testing.T, directory, operationID string) store.OperationRecord {
-	t.Helper()
-	durable, err := store.OpenBolt(filepath.Join(directory, "state", "controller.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := durable.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	operation, err := durable.GetOperation(operationID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return operation.Record
-}
-
-func buildReferenceControllerWithAlternatePackage(t *testing.T, ctx context.Context) string {
+func buildReferenceControllerWithAlternatePackage(t *testing.T) string {
 	t.Helper()
 	schemas, err := schemaregistry.Load()
 	if err != nil {
@@ -108,12 +96,17 @@ func buildReferenceControllerWithAlternatePackage(t *testing.T, ctx context.Cont
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
 	build := exec.CommandContext(ctx, "go", "test", "-c", "-overlay", overlay, "-o", binary, ".")
+	// Bound pipes held by a compiler child if the go command is cancelled.
+	build.WaitDelay = 5 * time.Second
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("compile controller with alternate embedded package: %v\n%s", err, output)
 	}
 	check := exec.CommandContext(ctx, binary, "-test.run=^TestHelperCrossBuildProtocolIdentity$")
 	check.Env = append(os.Environ(), crossBuildExpectedProtocolEnv+"="+crossBuildPriorProtocol)
+	check.WaitDelay = 5 * time.Second
 	if output, err := check.CombinedOutput(); err != nil {
 		t.Fatalf("verify alternate embedded package: %v\n%s", err, output)
 	}

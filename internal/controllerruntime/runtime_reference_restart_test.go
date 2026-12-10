@@ -382,7 +382,7 @@ func buildCrashReferenceController(t *testing.T, directory string) *Runtime {
 	return controller
 }
 
-func assertReferenceInterruptedCreate(t *testing.T, directory, operationID, providerKey string) {
+func assertReferenceInterruptedCreate(t *testing.T, directory, operationID, providerKey string) store.OperationRecord {
 	t.Helper()
 	durable, err := store.OpenBolt(filepath.Join(directory, "state", "controller.db"))
 	if err != nil {
@@ -400,6 +400,7 @@ func assertReferenceInterruptedCreate(t *testing.T, directory, operationID, prov
 	assertReferenceInFlightCreate(t, current.Record)
 	assertReferenceLock(t, durable, operationID)
 	assertReferenceUnknownCapacity(t, durable, operationID, providerKey)
+	return current.Record
 }
 
 func assertReferenceUnknownCapacity(t *testing.T, durable *store.BoltStore, operationID, providerKey string) {
