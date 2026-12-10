@@ -29,7 +29,8 @@ type referenceProfile struct {
 	unit      referenceResource
 	provision workflow.ServerProvisionProfile
 	// backup is nil unless lifecycle.reference.backup is configured.
-	backup *workflow.ServerBackupProfile
+	backup        *workflow.ServerBackupProfile
+	backupStorage *referenceBackupStorage
 }
 
 type referenceResource struct {
@@ -106,7 +107,8 @@ func buildReferenceProfile(runtime *Runtime, value config.Config, server config.
 	if err := validateReferenceAdapters(runtime, value, server); err != nil {
 		return referenceProfile{}, err
 	}
-	if err := validateReferenceBackupAdapters(runtime, value, server); err != nil {
+	storage, err := loadReferenceBackupStorage(runtime, value, server)
+	if err != nil {
 		return referenceProfile{}, err
 	}
 	unit := referenceResource{Adapter: server.Adapters.Execution, Environment: server.EnvironmentID, Kind: "systemd-unit", ID: settings.UnitID}
@@ -117,7 +119,7 @@ func buildReferenceProfile(runtime *Runtime, value config.Config, server config.
 	if err := validateReferenceInputs(runtime, server, profile); err != nil {
 		return referenceProfile{}, err
 	}
-	return referenceProfile{server: server, release: settings.ReleaseChannel, execution: settings.ExecutionProfile, unit: unit, provision: profile}, nil
+	return referenceProfile{server: server, release: settings.ReleaseChannel, execution: settings.ExecutionProfile, unit: unit, provision: profile, backupStorage: storage}, nil
 }
 
 func referenceProvisionProfile(settings config.ReferenceLifecycle, unit referenceResource) (workflow.ServerProvisionProfile, error) {

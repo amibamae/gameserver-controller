@@ -5,9 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/config"
+	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/releasemanifest"
 	"github.com/amibamae/gameserver-controller/internal/store"
 	"github.com/amibamae/gameserver-controller/internal/workflow"
@@ -31,11 +36,21 @@ var referenceGameBackupCapabilities = []referenceCapability{
 
 var errReferenceBackupProfile = errors.New("requested backup profile is not this server's configured reference backup profile")
 
-// validateReferenceBackupAdapters checks the storage adapter and the game
-// adapter's backup capabilities only for servers that enable backup.
-func validateReferenceBackupAdapters(runtime *Runtime, value config.Config, server config.ServerProfile) error {
-	if server.Lifecycle.Reference.Backup == nil {
-		return nil
+const (
+	backupStorageRead  = "storage.backup.read"
+	backupStorageWrite = "storage.backup.write"
+)
+
+// The built-in Wasabi adapter takes its own configured storage profile ID
+// and requires two opaque references before each object invocation.
+type referenceBackupStorage struct {
+	refs [2]config.SecretReference
+}
+
+func loadReferenceBackupStorage(runtime *Runtime, value config.Config, server config.ServerProfile) (*referenceBackupStorage, error) {
+	settings := server.Lifecycle.Reference.Backup
+	if settings == nil {
+		return nil, nil
 	}
 	adapters := []referenceAdapter{
 		{server.Adapters.Storage, adapter.CategoryStorage, referenceStorageCapabilities},
@@ -43,10 +58,49 @@ func validateReferenceBackupAdapters(runtime *Runtime, value config.Config, serv
 	}
 	for _, required := range adapters {
 		if err := validateReferenceAdapter(runtime, value, server, required); err != nil {
-			return err
+			return nil, err
+		}
+	}
+	for _, profile := range value.Adapters {
+		if profile.ID == server.Adapters.Storage && profile.Implementation == "wasabi" {
+			return referenceWasabiBackupStorage(profile, server, settings.StorageContainer)
+		}
+	}
+	return nil, nil
+}
+
+func validateWasabiReferenceBackups(value config.Config, profile config.AdapterProfile) error {
+	for _, server := range value.Servers {
+		lifecycle := server.Lifecycle.Reference
+		if server.Adapters.Storage != profile.ID || lifecycle == nil || lifecycle.Backup == nil {
+			continue
+		}
+		if _, err := referenceWasabiBackupStorage(profile, server, lifecycle.Backup.StorageContainer); err != nil {
+			return fmt.Errorf("server %s lifecycle.reference.backup: %w", server.ID, err)
 		}
 	}
 	return nil
+}
+
+func referenceWasabiBackupStorage(profile config.AdapterProfile, server config.ServerProfile, container string) (*referenceBackupStorage, error) {
+	settings, ok := config.SettingsOf[*WasabiSettings](profile)
+	if !ok {
+		return nil, errors.New("Wasabi backup requires typed storage settings")
+	}
+	if settings.EnvironmentID != server.EnvironmentID || settings.Container != container ||
+		settings.StorageProfileID != server.Adapters.Storage || !strings.HasPrefix(url.PathEscape(server.ID)+"/", settings.KeyPrefix) {
+		return nil, errors.New("Wasabi backup storage must match the server environment, storage profile ID, container and backup key prefix")
+	}
+	storage := &referenceBackupStorage{refs: [2]config.SecretReference{
+		profile.SecretRefs[wasabiAccessKeyIDSecret], profile.SecretRefs[wasabiSecretAccessKeySecret],
+	}}
+	for _, ref := range storage.refs {
+		scopes := ref.PermissionScope
+		if !slices.Contains(scopes, backupStorageRead) || !slices.Contains(scopes, backupStorageWrite) {
+			return nil, errors.New("configured Wasabi backup credential scope must allow both backup read and write")
+		}
+	}
+	return storage, nil
 }
 
 // bindReferenceRelease attaches the signed release description and, when
@@ -149,23 +203,27 @@ func (p referenceProfile) referenceBackupPins(server store.LogicalServer) map[st
 	}
 }
 
-type referenceBackupObjectTarget struct {
-	Target struct {
-		Adapter     string `json:"adapter_id"`
-		Profile     string `json:"storage_profile_id"`
-		Environment string `json:"environment_id"`
-		Container   string `json:"container"`
-	} `json:"target"`
+type referenceBackupObject struct {
+	Adapter     string `json:"adapter_id"`
+	Profile     string `json:"storage_profile_id"`
+	Environment string `json:"environment_id"`
+	Container   string `json:"container"`
+	Key         string `json:"key"`
 }
 
 func (p referenceProfile) matchesBackupObjectTarget(server store.LogicalServer, raw json.RawMessage) bool {
-	var input referenceBackupObjectTarget
+	var input struct {
+		Target referenceBackupObject `json:"target"`
+	}
 	if json.Unmarshal(raw, &input) != nil {
 		return false
 	}
-	target := input.Target
-	storage := target.Adapter == p.backup.StorageAdapterID && target.Profile == p.backup.StorageProfileID
-	return storage && target.Environment == server.EnvironmentID && target.Container == p.backup.StorageContainer
+	return input.Target.matches(p.backup, server.EnvironmentID)
+}
+
+func (object referenceBackupObject) matches(profile *workflow.ServerBackupProfile, environment string) bool {
+	return object.Adapter == profile.StorageAdapterID && object.Profile == profile.StorageProfileID &&
+		object.Environment == environment && object.Container == profile.StorageContainer
 }
 
 // newReferenceBackupBroker builds the file-backed stream broker from
@@ -203,6 +261,72 @@ func (unconfiguredBackupBroker) VerifyStepStreams(context.Context, store.Operati
 type referenceBackupWorkflow struct {
 	*workflow.ServerBackupWorkflow
 	guard referenceDispatchGuard
+}
+
+// SecretReferencesForStep supplies the configured Wasabi reference names only
+// for the claimed storage attempt. The workflow's upload and readback
+// preconditions independently check the capture and the uploaded version.
+func (w referenceBackupWorkflow) SecretReferencesForStep(_ context.Context, record store.OperationRecord, step store.OperationStep) ([]adapter.SecretReference, error) {
+	scope := referenceBackupStorageScope(step.CapabilityName)
+	profile := w.guard.profiles.servers[record.Target.ServerID]
+	if scope == "" || profile.backupStorage == nil {
+		return nil, nil
+	}
+	if !runningReferenceBackupStep(record, step) || len(record.RequestSnapshot.SecretRefs) != 0 {
+		return nil, errors.New("Wasabi backup references require the exact running step and no request-supplied references")
+	}
+	if !profile.matchesBackupStorageStep(record, step) {
+		return nil, errors.New("Wasabi backup references require the configured storage and backup object")
+	}
+	refs := make([]adapter.SecretReference, 0, len(profile.backupStorage.refs))
+	for _, ref := range profile.backupStorage.refs {
+		refs = append(refs, adapter.SecretReference{
+			SecretRef: ref.SecretRef, Purpose: ref.Purpose, VersionRef: ref.VersionRef, PermissionScope: []string{scope},
+		})
+	}
+	return refs, nil
+}
+
+func referenceBackupStorageScope(capability string) string {
+	switch capability {
+	case "storage.object.put":
+		return backupStorageWrite
+	case "storage.object.get":
+		return backupStorageRead
+	default:
+		return ""
+	}
+}
+
+func runningReferenceBackupStep(record store.OperationRecord, step store.OperationStep) bool {
+	if record.OperationType != "server.backup" || record.Status != protocolstate.OperationRunning || record.CurrentStepID == nil {
+		return false
+	}
+	if *record.CurrentStepID != step.StepID || step.Status != protocolstate.StepRunning || step.Attempt < 1 {
+		return false
+	}
+	return slices.ContainsFunc(record.Steps, func(planned store.OperationStep) bool {
+		return reflect.DeepEqual(planned, step)
+	})
+}
+
+func (p referenceProfile) matchesBackupStorageStep(record store.OperationRecord, step store.OperationStep) bool {
+	if p.backup == nil || step.AdapterID != p.backup.StorageAdapterID || record.Target.EnvironmentID != p.server.EnvironmentID {
+		return false
+	}
+	var input struct {
+		Target    referenceBackupObject `json:"target"`
+		ObjectRef referenceBackupObject `json:"object_ref"`
+	}
+	if json.Unmarshal(step.ResolvedInput, &input) != nil {
+		return false
+	}
+	object := input.Target
+	if step.CapabilityName == "storage.object.get" {
+		object = input.ObjectRef
+	}
+	keyPrefix := url.PathEscape(p.server.ID) + "/" + url.PathEscape(record.OperationID) + "/"
+	return object.matches(p.backup, p.server.EnvironmentID) && strings.HasPrefix(object.Key, keyPrefix)
 }
 
 func (w referenceBackupWorkflow) CheckPreconditions(ctx context.Context, record store.OperationRecord, step store.OperationStep) error {
