@@ -72,15 +72,37 @@ type referenceHTTP struct {
 	secret     string
 }
 
+// referenceSubmission is one management request: its operation, its
+// Idempotency-Key and its JSON body.
+type referenceSubmission struct {
+	operation, key string
+	body           json.RawMessage
+}
+
+func standardReferenceSubmission(t *testing.T, operation string) referenceSubmission {
+	t.Helper()
+	return referenceSubmission{operation: operation, key: "reference-" + operation, body: runtime.ManagementReferenceRequest(t, operation)}
+}
+
+var referenceLifecyclePermissions = []string{"server.define", "server.provision", "server.stop", "server.start", "server.inspect"}
+
 func startReferenceHTTP(t *testing.T, fixture runtime.ManagementReferenceFixture) *referenceHTTP {
 	t.Helper()
 	h := openReferenceHTTP(t, fixture, false)
+	h.issueKey(t, referenceLifecyclePermissions)
+	return h
+}
+
+// issueKey issues the test actor a key scoped to the reference server for
+// each permission.
+func (h *referenceHTTP) issueKey(t *testing.T, permissions []string) {
+	t.Helper()
 	manager, err := authkey.NewManager(h.controller.Store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var scopes []authkey.Scope
-	for _, operation := range []string{"server.define", "server.provision", "server.stop", "server.start", "server.inspect"} {
+	for _, operation := range permissions {
 		scopes = append(scopes, authkey.Scope{Permission: operation, Environment: runtime.ManagementReferenceEnvironment, Resource: runtime.ManagementReferenceServer})
 	}
 	now := time.Now().UTC()
@@ -90,13 +112,19 @@ func startReferenceHTTP(t *testing.T, fixture runtime.ManagementReferenceFixture
 		t.Fatal(err)
 	}
 	h.secret = key.Secret
-	return h
 }
 
 func openReferenceHTTP(t *testing.T, fixture runtime.ManagementReferenceFixture, optedOut bool) *referenceHTTP {
 	t.Helper()
+	return serveReferenceHTTP(t, fixture.Open(t, optedOut))
+}
+
+// serveReferenceHTTP serves the management API for controller and starts
+// its runner. The controller is closed at cleanup unless closed earlier.
+func serveReferenceHTTP(t *testing.T, controller *runtime.Runtime) *referenceHTTP {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	h := &referenceHTTP{controller: fixture.Open(t, optedOut), ctx: ctx}
+	h := &referenceHTTP{controller: controller, ctx: ctx}
 	t.Cleanup(cancel)
 	t.Cleanup(func() { h.close(t) })
 	manager, err := authkey.NewManager(h.controller.Store)
@@ -127,13 +155,18 @@ func (h *referenceHTTP) close(t *testing.T) {
 
 func (h *referenceHTTP) submit(t *testing.T, operation string) *httptest.ResponseRecorder {
 	t.Helper()
+	return h.send(t, standardReferenceSubmission(t, operation))
+}
+
+func (h *referenceHTTP) send(t *testing.T, submission referenceSubmission) *httptest.ResponseRecorder {
+	t.Helper()
 	path := "/v1/servers"
-	if operation != "server.define" {
+	if submission.operation != "server.define" {
 		path += "/" + runtime.ManagementReferenceServer + "/operations"
 	}
-	request := httptest.NewRequestWithContext(h.ctx, http.MethodPost, "https://controller.test"+path, bytes.NewReader(runtime.ManagementReferenceRequest(t, operation)))
+	request := httptest.NewRequestWithContext(h.ctx, http.MethodPost, "https://controller.test"+path, bytes.NewReader(submission.body))
 	request.Header.Set("Authorization", "Bearer "+h.secret)
-	request.Header.Set("Idempotency-Key", "reference-"+operation)
+	request.Header.Set("Idempotency-Key", submission.key)
 	response := httptest.NewRecorder()
 	h.handler.ServeHTTP(response, request)
 	return response
@@ -149,7 +182,15 @@ func (h *referenceHTTP) runLifecycle(t *testing.T) string {
 
 func (h *referenceHTTP) run(t *testing.T, operation string, expected protocolstate.ServerState) string {
 	t.Helper()
-	response := h.submit(t, operation)
+	return h.runSubmission(t, standardReferenceSubmission(t, operation), expected)
+}
+
+// runSubmission sends submission, waits for its operation and checks the
+// server reached expected under the test actor.
+func (h *referenceHTTP) runSubmission(t *testing.T, submission referenceSubmission, expected protocolstate.ServerState) string {
+	t.Helper()
+	operation := submission.operation
+	response := h.send(t, submission)
 	id, ok := strings.CutPrefix(response.Header().Get("Location"), "/v1/operations/")
 	if response.Code != http.StatusAccepted || !ok || id == "" {
 		t.Fatalf("%s submit = HTTP %d %s, want accepted operation", operation, response.Code, response.Body)
