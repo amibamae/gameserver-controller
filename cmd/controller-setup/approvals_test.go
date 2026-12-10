@@ -243,3 +243,14 @@ func sameJSON(t *testing.T, left, right json.RawMessage) bool {
 	}
 	return bytes.Equal(a.Bytes(), b.Bytes())
 }
+
+// dispatch routes the approvals subcommand to runApprovalCommand. An empty
+// approvals command fails before any privilege or host check, so this runs
+// the same way on every platform.
+func TestDispatchRoutesApprovalsToTheApprovalCommand(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	err := dispatch([]string{"approvals"}, &stdout, &stderr)
+	if !errors.Is(err, errInvalidApprovalCommand) || !strings.Contains(stderr.String(), approvalUsage) || stdout.Len() != 0 {
+		t.Fatalf("dispatch approvals = %v, stdout %q, stderr %q; want the approvals usage", err, stdout.String(), stderr.String())
+	}
+}
