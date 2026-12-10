@@ -22,6 +22,7 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/config"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
+	"github.com/amibamae/gameserver-controller/internal/wasabistorage"
 	"github.com/amibamae/gameserver-controller/internal/workflow"
 )
 
@@ -178,7 +179,10 @@ func TestProcessStreamSocketRootMustBeAbsolute(t *testing.T) {
 	}
 }
 
-const referenceWasabiVersion = "test-object-version-1"
+const (
+	referenceWasabiVersion = "test-object-version-1"
+	referenceWasabiHost    = "gsc-synthetic-backup.wasabisys.com"
+)
 
 func referenceWasabiConfig(t *testing.T, text, processStorage string) string {
 	t.Helper()
@@ -199,7 +203,7 @@ func referenceWasabiConfig(t *testing.T, text, processStorage string) string {
       container: reference-backups
       key_prefix: reference-paper/
       region: us-west-1
-      endpoint_url: https://backup.invalid
+      endpoint_url: https://`+referenceWasabiHost+`
       max_object_bytes: 4096
       require_version_ids: true`)
 }
@@ -219,8 +223,11 @@ func TestReferenceWasabiBackupRequiresCompatibleStorage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			value := f.load(t, replaceReferenceConfig(t, text, tc.old, tc.replacement))
-			server := value.Servers[0]
-			storage, err := referenceWasabiBackupStorage(value.Adapters[3], server, "reference-backups")
+			server, profile := value.Servers[0], value.Adapters[3]
+			if err := wasabistorage.ValidateConfig(wasabiConfig(profile)); err != nil {
+				t.Fatalf("test fixture failed Wasabi adapter validation: %v", err)
+			}
+			storage, err := referenceWasabiBackupStorage(profile, server, "reference-backups")
 			if tc.refusal != "" {
 				if err == nil || err.Error() != tc.refusal || storage != nil {
 					t.Fatalf("storage = %v, error = %v, want %q", storage != nil, err, tc.refusal)
@@ -371,7 +378,7 @@ func fakeReferenceWasabiTransport(t *testing.T) *referenceWasabiTransport {
 }
 
 func (s *referenceWasabiTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if request.URL.Scheme != "https" || request.URL.Host != "backup.invalid" ||
+	if request.URL.Scheme != "https" || request.URL.Host != referenceWasabiHost ||
 		!strings.Contains(request.Header.Get("Authorization"), "Credential="+strings.Repeat("x", 20)+"/") {
 		return nil, errors.New("unexpected or unsigned synthetic storage request")
 	}
