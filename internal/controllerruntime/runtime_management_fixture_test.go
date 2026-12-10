@@ -22,6 +22,7 @@ type ManagementReferenceFixture struct {
 const (
 	ManagementReferenceServer      = referenceServer
 	ManagementReferenceEnvironment = referenceEnvironment
+	ManagementReferenceStorage     = referenceStorage
 )
 
 func NewManagementReferenceFixture(t *testing.T) ManagementReferenceFixture {
@@ -57,6 +58,8 @@ func ManagementReferenceRequest(t *testing.T, operation string) json.RawMessage 
 		parameters = referenceDocument{"drain": false}
 	case "server.start":
 		parameters = referenceDocument{"expected_instance_ref": referenceInstance()}
+	case "server.backup":
+		parameters = referenceBackupRequest()
 	default:
 		t.Fatalf("no reference request for %s", operation)
 	}
@@ -90,4 +93,40 @@ func (f ManagementReferenceFixture) RemoveCompletedOperation(t *testing.T, id st
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// OpenFullLifecycle opens the reference controller with backup, restore
+// and destroy enabled, and returns the configuration text for a restart.
+// The streamed backup and restore transfers need Linux.
+func (f ManagementReferenceFixture) OpenFullLifecycle(t *testing.T) (*Runtime, string) {
+	t.Helper()
+	requireReferenceLocalStreams(t)
+	text := f.f.backupConfigText(t, privateReferenceStreamRoot(t)) + referenceRestoreYAML + referenceAllowDestroyYAML
+	return f.f.openConfig(t, text), text
+}
+
+// Reopen builds a controller from text over the fixture's existing store.
+func (f ManagementReferenceFixture) Reopen(t *testing.T, text string) *Runtime {
+	t.Helper()
+	return f.f.openConfig(t, text)
+}
+
+// CallCounts returns the number of recorded calls per adapter capability.
+func (f ManagementReferenceFixture) CallCounts(t *testing.T) map[string]int {
+	t.Helper()
+	return referenceCallCounts(t, f.f.dir)
+}
+
+// ManagementReferenceRestoreRequest replaces the current data with the
+// backup under the approval, without starting the server afterwards.
+func ManagementReferenceRestoreRequest(t *testing.T, backupID, approvalID string) json.RawMessage {
+	t.Helper()
+	return referenceJSON(t, referenceDocument{"operation_type": "server.restore", "parameters": referenceRestoreRequest(backupID, approvalID)})
+}
+
+// ManagementReferenceDestroyRequest destroys the reference instance after
+// the verified backup, under the approval.
+func ManagementReferenceDestroyRequest(t *testing.T, backupID, approvalID string) json.RawMessage {
+	t.Helper()
+	return referenceJSON(t, referenceDocument{"operation_type": "server.destroy", "parameters": referenceDestroyRequest(backupID, approvalID)})
 }
