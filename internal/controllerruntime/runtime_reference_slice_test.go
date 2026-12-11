@@ -319,6 +319,19 @@ func referenceProvisionRequest() referenceDocument {
 
 func acceptReferenceOperation(t *testing.T, ctx context.Context, controller *Runtime, operation string, parameters referenceDocument) (store.StoredOperation, bool, error) {
 	t.Helper()
+	return acceptKeyedReferenceOperation(t, ctx, controller, referenceRequest{operation, operation, parameters})
+}
+
+// referenceRequest is one accepted request: its operation, Idempotency-Key
+// and parameters.
+type referenceRequest struct {
+	operation, key string
+	parameters     referenceDocument
+}
+
+func acceptKeyedReferenceOperation(t *testing.T, ctx context.Context, controller *Runtime, request referenceRequest) (store.StoredOperation, bool, error) {
+	t.Helper()
+	operation, parameters := request.operation, request.parameters
 	record := store.OperationRecord{
 		OperationType: operation, Target: store.OperationTarget{ServerID: referenceServer, EnvironmentID: referenceEnvironment},
 		RequestSnapshot: store.RequestSnapshot{OperationType: operation, Parameters: referenceJSON(t, parameters)},
@@ -331,14 +344,19 @@ func acceptReferenceOperation(t *testing.T, ctx context.Context, controller *Run
 			Permission: "storage.backup.write", Environment: referenceEnvironment, Resource: referenceServer,
 		})
 	}
-	return controller.Accept(ctx, principal, operation, record)
+	return controller.Accept(ctx, principal, request.key, record)
 }
 
 func runReferenceOperation(t *testing.T, ctx context.Context, controller *Runtime, operation string, parameters referenceDocument) store.OperationRecord {
 	t.Helper()
-	result, replayed, err := acceptReferenceOperation(t, ctx, controller, operation, parameters)
+	return runKeyedReferenceOperation(t, ctx, controller, referenceRequest{operation, operation, parameters})
+}
+
+func runKeyedReferenceOperation(t *testing.T, ctx context.Context, controller *Runtime, request referenceRequest) store.OperationRecord {
+	t.Helper()
+	result, replayed, err := acceptKeyedReferenceOperation(t, ctx, controller, request)
 	if err != nil || replayed {
-		t.Fatalf("accept %s = replayed %v, %v", operation, replayed, err)
+		t.Fatalf("accept %s = replayed %v, %v", request.operation, replayed, err)
 	}
 	return waitReferenceOperation(t, ctx, controller, result.Record.OperationID)
 }

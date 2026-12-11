@@ -38,6 +38,9 @@ const (
 	referencePauseEnv     = "GSC_REFERENCE_TEST_PAUSE_CREATE"
 	referenceVMLedger     = "provider-vm.json"
 	referenceVMDestroyed  = "provider-vm-destroyed.json"
+	referenceHoldReply    = "hold-reply.json"
+	referenceHeldApplied  = "held-reply-applied.json"
+	referenceHeldReleased = "held-reply-released.json"
 	referenceReleaseFile  = "release-create"
 	referenceProviderExit = "provider-exited.json"
 	// referenceInstallReplyFile, when present, holds members that replace the
@@ -196,6 +199,9 @@ func (p *referenceProvider) Invoke(ctx context.Context, request adapter.InvokeRe
 		}
 		return adapter.InvokeResponse{}, err
 	}
+	if err := p.holdReplyIfRequested(ctx, capability); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
 	output, err := json.Marshal(result)
 	if err != nil {
 		return adapter.InvokeResponse{}, err
@@ -205,6 +211,30 @@ func (p *referenceProvider) Invoke(ctx context.Context, request adapter.InvokeRe
 		return adapter.InvokeResponse{}, err
 	}
 	return p.Scripted.Invoke(ctx, request)
+}
+
+// holdReplyIfRequested withholds the reply for the capability named in the
+// hold file once its effect is applied, as if the reply were lost. It
+// records that the effect was applied and waits until the test releases
+// the call or the call ends.
+func (p *referenceProvider) holdReplyIfRequested(ctx context.Context, capability string) error {
+	if !referenceFileExists(p.directory, referenceHoldReply) {
+		return nil
+	}
+	var held string
+	if err := referenceReadJSON(filepath.Join(p.directory, referenceHoldReply), &held); err != nil {
+		return err
+	}
+	if held != capability {
+		return nil
+	}
+	if err := referenceWriteJSON(filepath.Join(p.directory, referenceHeldApplied), capability); err != nil {
+		return err
+	}
+	if _, err := pollReferenceMarker(ctx, filepath.Join(p.directory, referenceHeldReleased)); err != nil {
+		return err
+	}
+	return errors.New("the held reply was released without an answer")
 }
 
 func (p *referenceProvider) log(call referenceCall) error {
