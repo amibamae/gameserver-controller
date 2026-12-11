@@ -85,7 +85,7 @@ Later, the privacy-canary tests moved L122 from gap to covered (55 covered, 6 ga
 
 These cannot be closed by adding tests alone.
 
-1. **The seven standard operations through the running controller.** Closed by #648, #649 and #650: all seven run through the management API of one normally built controller, with restart replay. One choice remains for the owner. Restore checks its approval only immediately before `game.restore`, as its workflow plan tests pin, so a mismatched approval moves the operation to `needs_operator` after the read and readback steps but before any write. Destroy refuses a mismatched approval at planning.
+1. **The seven standard operations through the running controller.** Closed by #648, #649 and #650: all seven run through the management API of one normally built controller, with restart replay. Restore, like destroy, refuses a mismatched approval at planning and checks it again before the write (#656).
 2. **Cancellation (L74).** Decided in #594: not claimed for 1.0.0. `POST /v1/operations/{id}/cancel` keeps its tested 501. [PROTOCOL_1_0_PROFILE.md](PROTOCOL_1_0_PROFILE.md) records it, and requirements line 74 now states the 501 answer for a controller without cancellation.
 3. **Operation events (L59).** Decided in #594: not claimed for 1.0.0. The route keeps its tested 501, and clients poll the operation resource. Recorded in the profile statement.
 4. **Restart (L64).** Decided in #594: not claimed for 1.0.0. No registered operation dispatches `execution.unit.restart`, and `server.recover` is refused before recording. Recorded in the profile statement.
