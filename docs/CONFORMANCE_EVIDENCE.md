@@ -100,8 +100,8 @@ These cannot be closed by adding tests alone.
   - Narrowed by #589. Provisioning now requires exactly one verified result per pinned artifact, with the pinned checksum as both the expected and the observed checksum (`installResultsMatchPins`, `internal/workflow/server_provision_release_pins.go:78`).
   - Unit creation and completion both enforce it.
   - The pins come only from a controller-signed release manifest (`controller.release_manifest`).
+  - An `already_installed` result that claims `installation_started: true` is refused by the install output schema, the adapter registry and the engine, through a running controller (see L94).
   - Still open:
-    - `installation_started` is not checked for `already_installed` (`internal/workflow/server_provision_preconditions.go:239-269`).
     - `game.validate_installation` is not dispatched.
     - Unknown installs have no exact-target adapter reconciliation.
 - **L139, exact backup action scope:** the controller requires `storage.backup.write` for the exact server and environment at backup submission and replay. Exact delete scope still has reference-evaluator evidence. [PR #632](https://github.com/amibamae/gameserver-controller/pull/632)
@@ -109,9 +109,12 @@ These cannot be closed by adding tests alone.
 
 ### Test-only gaps that could be closed now
 
-- **L40:** nothing checks that identifiers stay opaque, meaning that case-different, numeric or slash-bearing IDs round-trip unchanged through acceptance and the store.
-- **L122:** no implementation is ever run against the published privacy canaries.
-- **L151 and L154:** event and audit redaction remain untested. The cursor rejection test covers the expected behavior using its own data.
+None remain. The items listed here earlier are closed or depend on code that does not exist:
+
+- **L40:** covered by #551 (`TestServerIdentifiersStayOpaque`).
+- **L122:** covered by #557 (the velocity privacy canary tests).
+- **L154:** covered by #520 (`TestCursorScopeMismatchReturnsOnlyGenericProblem`).
+- **L151, event and audit redaction:** not testable. The events route returns 501, no audit writer exists, and events are not claimed for 1.0.0 (decision 3). A TLS 1.0 or 1.1 refusal test through the running controller was tried and dropped: Go 1.27 servers cannot negotiate those versions at all, so the test could not detect a weakened listener. The TLS 1.2 minimum stays component evidence.
 
 ## How this was produced
 
