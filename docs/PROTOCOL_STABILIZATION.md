@@ -70,16 +70,17 @@ which optional capabilities are not claimed.
 - Normal startup registers `server.destroy` for a reference profile with `allow_destroy: true`. Each destroy needs a verified offline backup and a durable approval for its exact plan. A missing or mismatched approval is refused before any adapter call. The management API now binds a destroy target to `expected_instance_ref`; before this, no destroy could be planned through it. [PR #646](https://github.com/amibamae/gameserver-controller/pull/646), [PR #648](https://github.com/amibamae/gameserver-controller/pull/648)
 - Normal startup registers `server.restore` for a reference profile with a `restore` block. The backup is read back through durable, read-scoped storage steps and the exact bytes are streamed to the game. Every restore needs `replace_existing_data` and an exact approval, which is checked and bound immediately before `game.restore`. [PR #649](https://github.com/amibamae/gameserver-controller/pull/649)
 - One normally built controller runs define, provision, stop, start, stop, backup, restore, backup and destroy through the management API. After a restart, every submission replays its recorded operation without an adapter call. A named Go validation step fails if this test or the restore and destroy tests are skipped; all three pass on amd64 and ARM64. [PR #650](https://github.com/amibamae/gameserver-controller/pull/650), [test log](https://github.com/amibamae/gameserver-controller/actions/runs/48645839013)
+- A lost destroy reply is reconciled after a restart by inspecting the exact instance, with one destroy call. A lost restore reply carries no execution reference, so the restarted controller suspends it for an operator and never restores again. A destroyed reference server refuses re-provision before any adapter call. [PR #652](https://github.com/amibamae/gameserver-controller/pull/652), [test log](https://github.com/amibamae/gameserver-controller/actions/runs/48673057334)
 
 ## Concrete follow-up work
 
 1. Finish the reference composition. Restore and destroy now run through
    normal controller startup, and all seven operations run through the
-   management API with restart replay (#648, #649, #650). Still needed with
-   scripted adapters: interruption recovery for restore and destroy, and
-   destroy → recreate → restore from a verified backup through the running
-   controller. Include all seven operations in the exact candidate's
-   verification.
+   management API with restart replay (#648, #649, #650). Interruption
+   recovery is proven for destroy; a restore whose whole reply is lost goes to
+   an operator (#652). Still open: the owner's decision on recreating a
+   destroyed reference server (CONFORMANCE_EVIDENCE decision 8). Include all
+   seven operations in the exact candidate's verification.
 2. Repeat the cross-build protocol recovery check on the exact release
    candidate. Verify that the accepted contract and provider intent survive
    restart and that an unavailable recorded protocol safely suspends.
