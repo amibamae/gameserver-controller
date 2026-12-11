@@ -206,6 +206,13 @@ func newPlannedRestoreR3Fixture(t *testing.T, parameters string) *restoreR3Fixtu
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Every planned fixture replaces data, so planning checks the approval
+	// once without binding it. Reset the count so step cases count only
+	// the checks their preconditions make.
+	if fixture.authorizer.calls != 1 {
+		t.Fatalf("restore planning checked authorization %d times, want 1", fixture.authorizer.calls)
+	}
+	fixture.authorizer.calls = 0
 	fixture.operation.Steps = steps
 	return fixture
 }

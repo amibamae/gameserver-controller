@@ -167,8 +167,8 @@ func (f *restorePlanTestFixture) defaultPlan(t *testing.T) (store.OperationRecor
 	if err := f.workflow.CheckPreconditions(context.Background(), f.newOperation("restore-precondition", replaceParameters), plan[0]); err != nil {
 		t.Fatalf("read-only provider inspection precondition failed: %v", err)
 	}
-	if f.authorizer.calls != 0 {
-		t.Fatalf("read-only restore planning or inspection checked authorization %d times", f.authorizer.calls)
+	if f.authorizer.calls != 1 {
+		t.Fatalf("restore planning and read-only inspection checked authorization %d times, want only the planning check", f.authorizer.calls)
 	}
 	return defaultOperation, plan
 }
@@ -214,8 +214,8 @@ func (f *restorePlanTestFixture) explicitStartPlan(t *testing.T) {
 	if len(plan) != 8 || plan[5].StepID != restoreStartStep || plan[6].StepID != restoreVerifyRuntimeStep || plan[7].StepID != restoreReadinessStep {
 		t.Fatalf("explicit-start restore plan has unexpected steps: %#v", plan)
 	}
-	if f.authorizer.calls != 0 {
-		t.Fatalf("plan construction consumed authorization %d times", f.authorizer.calls)
+	if f.authorizer.calls != 2 {
+		t.Fatalf("two restore plans checked authorization %d times, want once per plan", f.authorizer.calls)
 	}
 
 }

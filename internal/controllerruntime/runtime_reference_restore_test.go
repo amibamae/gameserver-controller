@@ -30,7 +30,8 @@ const (
 // through a normally built controller after an offline backup. The backup
 // object is read back through a durable storage step and streamed to the
 // game. Planning refuses restore without replace_existing_data, and request
-// validation refuses it without an approval_id, before any adapter call.
+// validation refuses it without an approval_id, and planning refuses an
+// approval for another plan, before any adapter call.
 // Restore runs once with the exact approval, binds it before
 // game.restore, and replays after a restart without adapter calls.
 func TestReferenceControllerRestoresWithAnExactApproval(t *testing.T) {
@@ -54,6 +55,9 @@ func TestReferenceControllerRestoresWithAnExactApproval(t *testing.T) {
 	}
 	plan := approval.Plan{Action: "server.restore", ServerID: referenceServer, EnvironmentID: referenceEnvironment,
 		InstanceRef: stopped.InstanceRef, BackupID: backup.OperationID, DataGenerationID: stopped.DataGenerationID}
+	other := plan
+	other.BackupID = "another-backup"
+	otherApproval := grantReferenceApproval(t, manager, other)
 	exact := grantReferenceApproval(t, manager, plan)
 
 	before := referenceCallCounts(t, f.dir)
@@ -64,6 +68,7 @@ func TestReferenceControllerRestoresWithAnExactApproval(t *testing.T) {
 		{referenceDocument{"backup_id": backup.OperationID},
 			"restore target is not confirmed empty; replace_existing_data=true and explicit approval are required"},
 		{referenceDocument{"backup_id": backup.OperationID, "replace_existing_data": true}, "invalid operation request: validate operation request"},
+		{referenceRestoreRequest(backup.OperationID, otherApproval), "authorize exact server.restore request: " + approval.ErrPlanMismatch.Error()},
 	} {
 		_, _, err := acceptReferenceOperation(t, ctx, controller, "server.restore", refused.request)
 		if err == nil || !strings.Contains(err.Error(), refused.want) {
@@ -83,6 +88,9 @@ func TestReferenceControllerRestoresWithAnExactApproval(t *testing.T) {
 	bound, err := controller.Store.GetDestructiveApproval(exact)
 	if err != nil || bound.BoundOperationID != restored.OperationID {
 		t.Fatalf("exact approval binding = %q, %v; want %q", bound.BoundOperationID, err, restored.OperationID)
+	}
+	if unused, err := controller.Store.GetDestructiveApproval(otherApproval); err != nil || unused.BoundOperationID != "" {
+		t.Fatalf("mismatched restore approval was bound to %q, %v", unused.BoundOperationID, err)
 	}
 	assertReferenceReplayAfterRestart(t, f, text, controller, restored)
 }

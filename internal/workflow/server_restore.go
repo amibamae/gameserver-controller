@@ -152,6 +152,9 @@ func (w *ServerRestoreWorkflow) BuildPlan(ctx context.Context, operation store.O
 	if err != nil {
 		return nil, err
 	}
+	if err := w.authorizeRestorePlan(ctx, operation, parameters, server); err != nil {
+		return nil, err
+	}
 	plan, err := w.resolveRestorePlan(ctx, operation.OperationID, parameters, server)
 	if err != nil {
 		return nil, err
@@ -697,6 +700,20 @@ func (w *ServerRestoreWorkflow) revalidateRestoreBackup(ctx context.Context, che
 		return err
 	}
 	return w.checkRestoreStagedSources(ctx, check.operation, restorePlan{server: check.server, profile: check.profile, manifest: manifest})
+}
+
+// authorizeRestorePlan refuses an overwrite restore whose approval does not
+// match the exact server, its current instance and data generation, and the
+// backup, before any adapter call. The operation has no steps yet, so the
+// check does not bind the approval; the apply step binds it.
+func (w *ServerRestoreWorkflow) authorizeRestorePlan(ctx context.Context, operation store.OperationRecord, parameters serverRestoreParameters, server store.LogicalServer) error {
+	if !parameters.ReplaceExisting {
+		return nil
+	}
+	if err := w.authorizer.AuthorizeServerRestore(ctx, operation.ActorID, parameters.ApprovalID, operation, server, parameters.BackupID); err != nil {
+		return fmt.Errorf("authorize exact server.restore request: %w", err)
+	}
+	return nil
 }
 
 // revalidateRestoreApproval rechecks overwrite approval when it was asked for.
