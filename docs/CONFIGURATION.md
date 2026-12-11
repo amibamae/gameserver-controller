@@ -106,6 +106,7 @@ A relative `path` resolves against the configuration file's directory. Built-in 
 - A request names `expected_instance_ref`, `verified_backup_id`, `backup_profile` and `approval_id`. `backup_profile` is the server's storage adapter ID. The backup must be a completed offline `server.backup` of the current instance and data generation. With `wasabi.require_version_ids`, every backup object must carry a version ID.
 - `approval_id` names an approval granted locally with `controller-setup approvals grant` for this exact plan: the server, its current instance and data generation, the backup and its storage profile. Planning refuses a request without a matching approval before any adapter call. The controller checks the approval again immediately before the provider call and binds it to the operation, so no other operation can use it.
 - The server must be stopped or failed. Submit and replay need the `server.destroy` scope for the logical server ID and its environment.
+- Destroy is final for a reference profile in 1.0.0. The workflow re-provisions a destroyed server only when that provision restores a verified backup, and a reference profile does not offer provision-time restore. So the controller refuses `server.provision` for a destroyed reference server, with or without `restore_backup_id`, before any adapter call. Keep the verified backup: it is the server's data after destroy.
 
 ### Reference restore
 
