@@ -94,6 +94,43 @@ Existing nodes are left untouched. The script never runs `PATCH`, `DELETE`, `can
 - Neither tool solves eleven-nines durability, independently verified world persistence, controller HA leadership, or the current backlog of game/hosting lifecycle workflows.
 - The scripts use the Python standard library; VictoriaLogs and Homelable binaries are **not bundled**. If a future deployment bundles them, inspect their current licenses/notice obligations and update `THIRD_PARTY_NOTICES.md` accordingly.
 
+## Sanitized reliability reports (planned)
+
+Start with a local, operator-controlled report (for example,
+`gsc report reliability`). Operators may schedule generation, preview exactly
+what will be shared, and optionally submit the resulting versioned JSON. No
+automatic upload, collector service, or telemetry enrollment is needed for
+the first version. Keep reports separate from player-log forwarding and
+follow [ADR 0007](decisions/0007-player-log-consent.md).
+
+- **Count attempts, not log lines.** Record eligible cold starts at the lobby
+  and match them to structured controller outcomes using an opaque request
+  ID. Persist the evidence outside the disposable VM. Count retries once;
+  retain timeouts, wrong-world joins, manual rescues, and missing outcomes.
+  Define success as reaching the correct restored world within the published
+  time limit without manual intervention. Measure lobby uptime separately.
+- **Export only allowlisted fields.** Include the schema and GSC version,
+  reporting period, provider, test mode, success deadline, counts by
+  outcome, and duration buckets. Do not export raw logs, player names or
+  UUIDs, chat, IPs, hostnames, storage paths, credentials, provider instance
+  IDs, or free-text errors. Keep request-level correlation local; avoid
+  public identifiers or precise timestamps that can identify a deployment.
+- **Accept contributions by explicit opt-in.** Pilot on a controlled
+  Vultr deployment first. Validate contributed reports and reject unknown
+  fields and invalid totals; reject or reconcile duplicate and overlapping
+  windows before aggregating. Publish cohort totals and the number of
+  contributing deployments, not individual reports or small, identifying
+  slices. Keep Vultr, Proxmox and scripted results separate, and only
+  compare deployments with compatible definitions and deadlines. Report
+  sample size, the observed rate and its uncertainty; voluntary submissions
+  do not establish reliability across all GSC installations.
+- **Verify the export before sharing.** Use synthetic tests for retries,
+  missing completions, overlapping reports, provider separation, and
+  secret or player data in source events. Reject unsafe or unclassified
+  input rather than falling back to raw text.
+
+This is optional product work, not a Protocol 1.0 release requirement.
+
 ## Tests
 
 Offline tests under `scripts/observability/test_observability.py` cover safe event filtering, rejection of malformed ingestion endpoints, lifecycle-only VM privacy, safe stdin configuration validation, and Homelable dry run/non-destructive node creation. Go tests under `internal/pilothandoff/`, `scripts/bootstrap/`, and `cmd/supervised-pilot/` cover early validation, disabled bootstrap timer/secret-free startup, CLI policy, and audit identity checks.
