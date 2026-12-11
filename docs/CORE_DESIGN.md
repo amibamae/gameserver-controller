@@ -191,6 +191,38 @@ Persist the deadline with the accepted automated operation. At 60:00, do not dis
 
 Wire stop-and-retain first. Before enabling automated deletion, prove the cutoff at 59:59, 60:00, and 60:01; crash/reopen recovery; ambiguous provider responses; no loop over repeated billing windows; and authenticated re-arm without immediate shutdown. Then rehearse with one disposable guest and staging-only storage. Do not bypass any existing protection to meet the billing cutoff.
 
+### Boot-test the retirement backup before deletion
+
+For optional automated retirement of a disposable Paper backend, add a restore
+check after remote backup verification and before promoting the retirement
+backup to known-good or authorizing destruction. This is planned runtime
+behavior, not a requirement for freezing Protocol 1.0.0.
+
+1. Close admission, confirm the server is empty, save, and stop the original
+   Paper process cleanly. Upload the offline capture and verify checksums by
+   reading back the exact remote backup version.
+2. Restore those bytes into a fresh scratch directory. The same disposable
+   VM may host the test; it does not need a second VM. Boot pinned Paper
+   against the scratch copy on a private test listener that Velocity never
+   registers or routes to. Keep the original world untouched and prevent
+   the test process from writing to live world or backup paths.
+3. Require a fresh Paper `Done` from that invocation and verify the expected
+   world identity and generation. In staging, also check a known in-world
+   marker. Stop the test process cleanly and discard the scratch copy.
+   Paper can save to scratch on exit; do not upload that copy or take a
+   second backup.
+4. Recheck demand, the deadline, exact VM identity, world generation and
+   approval before delete dispatch. Failed or unclear verification retains
+   the VM and prior known-good backup. Expiry retains the VM even if the
+   candidate later verifies. If players return before delete dispatch,
+   abandon deletion and reuse the original VM when ready. After dispatch,
+   reconcile the original delete; never assume it can be canceled.
+
+Measure the complete sequence in staging, including readback and the scratch
+boot. Do not assume it fits the five-minute billing window or skip a check to
+avoid another increment. Keep periodically testing independent restores on
+a fresh guest; the same-VM boot check does not replace that rehearsal.
+
 ### Reference lifecycle operator decisions
 
 - **One lifecycle authority per server.** GSC is the default authority for an enrolled server. The operator may turn off GSC lifecycle automation and delegate start/stop authority to Pterodactyl or systemd. Systemd can execute GSC's commands without being a second authority. No restart policy may undo an intentional stop or compete with the chosen authority.
