@@ -10,7 +10,7 @@ import (
 
 // auditedCommands are the subcommands that can change the host. plan and
 // the help output are read-only and are not recorded.
-var auditedCommands = map[string]bool{"apply": true, "credentials": true, "ssh-key": true, "keys": true}
+var auditedCommands = map[string]bool{"apply": true, "credentials": true, "ssh-key": true, "keys": true, "approvals": true}
 
 type auditContext struct {
 	log    controllersetup.AuditLog

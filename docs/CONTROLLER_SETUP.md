@@ -221,6 +221,71 @@ administration through a future management API. A future panel must use a
 separate authenticated application boundary and cannot assert a requester ID
 from browser input.
 
+## Destructive approvals
+
+`server.destroy` and `server.restore` with `replace_existing_data` name an
+`approval_id`. An approval is granted with the local, root-only
+`controller-setup approvals` command while the controller is stopped, because
+the controller holds the database lock while it runs. Each run is recorded in
+the setup audit log.
+
+An approval binds one exact plan:
+
+- the action;
+- the logical server and its environment;
+- the server's current instance;
+- the backup and, for destroy, the backup's storage profile;
+- the data generation the approver saw;
+- the approver;
+- an expiry of at most 24 hours.
+
+The controller checks it while planning, which never uses it up. It checks it
+again immediately before the destructive call. The first operation to reach
+that call claims the approval. That operation may recheck it on every retry,
+and no other operation can use it. A changed instance, backup or profile, a
+newer data generation before the first claim, revocation, or expiry refuses
+the call.
+
+Grant an approval by naming the instance the server holds now. The command
+reads the server from the database and refuses the grant if `--instance` is
+not its current instance's external ID:
+
+```sh
+sudo controller-setup approvals grant \
+  --database /var/lib/gameserver-controller/controller.db \
+  --action server.destroy \
+  --environment staging \
+  --server test-server \
+  --instance 4f2c9a7e \
+  --backup backup-2026-12-10 \
+  --backup-profile wasabi-staging \
+  --approver "Alex Example" \
+  --expires-in 2h
+```
+
+The command prints the approval ID and the exact plan it binds as JSON.
+Compare it with what you meant to approve before you submit the operation.
+For `server.restore`, leave out `--backup-profile`.
+
+Show an approval, including the operation it is bound to, or revoke it by
+repeating its exact identifier:
+
+```sh
+APPROVAL_ID="replace-with-approval-id"
+sudo controller-setup approvals show \
+  --database /var/lib/gameserver-controller/controller.db \
+  --approval-id "$APPROVAL_ID"
+sudo controller-setup approvals revoke \
+  --database /var/lib/gameserver-controller/controller.db \
+  --approval-id "$APPROVAL_ID" \
+  --confirm-approval-id "$APPROVAL_ID"
+```
+
+A reference profile enables `server.destroy` with `allow_destroy: true` and
+`server.restore` with a `restore` block; see "Reference destroy" and
+"Reference restore" in [CONFIGURATION.md](CONFIGURATION.md). Each destroy
+or restore names one of these approvals in its `approval_id`.
+
 ## Offline operation inspection
 
 With the controller stopped, an operator who can read its state database can
