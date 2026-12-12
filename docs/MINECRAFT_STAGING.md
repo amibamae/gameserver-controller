@@ -24,8 +24,8 @@ Prepare the disposable VM manually with the exact name, VM ID, and
 `gsc-staging` tag. Its guest must be running and unlocked, with the expected
 Paper unit installed and stopped.
 
-Configure two trusted read-only guest observer processes and run them under the
-same staging-only OS identity as the attachment command.
+Configure two trusted read-only observer process profiles. Run those profiles
+under the same staging-only controller account as the attachment command.
 
 - The execution observer advertises `execution.unit.inspect` version 2. It
   reports the named `systemd-unit` as `stopped` and includes the selected
@@ -61,6 +61,102 @@ attachment is refused.
 Repeating the same confirmed attachment after fresh inspection returns the
 original record. The command sends only read-only observations and performs a
 single local database write for a new attachment.
+
+### Prepare the dedicated observer command
+
+Build `./cmd/staging-observer` for the guest's Linux architecture. Install it
+and its profile only during an approved staging setup. Run the observers as
+a dedicated unprivileged guest user with permission to inspect the systemd
+unit and read the selected artifacts. Keep the binary, profile, and artifact
+directory under administrator control.
+
+Both components use one private guest JSON profile. Copy the target IDs from
+the controller configuration and the artifact IDs and SHA-256 digests from
+the signed release manifest. The command compares `machine_id` with the
+guest's local `/etc/machine-id` before opening the stdio session. Keep the
+machine ID in this guest profile and out of controller configuration, logs,
+and Git. [systemd machine ID documentation](https://www.freedesktop.org/software/systemd/man/latest/machine-id.html)
+
+```json
+{
+  "schema_version": 1,
+  "classification": "staging",
+  "machine_id": "<dedicated guest machine ID>",
+  "target": {
+    "server_id": "rehearsal-paper",
+    "environment_id": "staging",
+    "hosting_adapter_id": "hosting.proxmox-staging",
+    "instance_id": "stage-node/101",
+    "unit_id": "paper-stage.service",
+    "release_id": "paper-stage-1",
+    "execution_adapter_id": "execution.systemd-staging",
+    "game_adapter_id": "game.paper-staging"
+  },
+  "paper": {
+    "root": "/srv/gsc/staging/paper-stage-1",
+    "artifacts": [
+      {
+        "artifact_id": "server-jar",
+        "path": "paper.jar",
+        "sha256": "<SHA-256 from the signed manifest>"
+      }
+    ]
+  }
+}
+```
+
+The unit's effective `WorkingDirectory` must equal `paper.root`. Its
+`Description` must be `GSC staging release <release_id>`. The observer reads the
+unit's loaded properties with `systemctl show` and requires a stopped service
+with no queued job, no main or control process, and no pending reload. This
+describes the service at observation time. The Paper observer hashes the
+specified artifact files beneath the dedicated root. Give it a relative path
+for each artifact in the manifest. The observer accepts up to 256 files, with
+a 512 MiB limit per file and a 1 GiB total byte limit. [systemctl reference](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html#show%20PATTERN%E2%80%A6%7CJOB%E2%80%A6)
+
+When the controller and the guest are on separate hosts, connect the existing
+process profiles to the observers over pinned SSH. Use a staging-only SSH
+configuration, a dedicated known-hosts file containing the verified guest
+key, and a separate identity for each component. Check that the guest machine
+ID and SSH host key are unique to this VM. Verify the host key through the
+authenticated staging VM console before adding it to known_hosts. The guest's key entries
+should use `restrict` and force the corresponding command. The controller
+invokes SSH without a TTY, forwarding, or interactive authentication. Keep
+each SSH identity readable only by the staging controller account.
+[OpenSSH server options](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT)
+[OpenSSH client options](https://man.openbsd.org/ssh_config.5)
+
+```text
+restrict,command="/usr/local/bin/staging-observer --component systemd --profile /etc/gsc/staging-observer.json" <systemd observer public key>
+restrict,command="/usr/local/bin/staging-observer --component paper --profile /etc/gsc/staging-observer.json" <Paper observer public key>
+```
+
+For example, point the controller's two adapter profiles at distinct SSH
+aliases in its dedicated configuration. Each alias selects the same guest
+and the identity for its forced command.
+
+```yaml
+adapters:
+  - id: execution.systemd-staging
+    category: execution
+    implementation: process
+    process:
+      path: /usr/bin/ssh
+      args: ["-F", "/etc/gsc/staging-observer-ssh.conf", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ClearAllForwardings=yes", "-o", "ControlPath=none", "gsc-stage-systemd"]
+  - id: game.paper-staging
+    category: game
+    implementation: process
+    process:
+      path: /usr/bin/ssh
+      args: ["-F", "/etc/gsc/staging-observer-ssh.conf", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ClearAllForwardings=yes", "-o", "ControlPath=none", "gsc-stage-paper"]
+```
+
+For each alias, configure the guest host and staging observer account, its
+own `IdentityFile`, `IdentitiesOnly yes`, the dedicated `UserKnownHostsFile`,
+and `GlobalKnownHostsFile /dev/null`. Name the known-hosts entry for the
+configured `HostName` or the pinned `HostKeyAlias`. Disable `UpdateHostKeys`
+and agent forwarding. Set `IdentityAgent none` to use the dedicated key file. Keep guest and controller clocks synchronized for the freshness
+checks.
 
 ## Backup layout and retention
 
