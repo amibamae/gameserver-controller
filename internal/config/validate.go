@@ -63,6 +63,7 @@ func validateServerProfiles(problems *[]string, servers []ServerProfile, environ
 		validateServerNetwork(problems, label, server, adapterByID)
 		validateServerLifecycleRules(problems, label, server.Lifecycle)
 		validateReferenceLifecycle(problems, label+".lifecycle.reference", server.Lifecycle.Reference)
+		validateStagingAttachment(problems, label, server, environmentByID[server.EnvironmentID])
 	}
 }
 

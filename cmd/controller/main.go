@@ -40,22 +40,27 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) > 0 && args[0] == "operation-status" {
-		return operationStatus(args[1:], stdout, stderr)
+	if len(args) != 0 {
+		switch args[0] {
+		case "staging-attach":
+			return runStagingAttach(ctx, args[1:], stdout, stderr)
+		case "operation-status":
+			return operationStatus(args[1:], stdout, stderr)
+		case "version":
+			if len(args) == 1 {
+				_, err := fmt.Fprint(stdout, versionText(debug.ReadBuildInfo()))
+				return err
+			}
+		case "doctor":
+			return runDoctor(args[1:], stdout, stderr)
+		case "serve":
+			return runServe(ctx, args[1:], stdout, stderr)
+		}
 	}
-	if len(args) == 1 && args[0] == "version" {
-		_, err := fmt.Fprint(stdout, versionText(debug.ReadBuildInfo()))
-		return err
-	}
-	if len(args) > 0 && args[0] == "doctor" {
-		return runDoctor(args[1:], stdout, stderr)
-	}
-	if len(args) == 0 || args[0] != "serve" {
-		fmt.Fprintln(stderr, "usage: controller serve --config PATH\n       controller version\n       controller doctor [--config PATH]")
-		fmt.Fprintln(stderr, "       controller operation-status --store PATH OPERATION_ID")
-		return errors.New("unsupported command")
-	}
-	return runServe(ctx, args[1:], stdout, stderr)
+	fmt.Fprintln(stderr, "usage: controller serve --config PATH\n       controller version\n       controller doctor [--config PATH]")
+	fmt.Fprintln(stderr, "       controller operation-status --store PATH OPERATION_ID")
+	fmt.Fprintln(stderr, "       controller staging-attach --config PATH --server ID [--confirm CONFIRMATION]")
+	return errors.New("unsupported command")
 }
 
 func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) error {
