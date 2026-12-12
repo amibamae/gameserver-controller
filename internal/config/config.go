@@ -69,11 +69,12 @@ type Environment struct {
 }
 
 type ServerProfile struct {
-	ID            string          `yaml:"id"`
-	EnvironmentID string          `yaml:"environment_id"`
-	Adapters      ServerAdapters  `yaml:"adapters"`
-	Lifecycle     ServerLifecycle `yaml:"lifecycle"`
-	Network       *ServerNetwork  `yaml:"network"`
+	ID                string             `yaml:"id"`
+	EnvironmentID     string             `yaml:"environment_id"`
+	Adapters          ServerAdapters     `yaml:"adapters"`
+	Lifecycle         ServerLifecycle    `yaml:"lifecycle"`
+	Network           *ServerNetwork     `yaml:"network"`
+	StagingAttachment *StagingAttachment `yaml:"staging_attachment,omitempty"`
 }
 
 type ServerAdapters struct {
