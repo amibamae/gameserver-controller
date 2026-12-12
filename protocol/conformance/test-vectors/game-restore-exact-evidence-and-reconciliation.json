@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.restore.exact-evidence-and-reconciliation",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.restore",
   "purpose": "An ordinary restore must retain exact backup and target identity, rotate the data generation, and keep unknown execution blocked until exact inspection supplies all required passing checks.",
   "input": {

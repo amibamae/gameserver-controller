@@ -1,10 +1,10 @@
 {
   "fixture_id": "operations.unknown-result-reference-projection",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.reconciliation",
   "purpose": "Normalize references from uncertain adapter results into the durable operation step without persisting capability output, and fail closed on conflicting references.",
   "input": {
-    "capability_output_schema_id": "urn:gameserver-controller:0.21.0-draft:game:backup-capture-output",
+    "capability_output_schema_id": "urn:gameserver-controller:1.0.0:game:backup-capture-output",
     "base_adapter_response": {
       "jsonrpc": "2.0",
       "id": "request-backup-capture-004",
@@ -43,7 +43,7 @@
     "base_operation": {
       "operation_id": "operation-backup-004",
       "operation_type": "server.backup",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "minecraft-demo",
         "environment_id": "staging"

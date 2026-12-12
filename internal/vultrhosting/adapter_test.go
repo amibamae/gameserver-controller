@@ -52,7 +52,7 @@ func TestDescriptorIsReadOnlyHosting(t *testing.T) {
 
 func TestInvokeRefusals(t *testing.T) {
 	registry := testRegistry(t, &fakeReader{}, fakeCredentials{})
-	vultr, err := newAdapter(Config{AdapterID: testAdapterID, EnvironmentID: testEnv, APITokenRef: testTokenRef}, "0.21.0-draft", fakeCredentials{}, &fakeReader{})
+	vultr, err := newAdapter(Config{AdapterID: testAdapterID, EnvironmentID: testEnv, APITokenRef: testTokenRef}, "1.0.0", fakeCredentials{}, &fakeReader{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ func init() {
 // evaluateLifecycleRequiredReadinessSet evaluates the lifecycle.required-readiness-set conformance fixture.
 func evaluateLifecycleRequiredReadinessSet(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:readiness-check-input", input); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:readiness-check-input", input); err != nil {
 		return nil, fmt.Errorf("readiness request does not match schema: %w", err)
 	}
 	set := asObject(fixture["declared_check_set"])
@@ -65,6 +65,7 @@ func requiredCheckSetValid(input, set, versions map[string]any) (bool, []any) {
 // state is reported before schema validation; otherwise the observation
 // must be for the requested target and report exactly the required checks,
 // at their declared versions, all passing.
+// complexity-check:allow Keep the draft fixture's readiness decision and error ordering intact during the namespace update.
 func readinessCaseResult(pkg *protocolPackage, input, readinessCase map[string]any, setValid bool, required []any, versions map[string]any) (map[string]any, error) {
 	output := asObject(readinessCase["output"])
 	result := map[string]any{
@@ -80,7 +81,7 @@ func readinessCaseResult(pkg *protocolPackage, input, readinessCase map[string]a
 		result["error_code"] = "core.compatibility.unknown_state"
 		return result, nil
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:readiness-check-output", output); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:readiness-check-output", output); err != nil {
 		return nil, fmt.Errorf("readiness output %q does not match schema: %w", stringValue(readinessCase, "case_id"), err)
 	}
 	bound := input["server_id"] == output["server_id"] &&

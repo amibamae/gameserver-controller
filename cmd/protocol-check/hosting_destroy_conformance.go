@@ -36,7 +36,7 @@ func init() {
 func evaluateHostingInstanceDestroyApproval(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	destroyInput := asObject(input["destroy_input"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:instance-destroy-input", destroyInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:instance-destroy-input", destroyInput); err != nil {
 		return nil, fmt.Errorf("hosting destroy input does not match schema: %w", err)
 	}
 	preconditions := asObject(fixture["core_preconditions"])
@@ -114,7 +114,7 @@ func approvalCurrentAt(approval map[string]any, evaluationTime string) bool {
 func evaluateHostingInstanceDestroy(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	destroyInput := asObject(input["destroy_input"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:instance-destroy-input", destroyInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:instance-destroy-input", destroyInput); err != nil {
 		return nil, fmt.Errorf("hosting destroy input does not match schema: %w", err)
 	}
 	preconditions := asObject(fixture["core_preconditions"])
@@ -157,7 +157,7 @@ func checkHostingDestroyOutput(pkg *protocolPackage, target, output map[string]a
 	if len(output) == 0 {
 		return hostingDestroyOutputChecks{}, nil
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:instance-destroy-output", output); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:instance-destroy-output", output); err != nil {
 		return hostingDestroyOutputChecks{}, fmt.Errorf("hosting destroy output does not match schema: %w", err)
 	}
 	targetBound := reflect.DeepEqual(target, asObject(output["instance_ref"]))

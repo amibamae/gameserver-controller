@@ -1,6 +1,6 @@
 {
   "fixture_id": "security.staging.production-write-scope-denied",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract": "storage.object.put",
   "actor_environment": "staging",
   "target_environment": "production",

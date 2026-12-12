@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.readiness.start-bound-evidence",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.readiness.check",
   "purpose": "Readiness for a start proves that start attempt. The start is dispatched only when execution.unit.inspect and game.readiness.check are declared at capability version 2, which report runtime_id. Every readiness observed_at is evaluation time and must be no earlier than the readiness dispatch less a 30-second clock-skew allowance, and the observation must name the runtime_id the unit inspection after the start reported.",
   "evaluations": [

@@ -39,7 +39,7 @@ func (i instant) between(lower, upper instant) bool {
 
 // restartInspectOutputSchema is the systemd unit inspection both the pre- and
 // post-dispatch inspections must match.
-const restartInspectOutputSchema = "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-inspect-output"
+const restartInspectOutputSchema = "urn:gameserver-controller:1.0.0:execution:systemd-unit-inspect-output"
 
 // restartCase is one evaluation of the systemd unit restart vector with its
 // timestamps parsed once.
@@ -194,7 +194,7 @@ type restartDispatch struct {
 
 func (r restartCase) dispatchChecks(pkg *protocolPackage, fixture, c map[string]any) restartDispatch {
 	d := restartDispatch{
-		requestValid:     pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-restart-input", r.request) == nil,
+		requestValid:     pkg.validateSchema("urn:gameserver-controller:1.0.0:execution:systemd-unit-restart-input", r.request) == nil,
 		saveStepBound:    restartSaveStepBound(pkg, fixture, c, r),
 		adapterBound:     r.adapterBound(),
 		targetConsistent: r.targetConsistent(),
@@ -257,7 +257,7 @@ func (r restartCase) outcomeChecks(pkg *protocolPackage, dispatchAllowed bool) r
 // permission and any follow-up inspection are considered.
 func (r restartCase) resultChecks(pkg *protocolPackage) restartOutcome {
 	o := restartOutcome{
-		outputValid:    pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-restart-output", r.output) == nil,
+		outputValid:    pkg.validateSchema("urn:gameserver-controller:1.0.0:execution:systemd-unit-restart-output", r.output) == nil,
 		operationBound: r.operationBound(),
 	}
 	o.bound = r.resultBound(o.operationBound)

@@ -25,7 +25,7 @@ func evaluateBackupInitialStatePolicy(pkg *protocolPackage, fixture map[string]a
 		}
 		result := map[string]any{
 			"case_id":                    stringValue(evaluation, "case_id"),
-			"operation_schema_valid":     pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation) == nil,
+			"operation_schema_valid":     pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation) == nil,
 			"final_state_matches_policy": expectedFinal != "" && final == expectedFinal,
 		}
 		results = append(results, result)

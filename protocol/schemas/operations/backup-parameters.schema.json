@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:operations:backup-parameters",
+  "$id": "urn:gameserver-controller:1.0.0:operations:backup-parameters",
   "title": "Server backup parameters",
   "type": "object",
   "additionalProperties": false,
@@ -11,7 +11,7 @@
       "type": "boolean",
       "description": "When omitted, a ready server resumes and a degraded or stopped server remains stopped. Explicit true requests resume for ready or degraded initial state, subject to current policy and fresh readiness checks. A stopped initial state remains stopped. False leaves the server stopped. The core records omission as supplied; it does not materialize a default."
     },
-    "expected_instance_ref": {"$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"},
+    "expected_instance_ref": {"$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"},
     "extensions": {"type": "object", "additionalProperties": {"type": "object"}}
   }
 }

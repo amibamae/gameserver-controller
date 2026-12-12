@@ -1,6 +1,6 @@
 {
   "fixture_id": "integration.proxy.cohort.automatic-move",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.proxy.cohort",
   "purpose": "A proxy moves a backend's waiting cohort to it only while the core has it registered and routable, only players still waiting on the fallback, oldest first, at most one batch per interval, and not a player whose move failed recently. Players who chose the fallback themselves or wait for another backend stay put.",
   "side_effect_expected": "simulated",

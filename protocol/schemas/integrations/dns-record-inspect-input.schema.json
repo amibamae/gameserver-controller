@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:integrations:dns-record-inspect-input",
+  "$id": "urn:gameserver-controller:1.0.0:integrations:dns-record-inspect-input",
   "title": "DNS record inspect input",
   "type": "object",
   "additionalProperties": false,
@@ -10,7 +10,7 @@
   ],
   "properties": {
     "record": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:integrations:dns-record-target"
+      "$ref": "urn:gameserver-controller:1.0.0:integrations:dns-record-target"
     },
     "environment_id": {
       "type": "string",

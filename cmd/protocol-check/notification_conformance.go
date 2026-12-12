@@ -10,9 +10,9 @@ import (
 )
 
 const (
-	notificationEventSchemaID  = "urn:gameserver-controller:0.21.0-draft:integrations:notification-event"
-	notificationInputSchemaID  = "urn:gameserver-controller:0.21.0-draft:integrations:notification-send-input"
-	notificationOutputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:notification-send-output"
+	notificationEventSchemaID  = "urn:gameserver-controller:1.0.0:integrations:notification-event"
+	notificationInputSchemaID  = "urn:gameserver-controller:1.0.0:integrations:notification-send-input"
+	notificationOutputSchemaID = "urn:gameserver-controller:1.0.0:integrations:notification-send-output"
 )
 
 // referenceOutagePolicy is the section 7 probe policy, in seconds.

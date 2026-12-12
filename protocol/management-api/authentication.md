@@ -1,6 +1,6 @@
 # Management API Authentication
 
-**Status:** Draft, protocol version 0.21.0-draft.
+**Status:** Protocol `1.0.0` release candidate.
 
 ## 1. What authentication establishes
 

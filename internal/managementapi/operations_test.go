@@ -120,7 +120,7 @@ func authenticatedGet(handler http.Handler, path string) *httptest.ResponseRecor
 
 func testOperationRepositoryWithRecord() *testOperationRepository {
 	return &testOperationRepository{operation: store.StoredOperation{Record: store.OperationRecord{
-		OperationID: "op-1", OperationType: "server.backup", ProtocolVersion: "0.21.0-draft",
+		OperationID: "op-1", OperationType: "server.backup", ProtocolVersion: "1.0.0",
 		Target: store.OperationTarget{ServerID: "server-1", EnvironmentID: "staging"},
 		Status: "succeeded", ActorID: "automation",
 		RequestSnapshot: store.RequestSnapshot{OperationType: "server.backup", Parameters: []byte(`{"server_id":"server-1"}`)},

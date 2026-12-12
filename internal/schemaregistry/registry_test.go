@@ -11,10 +11,10 @@ func TestLoadEmbeddedSchemasAndValidateInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if registry.ProtocolVersion() != "0.21.0-draft" {
+	if registry.ProtocolVersion() != "1.0.0" {
 		t.Fatalf("protocol version = %q", registry.ProtocolVersion())
 	}
-	const inputSchema = "urn:gameserver-controller:0.21.0-draft:hosting:instance-inspect-input"
+	const inputSchema = "urn:gameserver-controller:1.0.0:hosting:instance-inspect-input"
 	if !registry.HasSchema(inputSchema) || registry.HasSchema("https://example.invalid/untrusted.schema.json") {
 		t.Fatal("registry schema membership is incorrect")
 	}

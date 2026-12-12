@@ -1,6 +1,6 @@
 {
   "fixture_id": "storage.production.backup-delete-authorized",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "storage.object.delete",
   "purpose": "A production actor with the exact production delete scope may delete a production backup.",
   "actor_environment": "production",

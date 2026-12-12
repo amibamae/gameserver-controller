@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.health.check.unknown-not-healthy",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.health",
   "purpose": "Health checks bind to the exact release and instance; unknown check results cannot be reported healthy.",
   "input": {

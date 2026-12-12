@@ -3,8 +3,8 @@ package main
 import "reflect"
 
 const (
-	proxyBackendInspectInputSchemaID  = "urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-inspect-input"
-	proxyBackendInspectOutputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-inspect-output"
+	proxyBackendInspectInputSchemaID  = "urn:gameserver-controller:1.0.0:integrations:proxy-backend-inspect-input"
+	proxyBackendInspectOutputSchemaID = "urn:gameserver-controller:1.0.0:integrations:proxy-backend-inspect-output"
 )
 
 func evaluateProxyBackendInspect(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {

@@ -171,7 +171,7 @@ func (h *harness) invoke(capability string, input any) (adapter.InvokeResponse, 
 		h.t.Fatal(err)
 	}
 	request := adapter.InvokeRequest{JSONRPC: "2.0", ID: "request-1", Method: "adapter.invoke", Params: adapter.InvokeParams{
-		ProtocolVersion: "0.21.0-draft", Capability: capability, Input: encoded,
+		ProtocolVersion: "1.0.0", Capability: capability, Input: encoded,
 		RequestContext: adapter.RequestContext{RequestID: "request-1", CorrelationID: "correlation-1", EnvironmentID: "test",
 			OperationID: "operation-1", StepID: "step-1", Deadline: time.Now().Add(time.Minute).UTC()},
 	}}
@@ -244,14 +244,14 @@ func TestNewRejectsInvalidConfig(t *testing.T) {
 		"proxy ref missing name": {AdapterID: "integration.velocity", EnvironmentID: "test", ProxyInstanceRef: ResourceRef{AdapterID: "integration.velocity", EnvironmentID: "test", ResourceKind: "proxy-instance"}},
 	}
 	for name, config := range cases {
-		if _, err := New(config, "0.21.0-draft", bridge, ConfiguredAddresses{}); err == nil {
+		if _, err := New(config, "1.0.0", bridge, ConfiguredAddresses{}); err == nil {
 			t.Errorf("%s: config was accepted", name)
 		}
 	}
-	if _, err := New(Config{AdapterID: "integration.velocity", EnvironmentID: "test", ProxyInstanceRef: proxyInstance}, "0.21.0-draft", nil, ConfiguredAddresses{}); err == nil {
+	if _, err := New(Config{AdapterID: "integration.velocity", EnvironmentID: "test", ProxyInstanceRef: proxyInstance}, "1.0.0", nil, ConfiguredAddresses{}); err == nil {
 		t.Error("nil bridge was accepted")
 	}
-	if _, err := New(Config{AdapterID: "integration.velocity", EnvironmentID: "test", ProxyInstanceRef: proxyInstance}, "0.21.0-draft", bridge, nil); err == nil {
+	if _, err := New(Config{AdapterID: "integration.velocity", EnvironmentID: "test", ProxyInstanceRef: proxyInstance}, "1.0.0", bridge, nil); err == nil {
 		t.Error("nil address resolver was accepted")
 	}
 }

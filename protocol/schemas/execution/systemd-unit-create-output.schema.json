@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-create-output",
+  "$id": "urn:gameserver-controller:1.0.0:execution:systemd-unit-create-output",
   "title": "Systemd execution unit create output",
   "description": "A newly created unit is stopped. An unchanged unit may already be running; this request never starts it and never establishes game readiness.",
   "type": "object",
@@ -18,10 +18,10 @@
   ],
   "properties": {
     "unit_ref": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+      "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
     },
     "target": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:game:game-instance-target"
+      "$ref": "urn:gameserver-controller:1.0.0:game:game-instance-target"
     },
     "release_id": {
       "type": "string",
@@ -29,7 +29,7 @@
       "maxLength": 200
     },
     "definition_checksum": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:storage:storage-checksum"
+      "$ref": "urn:gameserver-controller:1.0.0:storage:storage-checksum"
     },
     "outcome": {
       "enum": [
@@ -59,7 +59,7 @@
     "external_operation_ref": {
       "allOf": [
         {
-          "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+          "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
         },
         {
           "properties": {

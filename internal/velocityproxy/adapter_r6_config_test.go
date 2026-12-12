@@ -53,7 +53,7 @@ func TestVelocityR6NewAdapterErrors(t *testing.T) {
 	now := func() time.Time { return testNow }
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
-			got, err := newAdapter(test.config, "0.21.0-draft", h.bridge, h.resolver, now)
+			got, err := newAdapter(test.config, "1.0.0", h.bridge, h.resolver, now)
 			velocityR6ExpectError(t, err, test.want)
 			if (err == nil) != (got != nil) {
 				t.Fatalf("adapter = %v with error %v", got, err)
@@ -62,10 +62,10 @@ func TestVelocityR6NewAdapterErrors(t *testing.T) {
 	}
 	dependencies := map[string]func() (*Adapter, error){
 		"no protocol version": func() (*Adapter, error) { return newAdapter(velocityR6Config(), "", h.bridge, h.resolver, now) },
-		"no bridge":           func() (*Adapter, error) { return newAdapter(velocityR6Config(), "0.21.0-draft", nil, h.resolver, now) },
-		"no resolver":         func() (*Adapter, error) { return newAdapter(velocityR6Config(), "0.21.0-draft", h.bridge, nil, now) },
+		"no bridge":           func() (*Adapter, error) { return newAdapter(velocityR6Config(), "1.0.0", nil, h.resolver, now) },
+		"no resolver":         func() (*Adapter, error) { return newAdapter(velocityR6Config(), "1.0.0", h.bridge, nil, now) },
 		"no clock": func() (*Adapter, error) {
-			return newAdapter(velocityR6Config(), "0.21.0-draft", h.bridge, h.resolver, nil)
+			return newAdapter(velocityR6Config(), "1.0.0", h.bridge, h.resolver, nil)
 		},
 	}
 	for name, build := range dependencies {

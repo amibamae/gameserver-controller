@@ -1,6 +1,6 @@
 {
   "fixture_id": "operations.request-fingerprint-jcs",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.idempotency-and-reconciliation",
   "purpose": "Cross-language golden vectors for RFC 8785 canonical JSON and SHA-256 request fingerprints.",
   "input": {

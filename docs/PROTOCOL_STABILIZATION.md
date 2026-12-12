@@ -1,8 +1,7 @@
 # Protocol 1.0 stabilization
 
-**Status:** Release-readiness assessment, not a stable release or certification.
-The current wire version remains `0.21.0-draft`. This document records gaps and
-acceptance evidence; it does not add product features or relax existing gates.
+**Status:** Protocol `1.0.0` release candidate assessment. This document records
+acceptance evidence and the checks required before publication.
 
 ## Reviewed baseline
 
@@ -72,32 +71,26 @@ which optional capabilities are not claimed.
 - One normally built controller runs define, provision, stop, start, stop, backup, restore, backup and destroy through the management API. After a restart, every submission replays its recorded operation without an adapter call. A named Go validation step fails if this test or the restore and destroy tests are skipped; all three pass on amd64 and ARM64. [PR #650](https://github.com/amibamae/gameserver-controller/pull/650), [test log](https://github.com/amibamae/gameserver-controller/actions/runs/48645839013)
 - A lost destroy reply is reconciled after a restart by inspecting the exact instance, with one destroy call. A lost restore reply carries no execution reference, so the restarted controller suspends it for an operator and never restores again. A destroyed reference server refuses re-provision before any adapter call. [PR #652](https://github.com/amibamae/gameserver-controller/pull/652), [test log](https://github.com/amibamae/gameserver-controller/actions/runs/48673057334)
 
-## Concrete follow-up work
+## Final draft baseline and candidate verification
 
-1. Finish the reference composition. Restore and destroy now run through
-   normal controller startup, and all seven operations run through the
-   management API with restart replay (#648, #649, #650). Interruption
-   recovery is proven for destroy; a restore whose whole reply is lost goes to
-   an operator (#652). Still open: the owner's decision on recreating a
-   destroyed reference server (CONFORMANCE_EVIDENCE decision 8). Include all
-   seven operations in the exact candidate's verification.
-2. Repeat the cross-build protocol recovery check on the exact release
-   candidate. Verify that the accepted contract and provider intent survive
-   restart and that an unavailable recorded protocol safely suspends.
-3. Resolve the open applicability decisions in the
-   [reference profile](PROTOCOL_1_0_PROFILE.md) with the owner, including
-   any game-adapter duties that require implementation or a scope decision.
-4. Record the evidence at the exact candidate commit. Review the mandatory
-   conformance groups, including readiness, storage integrity, destructive
-   approvals, isolation and privacy. Keep missing or failing requirements
-   visible; do not treat passing a subset as a full pass.
-5. After independent review and the existing gate passes, prepare a single
-   coherent 1.0 version update: VERSION, version-scoped schema IDs and
-   references, fixtures, examples, API metadata, compatibility prose and
-   implementation constants. Check the entire package for stale draft-version
-   references, preserving intentional historical examples. Regenerate the
-   manifest and run the full checks on the exact candidate. Publish an
-   immutable tag/package only with my approval.
+The last draft baseline was `6fee75fc9d9e2b670331317681f788f5fbe6ac23`, the
+[approval CLI merge](https://github.com/amibamae/gameserver-controller/pull/647).
+The validator checked 168 schemas, 145 examples, and 193 fixtures. Native Go
+and race jobs passed on AMD64 and ARM64. Their named tests cover all seven
+operations, restart replay, interrupted destroy, and suspension after a lost
+restore reply. The AMD64 cross-build test confirms suspension when the recorded
+protocol package is unavailable. [Baseline CI](https://github.com/amibamae/gameserver-controller/actions/runs/48929166274)
+
+1. Confirm the approved scope in the [reference profile](PROTOCOL_1_0_PROFILE.md).
+   Destroy is final in the reference runtime. The configured controller binds
+   required approvals for restore and destroy, and verifies their targets.
+2. On the exact `1.0.0` candidate, validate schemas, local references, examples,
+   fixture behavior, OpenAPI, version labels, and the regenerated manifest.
+3. Repeat the native seven-operation, interruption and cross-build recovery
+   checks on the exact candidate. Record the evidence for readiness, storage
+   integrity, destructive approvals, isolation and privacy at that commit.
+4. Review compatibility and release notes, verify the immutable package source,
+   and obtain owner approval before publishing a tag or package.
 
 Use the existing coordination registry and separate worktrees for follow-up
 changes. Keep the basic standalone implementation simple; optional

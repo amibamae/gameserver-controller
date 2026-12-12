@@ -30,13 +30,13 @@ func evaluateHostingBootstrapExecutionBindingAndReadinessGate(pkg *protocolPacka
 		deliverInput := asObject(item["deliver_input"])
 		output := asObject(item["execution_output"])
 		inspectInput := asObject(item["inspect_input"])
-		if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:bootstrap-deliver-input", deliverInput); err != nil {
+		if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:bootstrap-deliver-input", deliverInput); err != nil {
 			return nil, fmt.Errorf("case %q delivery input does not match schema: %w", stringValue(item, "case_id"), err)
 		}
-		if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:bootstrap-execution-output", output); err != nil {
+		if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:bootstrap-execution-output", output); err != nil {
 			return nil, fmt.Errorf("case %q execution output does not match schema: %w", stringValue(item, "case_id"), err)
 		}
-		if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:bootstrap-inspect-input", inspectInput); err != nil {
+		if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:bootstrap-inspect-input", inspectInput); err != nil {
 			return nil, fmt.Errorf("case %q inspection input does not match schema: %w", stringValue(item, "case_id"), err)
 		}
 		bootstrap := asObject(deliverInput["bootstrap"])
@@ -59,6 +59,6 @@ func evaluateHostingBootstrapExecutionBindingAndReadinessGate(pkg *protocolPacka
 // evaluateHostingBootstrapRejectsFalseSuccess evaluates the hosting.bootstrap.rejects-false-success conformance fixture.
 func evaluateHostingBootstrapRejectsFalseSuccess(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	output := asObject(fixture["execution_output"])
-	err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:bootstrap-execution-output", output)
+	err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:bootstrap-execution-output", output)
 	return map[string]any{"accepted": err == nil}, nil
 }

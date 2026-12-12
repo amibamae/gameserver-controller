@@ -1,6 +1,6 @@
 {
   "fixture_id": "operations.events.gap-recovery",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract": "operation.events",
   "last_consumed_sequence": 2,
   "events": [
@@ -23,7 +23,7 @@
       "operation": {
         "operation_id": "operation-gap-1",
         "operation_type": "server.backup",
-        "protocol_version": "0.21.0-draft",
+        "protocol_version": "1.0.0",
         "target": {
           "server_id": "server-alpha",
           "environment_id": "staging"

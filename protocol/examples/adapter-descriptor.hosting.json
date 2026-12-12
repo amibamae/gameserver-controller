@@ -4,7 +4,7 @@
   "display_name": "example hosting adapter",
   "implementation_version": "0.1.0",
   "protocol_versions": [
-    "0.21.0-draft"
+    "1.0.0"
   ],
   "contract_versions": [
     "hosting.v1-draft"
@@ -22,8 +22,8 @@
       "name": "hosting.instance.create",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:instance-create-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:instance-create-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:hosting:instance-create-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:hosting:instance-create-output",
       "required_permissions": [
         "instance.create"
       ]
@@ -32,8 +32,8 @@
       "name": "hosting.instance.inspect",
       "version": "1",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:instance-inspect-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:instance-inspect-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:hosting:instance-inspect-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:hosting:instance-inspect-output",
       "required_permissions": [
         "instance.inspect"
       ]
@@ -42,8 +42,8 @@
       "name": "hosting.network.inspect",
       "version": "1",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:network-inspect-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:network-inspect-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:hosting:network-inspect-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:hosting:network-inspect-output",
       "required_permissions": [
         "network.inspect"
       ]
@@ -52,8 +52,8 @@
       "name": "hosting.instance.find_by_resource_key",
       "version": "1",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:instance-find-by-resource-key-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:instance-find-by-resource-key-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:hosting:instance-find-by-resource-key-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:hosting:instance-find-by-resource-key-output",
       "required_permissions": [
         "instance.find_by_resource_key"
       ]
@@ -62,8 +62,8 @@
       "name": "hosting.bootstrap.deliver",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:bootstrap-deliver-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:bootstrap-execution-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:hosting:bootstrap-deliver-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:hosting:bootstrap-execution-output",
       "required_permissions": [
         "bootstrap.deliver"
       ]
@@ -72,8 +72,8 @@
       "name": "hosting.bootstrap.inspect",
       "version": "1",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:bootstrap-inspect-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:hosting:bootstrap-execution-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:hosting:bootstrap-inspect-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:hosting:bootstrap-execution-output",
       "required_permissions": [
         "bootstrap.inspect"
       ]

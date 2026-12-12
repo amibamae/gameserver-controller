@@ -20,7 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
-const testProtocolVersion = "0.21.0-draft"
+const testProtocolVersion = "1.0.0"
 const testAdapterID = "storage.wasabi-staging"
 
 func TestPutGetHeadAgainstProtocolRegistry(t *testing.T) {

@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.configure.pinned-schema-and-result-binding",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.configure",
   "purpose": "Validate pinned configuration schema identity, exact result binding, configuration and secret-reference digest binding, validation before application, and unknown-outcome reconciliation without fetching arbitrary schemas or applying configuration.",
   "input": {

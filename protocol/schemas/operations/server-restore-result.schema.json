@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:operations:server-restore-result",
+  "$id": "urn:gameserver-controller:1.0.0:operations:server-restore-result",
   "title": "Durable server.restore operation result",
   "description": "Canonical operation result with typed data for server.restore.",
   "allOf": [
     {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:operations:operation-result"
+      "$ref": "urn:gameserver-controller:1.0.0:operations:operation-result"
     },
     {
       "type": "object",
@@ -35,7 +35,7 @@
               "description": "The exact selected, verified backup. Its manifest server_id and environment_id must match the logical restore target."
             },
             "target_instance_ref": {
-              "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref",
+              "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref",
               "description": "Exact physical restore target. It may differ from the source_instance_ref in the backup manifest when restoring onto a replacement instance of the same logical server."
             },
             "data_generation_id": {
@@ -54,7 +54,7 @@
               ]
             },
             "readiness_assertion": {
-              "$ref": "urn:gameserver-controller:0.21.0-draft:lifecycle:readiness-assertion"
+              "$ref": "urn:gameserver-controller:1.0.0:lifecycle:readiness-assertion"
             }
           },
           "allOf": [

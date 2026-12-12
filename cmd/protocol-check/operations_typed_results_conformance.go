@@ -42,7 +42,7 @@ func evaluateTypedProvisionBackupRestoreDestroyResults(pkg *protocolPackage, fix
 		{"server.restore", restoreOperation},
 		{"server.destroy", destroyOperation},
 	} {
-		if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation.value); err != nil {
+		if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation.value); err != nil {
 			return nil, fmt.Errorf("%s operation does not match schema: %w", operation.name, err)
 		}
 	}
@@ -222,7 +222,7 @@ func evaluateTypedDefineStartStopResults(pkg *protocolPackage, fixture map[strin
 		{"server.start", startOperation},
 		{"server.stop", stopOperation},
 	} {
-		if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation.value); err != nil {
+		if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation.value); err != nil {
 			return nil, fmt.Errorf("%s operation does not match schema: %w", operation.name, err)
 		}
 	}

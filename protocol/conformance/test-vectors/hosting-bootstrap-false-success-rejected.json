@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.bootstrap.rejects-false-success",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract": "hosting.bootstrap.deliver",
   "purpose": "A failed bootstrap exit or missing validation evidence cannot be reported as a successful execution.",
   "execution_output": {

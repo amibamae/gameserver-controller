@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.bootstrap.host-key-handoff",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "hosting.bootstrap",
   "purpose": "A new instance is trusted with secrets only after the controller connects with the single-use host key it chose, the instance swaps it for a new ed25519 host key over that verified connection, and the controller pins the new key. A mismatched, expired, reused, or malformed key never leads to a secret being sent.",
   "side_effect_expected": "simulated",

@@ -195,8 +195,8 @@ func TestRecordR4PrepareNewRecordDurableFormatCharacterization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	const want = `{"operation_id":"op-prepare","operation_type":"test.operation","protocol_version":"0.21.0-draft",` +
-		`"schema_package_revision":"0.21.0-draft","target":{"server_id":"server-1","environment_id":"staging"},` +
+	const want = `{"operation_id":"op-prepare","operation_type":"test.operation","protocol_version":"1.0.0",` +
+		`"schema_package_revision":"1.0.0","target":{"server_id":"server-1","environment_id":"staging"},` +
 		`"status":"pending","actor_id":"operator-1","request_snapshot":{"operation_type":"test.operation",` +
 		`"parameters":{"plan":"small"}},"created_at":"2026-03-04T05:06:07Z","updated_at":"2026-03-04T05:06:07Z","steps":[]}`
 	if string(encoded) != want {

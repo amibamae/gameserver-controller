@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-restart-input",
+  "$id": "urn:gameserver-controller:1.0.0:execution:systemd-unit-restart-input",
   "title": "Systemd execution unit restart input",
   "description": "Gracefully replace an exact running unit incarnation after a bound game save. A timeout never permits forced termination or blind replay.",
   "type": "object",
@@ -17,10 +17,10 @@
   ],
   "properties": {
     "unit_ref": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+      "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
     },
     "target": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:game:game-instance-target"
+      "$ref": "urn:gameserver-controller:1.0.0:game:game-instance-target"
     },
     "release_id": {
       "type": "string",
@@ -35,7 +35,7 @@
     "save_confirmation": {
       "allOf": [
         {
-          "$ref": "urn:gameserver-controller:0.21.0-draft:game:save-request-output"
+          "$ref": "urn:gameserver-controller:1.0.0:game:save-request-output"
         },
         {
           "properties": {

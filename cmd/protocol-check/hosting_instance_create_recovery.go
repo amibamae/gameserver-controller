@@ -1,9 +1,9 @@
 package main
 
 const (
-	hostingInstanceCreateInputSchemaID = "urn:gameserver-controller:0.21.0-draft:hosting:instance-create-input"
-	hostingInstanceFindInputSchemaID   = "urn:gameserver-controller:0.21.0-draft:hosting:instance-find-by-resource-key-input"
-	hostingInstanceFindOutputSchemaID  = "urn:gameserver-controller:0.21.0-draft:hosting:instance-find-by-resource-key-output"
+	hostingInstanceCreateInputSchemaID = "urn:gameserver-controller:1.0.0:hosting:instance-create-input"
+	hostingInstanceFindInputSchemaID   = "urn:gameserver-controller:1.0.0:hosting:instance-find-by-resource-key-input"
+	hostingInstanceFindOutputSchemaID  = "urn:gameserver-controller:1.0.0:hosting:instance-find-by-resource-key-output"
 )
 
 func evaluateInstanceCreateRecovery(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {

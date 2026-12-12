@@ -1,6 +1,6 @@
 {
   "fixture_id": "compatibility.response-evolution",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "protocol.compatibility",
   "purpose": "Read-only server and operation resources tolerate unknown top-level optional fields while closed request shapes and safety-critical states fail safely.",
   "input": {
@@ -22,7 +22,7 @@
     "operation": {
       "operation_id": "op-compat-001",
       "operation_type": "server.start",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "server-compat-001",
         "environment_id": "staging"
@@ -110,7 +110,7 @@
     "operation_with_unknown_status": {
       "operation_id": "op-compat-001",
       "operation_type": "server.start",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "server-compat-001",
         "environment_id": "staging"

@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.release.describe.integrity-and-identity",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.release.describe",
   "purpose": "Release descriptions bind the exact immutable release and contain unique artifact identities with supported checksums.",
   "input": {

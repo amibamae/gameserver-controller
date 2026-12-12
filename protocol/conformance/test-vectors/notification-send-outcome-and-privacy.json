@@ -1,6 +1,6 @@
 {
   "fixture_id": "integration.notification.send.outcome-and-privacy",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.notification.send",
   "purpose": "Only schema-valid events without player data are sent. A delivery result counts only when it is schema-valid and names the sent event; anything else is outcome_unknown. Delivered and rejected are final, and outcome_unknown is retried with the same event after 30 seconds, doubling, for at most 5 attempts.",
   "side_effect_expected": "simulated",

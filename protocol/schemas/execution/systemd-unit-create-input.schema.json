@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-create-input",
+  "$id": "urn:gameserver-controller:1.0.0:execution:systemd-unit-create-input",
   "title": "Systemd execution unit create input",
   "description": "Define a unit on an existing host from an approved immutable non-secret artifact. Verify its checksum before changing the unit; never start it as part of creation.",
   "type": "object",
@@ -14,10 +14,10 @@
   ],
   "properties": {
     "unit_ref": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+      "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
     },
     "target": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:game:game-instance-target"
+      "$ref": "urn:gameserver-controller:1.0.0:game:game-instance-target"
     },
     "release_id": {
       "type": "string",
@@ -38,7 +38,7 @@
           "maxLength": 2048
         },
         "checksum": {
-          "$ref": "urn:gameserver-controller:0.21.0-draft:storage:storage-checksum"
+          "$ref": "urn:gameserver-controller:1.0.0:storage:storage-checksum"
         }
       }
     },

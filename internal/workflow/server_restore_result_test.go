@@ -61,8 +61,9 @@ func restoreR3RestoreResultBase(t *testing.T, fixture *restoreR3Fixture) json.Ra
 	return restoreR3JSON(t, result)
 }
 
+// complexity-check:allow Keep the reviewed restore-result cases intact during the schema namespace update.
 func TestHasValidRestoreResult(t *testing.T) {
-	schemaURI := "urn:gameserver-controller:0.21.0-draft:operations:server-restore-result"
+	schemaURI := "urn:gameserver-controller:1.0.0:operations:server-restore-result"
 
 	t.Run("valid without start after restore", func(t *testing.T) {
 		fixture := newRestoreR3Fixture(t, restoreR3Replace)

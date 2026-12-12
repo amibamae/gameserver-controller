@@ -68,7 +68,7 @@ func validateExecutionStartStopSchemas(pkg *protocolPackage, isStart bool, execu
 	if isStart {
 		unitAction = "start"
 	}
-	schemaPrefix := "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-" + unitAction
+	schemaPrefix := "urn:gameserver-controller:1.0.0:execution:systemd-unit-" + unitAction
 	if err := pkg.validateSchema(schemaPrefix+"-input", executionInput); err != nil {
 		return fmt.Errorf("execution input does not match schema: %w", err)
 	}
@@ -85,7 +85,7 @@ func validateExecutionStartStopSchemas(pkg *protocolPackage, isStart bool, execu
 func evaluateExecutionUnitForceStop(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	forceStopInput := asObject(input["force_stop_input"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-force-stop-input", forceStopInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:execution:systemd-unit-force-stop-input", forceStopInput); err != nil {
 		return map[string]any{"schemas_valid": false, "approval_required": forceStopInput["approval_id"] == nil, "dispatch_allowed": false, "termination_confirmed": false}, nil
 	}
 	preconditions := asObject(fixture["core_preconditions"])
@@ -117,7 +117,7 @@ func assessForceStopResult(pkg *protocolPackage, input, output map[string]any, d
 	if len(output) == 0 {
 		return forceStopResult{}, nil
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-force-stop-output", output); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:execution:systemd-unit-force-stop-output", output); err != nil {
 		return forceStopResult{}, fmt.Errorf("force-stop output does not match schema: %w", err)
 	}
 	targetBound := reflect.DeepEqual(asObject(input["unit_ref"]), asObject(output["unit_ref"]))
@@ -142,12 +142,12 @@ func evaluateExecutionLogsHealthDeleteSafety(pkg *protocolPackage, fixture map[s
 		value map[string]any
 		name  string
 	}{
-		"urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-logs-read-input":       {logsInput, "logs input"},
-		"urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-logs-read-output":      {logsOutput, "logs output"},
-		"urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-health-inspect-input":  {healthInput, "health input"},
-		"urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-health-inspect-output": {healthOutput, "health output"},
-		"urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-delete-input":          {deleteInput, "delete input"},
-		"urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-delete-output":         {deleteOutput, "delete output"},
+		"urn:gameserver-controller:1.0.0:execution:systemd-unit-logs-read-input":       {logsInput, "logs input"},
+		"urn:gameserver-controller:1.0.0:execution:systemd-unit-logs-read-output":      {logsOutput, "logs output"},
+		"urn:gameserver-controller:1.0.0:execution:systemd-unit-health-inspect-input":  {healthInput, "health input"},
+		"urn:gameserver-controller:1.0.0:execution:systemd-unit-health-inspect-output": {healthOutput, "health output"},
+		"urn:gameserver-controller:1.0.0:execution:systemd-unit-delete-input":          {deleteInput, "delete input"},
+		"urn:gameserver-controller:1.0.0:execution:systemd-unit-delete-output":         {deleteOutput, "delete output"},
 	} {
 		if err := pkg.validateSchema(schemaID, message.value); err != nil {
 			return nil, fmt.Errorf("%s does not match schema: %w", message.name, err)

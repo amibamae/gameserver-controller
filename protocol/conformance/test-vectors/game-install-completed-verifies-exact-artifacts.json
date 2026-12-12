@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.install.completed-verifies-exact-artifacts",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.install",
   "purpose": "A completed installation is accepted only when it binds the exact target and release and verifies the complete pinned artifact set.",
   "input": {

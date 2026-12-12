@@ -13,8 +13,8 @@ func evaluateRestoreFinalStatePolicy(pkg *protocolPackage, fixture map[string]an
 		}
 		result := map[string]any{}
 		result["case_id"] = stringValue(evaluation, "case_id")
-		result["parameters_schema_valid"] = pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:restore-parameters", parameters) == nil
-		result["operation_schema_valid"] = pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation) == nil
+		result["parameters_schema_valid"] = pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:restore-parameters", parameters) == nil
+		result["operation_schema_valid"] = pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation) == nil
 		result["final_state_matches_policy"] = stringValue(data, "final_lifecycle_state") == expectedState
 		results = append(results, result)
 	}

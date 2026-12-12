@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-const proxyBackendPlayersInspectInputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-players-inspect-input"
-const proxyBackendPlayersInspectOutputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-players-inspect-output"
+const proxyBackendPlayersInspectInputSchemaID = "urn:gameserver-controller:1.0.0:integrations:proxy-backend-players-inspect-input"
+const proxyBackendPlayersInspectOutputSchemaID = "urn:gameserver-controller:1.0.0:integrations:proxy-backend-players-inspect-output"
 
 func evaluateProxyBackendPlayersInspect(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])

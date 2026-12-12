@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:operations:operation",
+  "$id": "urn:gameserver-controller:1.0.0:operations:operation",
   "title": "Durable operation",
   "type": "object",
   "additionalProperties": true,
@@ -50,7 +50,7 @@
           "maxLength": 200
         },
         "instance_ref": {
-          "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+          "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
         }
       }
     },
@@ -116,7 +116,7 @@
         "secret_refs": {
           "type": "array",
           "items": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:common:secret-reference"
+            "$ref": "urn:gameserver-controller:1.0.0:common:secret-reference"
           }
         }
       }
@@ -233,11 +233,11 @@
             "format": "date-time"
           },
           "external_operation_ref": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref",
+            "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref",
             "description": "Normalized reference retained for an accepted or uncertain external effect. For an outcome_unknown adapter response, the controller copies the capability output's reconciliation_ref or external_operation_ref here; it does not persist the transient output."
           },
           "error": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:common:protocol-error"
+            "$ref": "urn:gameserver-controller:1.0.0:common:protocol-error"
           },
           "capability_name": {
             "type": "string",
@@ -348,7 +348,7 @@
     "result": {
       "oneOf": [
         {
-          "$ref": "urn:gameserver-controller:0.21.0-draft:operations:operation-result"
+          "$ref": "urn:gameserver-controller:1.0.0:operations:operation-result"
         },
         {
           "type": "null"
@@ -356,7 +356,7 @@
       ]
     },
     "error": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:common:protocol-error"
+      "$ref": "urn:gameserver-controller:1.0.0:common:protocol-error"
     },
     "schema_package_revision": {
       "type": "string",
@@ -397,7 +397,7 @@
             "format": "date-time"
           },
           "result": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:operations:operation-result"
+            "$ref": "urn:gameserver-controller:1.0.0:operations:operation-result"
           }
         }
       }
@@ -467,7 +467,7 @@
       "then": {
         "properties": {
           "result": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:operations:server-provision-result"
+            "$ref": "urn:gameserver-controller:1.0.0:operations:server-provision-result"
           }
         }
       }
@@ -490,7 +490,7 @@
       "then": {
         "properties": {
           "result": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:operations:server-backup-result"
+            "$ref": "urn:gameserver-controller:1.0.0:operations:server-backup-result"
           }
         }
       }
@@ -513,7 +513,7 @@
       "then": {
         "properties": {
           "result": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:operations:server-restore-result"
+            "$ref": "urn:gameserver-controller:1.0.0:operations:server-restore-result"
           }
         }
       }
@@ -536,7 +536,7 @@
       "then": {
         "properties": {
           "result": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:operations:server-destroy-result"
+            "$ref": "urn:gameserver-controller:1.0.0:operations:server-destroy-result"
           }
         }
       }
@@ -559,7 +559,7 @@
       "then": {
         "properties": {
           "result": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:operations:server-define-result"
+            "$ref": "urn:gameserver-controller:1.0.0:operations:server-define-result"
           }
         }
       }
@@ -582,7 +582,7 @@
       "then": {
         "properties": {
           "result": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:operations:server-start-result"
+            "$ref": "urn:gameserver-controller:1.0.0:operations:server-start-result"
           }
         }
       }
@@ -605,7 +605,7 @@
       "then": {
         "properties": {
           "result": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:operations:server-stop-result"
+            "$ref": "urn:gameserver-controller:1.0.0:operations:server-stop-result"
           }
         }
       }
@@ -628,7 +628,7 @@
       "then": {
         "properties": {
           "result": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:operations:server-recover-result"
+            "$ref": "urn:gameserver-controller:1.0.0:operations:server-recover-result"
           }
         }
       }

@@ -1,6 +1,6 @@
 {
   "fixture_id": "operations.cancellation.before-dispatch",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.cancellation",
   "purpose": "A cancellation before any provider dispatch ends the operation without side effects.",
   "cancellation_requested": true,

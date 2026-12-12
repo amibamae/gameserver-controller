@@ -14,8 +14,8 @@ import (
 
 const (
 	schemaIndexPath        = "protocol/schemas/index.json"
-	provisionSchemaID      = "urn:gameserver-controller:0.21.0-draft:hosting:provision-request"
-	operationEventSchemaID = "urn:gameserver-controller:0.21.0-draft:operations:operation-event"
+	provisionSchemaID      = "urn:gameserver-controller:1.0.0:hosting:provision-request"
+	operationEventSchemaID = "urn:gameserver-controller:1.0.0:operations:operation-event"
 )
 
 type schemaEntry struct {

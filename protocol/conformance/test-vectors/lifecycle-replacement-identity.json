@@ -1,6 +1,6 @@
 {
   "fixture_id": "lifecycle.replacement.identity",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "lifecycle.replacement",
   "purpose": "Reprovisioning preserves the logical server identity while using a distinct infrastructure identity and data generation.",
   "input": {

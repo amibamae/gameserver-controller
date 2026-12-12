@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.validate-installation.valid-exact-artifacts",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.validate_installation",
   "purpose": "Installation is valid only when every pinned release artifact has exactly one verified result.",
   "input": {

@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.instance.find-by-resource-key.create-recovery",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "hosting.instance.create",
   "purpose": "A lost create response is reconciled only from a complete exact-key lookup with one match; zero is inconclusive and duplicates require operator review.",
   "input": {

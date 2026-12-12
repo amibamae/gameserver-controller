@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:game:validate-installation-output",
+  "$id": "urn:gameserver-controller:1.0.0:game:validate-installation-output",
   "title": "Game validate installation output",
   "description": "Per-artifact installation observations. Unknown or incomplete validation does not authorize start or readiness.",
   "type": "object",
@@ -14,7 +14,7 @@
   ],
   "properties": {
     "target": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:game:game-instance-target"
+      "$ref": "urn:gameserver-controller:1.0.0:game:game-instance-target"
     },
     "release_id": {
       "type": "string",
@@ -33,7 +33,7 @@
       "minItems": 1,
       "maxItems": 256,
       "items": {
-        "$ref": "urn:gameserver-controller:0.21.0-draft:game:artifact-verification"
+        "$ref": "urn:gameserver-controller:1.0.0:game:artifact-verification"
       }
     },
     "observed_game_version": {

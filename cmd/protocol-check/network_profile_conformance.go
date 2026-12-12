@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const networkProfileSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:network-profile"
+const networkProfileSchemaID = "urn:gameserver-controller:1.0.0:integrations:network-profile"
 
 // transferRequirement stands for "a transfer capability such as
 // integration.velocity.players.transfer" in integrations section 6.

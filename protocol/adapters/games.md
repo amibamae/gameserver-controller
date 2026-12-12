@@ -1,6 +1,6 @@
 # Game Adapter Contract
 
-**Status:** Draft, version 0.21.0-draft.
+**Status:** Protocol `1.0.0` release candidate.
 
 ## 1. Responsibility
 
@@ -86,7 +86,7 @@ The adapter reports `captured` only after it has closed the complete stream and 
 
 If the controller receives any stream bytes despite a `rejected` result, the rejection contradicts the observed transfer. The controller MUST reconcile before retrying and MUST NOT accept the rejection as evidence that capture did not occur.
 
-An optional `write_watermark` records game-specific evidence for an online snapshot and its data generation. This 0.21 draft does not define a standard watermark-verifier capability or result schema, so the watermark is informational and MUST NOT establish freshness or authorize destruction. The backup remains usable for recovery; destructive authority requires a verified current generation. Schemas: [data describe input](../schemas/game/data-describe-input.schema.json), [data describe output](../schemas/game/data-describe-output.schema.json), [save input](../schemas/game/save-request-input.schema.json), [save output](../schemas/game/save-request-output.schema.json), [backup prepare input](../schemas/game/backup-prepare-input.schema.json), [backup prepare output](../schemas/game/backup-prepare-output.schema.json), [backup capture input](../schemas/game/backup-capture-input.schema.json), [backup capture output](../schemas/game/backup-capture-output.schema.json), and [backup write watermark](../schemas/game/backup-write-watermark.schema.json).
+An optional `write_watermark` records game-specific evidence for an online snapshot and its data generation. Protocol 1.0.0 does not define a standard watermark-verifier capability or result schema, so the watermark is informational and MUST NOT establish freshness or authorize destruction. The backup remains usable for recovery; destructive authority requires a verified current generation. Schemas: [data describe input](../schemas/game/data-describe-input.schema.json), [data describe output](../schemas/game/data-describe-output.schema.json), [save input](../schemas/game/save-request-input.schema.json), [save output](../schemas/game/save-request-output.schema.json), [backup prepare input](../schemas/game/backup-prepare-input.schema.json), [backup prepare output](../schemas/game/backup-prepare-output.schema.json), [backup capture input](../schemas/game/backup-capture-input.schema.json), [backup capture output](../schemas/game/backup-capture-output.schema.json), and [backup write watermark](../schemas/game/backup-write-watermark.schema.json).
 
 Supported consistency modes MUST be explicit, for example:
 - `offline`: game is stopped before capture.

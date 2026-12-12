@@ -39,7 +39,7 @@ I intend to support 64-bit Linux on both AMD64 (`linux/amd64`) and ARM64 (`linux
 
 I aim to preserve Java and Bedrock connectivity and configured voice chat through the existing Minecraft network. These are deployment goals, not claims of complete controller-managed support.
 
-> **Development status:** Not yet a production-ready end-to-end controller. The Phase 1 protocol is reviewed at draft version `0.21.0-draft`. The runtime currently executes `server.define`; other standard lifecycle definitions exist and have fake-adapter tests, but are not fully connected to real production workflows. A supervised Vultr pilot and initial real storage/integration components exist. Proxmox, on-demand minigame orchestration and the complete reference lifecycle remain planned or incomplete. See the [roadmap](docs/ROADMAP.md) for priorities and verification gates before using the controller with irreplaceable worlds.
+> **Development status:** Protocol `1.0.0` is a release candidate. The reference controller runs all seven standard operations in CI with scripted adapters and durable storage. Real provider rehearsals and production readiness remain separate work. See the [roadmap](docs/ROADMAP.md) and the [stabilization checklist](docs/PROTOCOL_STABILIZATION.md).
 
 ## Why I’m building it
 
@@ -47,17 +47,17 @@ I want routine server work to happen without me logging in to build a VM by hand
 
 The awkward cases deserve more attention than the happy path. What if Vultr times out after creating an instance? What proves a stored backup matches the world on disk? Who can approve a destructive action, and what does the controller do when the provider never returns a final answer? I want those rules clear before a controller can make a mistake that loses a world.
 
-If you work on game-server automation, cloud adapters, storage tooling, or operator clients, please challenge the design. Point out unsafe assumptions, vague protocol behavior, and parts I can make simpler. These are drafts, so I expect corrections.
+If you work on game-server automation, cloud adapters, storage tooling, or operator clients, please challenge the design. Point out unsafe assumptions, vague protocol behavior, and parts I can make simpler. The project is under active development.
 
 ## What exists now
 
 | Component | Implementation status |
 |---|---|
-| Draft protocol and Go conformance checker | Implemented validation, schemas, examples and behavioral fixtures; stable protocol release pending. |
+| Protocol and Go conformance checker | The `1.0.0` candidate includes schemas, examples, and behavioral fixtures. |
 | Durable operation store and workflow engine | Implemented, with actor-scoped idempotency, resource locks and reconciliation/restart recovery primitives. Continuous scheduling and real lifecycle recovery still need work. |
-| Logical-server catalog and controller runtime | `server.define` is registered and executable; it creates metadata without external infrastructure effects. |
-| Other standard lifecycle workflows | Provision, start, stop, backup, restore and destroy definitions exist and are fake-tested; normal runtime integration is incomplete. |
-| Management API | Authenticated operation inspection, capability and logical-server routes, and operation submission exist. Runnable operations remain limited; cancellation/events are not implemented. |
+| Logical-server catalog and controller runtime | `server.define` creates metadata without external infrastructure effects. |
+| Other standard lifecycle workflows | Provision, start, stop, backup, restore, and destroy run through normal controller startup with the configured reference profiles. CI exercises the complete lifecycle with scripted adapters. |
+| Management API | Authenticated operation inspection, adapter capability discovery, logical-server routes, and standard operation submission. Cancellation and events are outside the reference profile. |
 | Vultr supervised pilot | Guarded, explicitly confirmed provisioning under the two-slot capacity policy (one production, one shared staging/testing); an unmanaged live production server is excluded. Backup-service inspection and supervised backup tools exist. No pilot destroy command or complete production hosting adapter. |
 | Wasabi, Velocity and Cloudflare | Initial adapters and configuration/runtime registration exist; end-to-end real lifecycle integration and live verification remain incomplete. |
 | Configuration and credentials | Validator, bounded credential accessor and runtime configuration loading exist; installation and provider validation are still being completed. |
@@ -78,7 +78,7 @@ The core should own lifecycle rules, permissions, approvals, audit records, and 
 
 The first reference path uses a regular VM and systemd. Proxmox, container and Kubernetes adapters are optional. The controller must work without a hosted management panel, dedicated remote file manager or SFTP service; pinned SSH remains useful for secure host handoff and execution.
 
-The draft requires the controller to save an operation record before it makes a mutating provider call. If the provider's answer disappears, the controller must inspect the actual resource before it retries. An upload acknowledgment does not prove a backup. A running Java process does not prove Paper is ready. A failed or uncertain backup blocks destruction.
+Protocol 1.0.0 requires the controller to save an operation record before it makes a mutating provider call. If the provider's answer disappears, the controller must inspect the actual resource before it retries. An upload acknowledgment does not prove a backup. A running Java process does not prove Paper is ready. A failed or uncertain backup blocks destruction.
 
 ## The lifecycle I’m designing
 
@@ -94,7 +94,7 @@ That is the target persistent-world workflow. The repository does not implement 
 
 ## Protocol and implementation
 
-Draft version `0.21.0-draft` uses JSON, JSON Schema 2020-12, JSON-RPC 2.0, and OpenAPI 3.2.1. The contract defines the behavior; Go is the initial implementation language, not part of the wire protocol. Start with the [protocol overview](protocol/README.md) and [compatibility rules](protocol/COMPATIBILITY.md).
+Protocol `1.0.0` uses JSON, JSON Schema 2020-12, JSON-RPC 2.0, and OpenAPI 3.2.1. The contract defines the behavior; Go is the initial implementation language, not part of the wire protocol. Start with the [protocol overview](protocol/README.md) and [compatibility rules](protocol/COMPATIBILITY.md).
 
 The first deployment uses provider-supported Debian images and reviewed, versioned bootstrap scripts. I’m not making a project-owned preinstalled VM image the default. That keeps host setup inspectable and world data separate from the disposable VM disk. See [ADR 0002](docs/decisions/0002-bootstrap-based-provisioning.md).
 

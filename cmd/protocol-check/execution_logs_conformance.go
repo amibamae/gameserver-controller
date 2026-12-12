@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-const systemdUnitLogsReadInputSchemaID = "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-logs-read-input"
-const systemdUnitLogsReadOutputSchemaID = "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-logs-read-output"
+const systemdUnitLogsReadInputSchemaID = "urn:gameserver-controller:1.0.0:execution:systemd-unit-logs-read-input"
+const systemdUnitLogsReadOutputSchemaID = "urn:gameserver-controller:1.0.0:execution:systemd-unit-logs-read-output"
 
 func evaluateExecutionLogRead(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])

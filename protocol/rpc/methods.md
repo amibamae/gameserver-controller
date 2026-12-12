@@ -1,6 +1,6 @@
 # Adapter RPC Methods
 
-**Status:** Draft, version 0.21.0-draft. These methods define the adapter RPC surface. The process transport has a separate [specification](transport.md).
+**Status:** Protocol `1.0.0` release candidate. These methods define the adapter RPC surface. The process transport has a separate [specification](transport.md).
 
 ## 1. Method model
 
@@ -35,7 +35,7 @@ Example request:
   "id": "req-001",
   "method": "adapter.initialize",
   "params": {
-    "protocol_versions": ["0.21.0-draft"],
+    "protocol_versions": ["1.0.0"],
     "stream_transport": {
       "profile": "local-unix-stream-v1",
       "endpoint": "/run/user/1000/gameserver-controller/adapter-stream.sock"
@@ -55,7 +55,7 @@ Example result:
   "jsonrpc": "2.0",
   "id": "req-001",
   "result": {
-    "selected_protocol_version": "0.21.0-draft",
+    "selected_protocol_version": "1.0.0",
     "session_id": "session-example",
     "selected_stream_transport": "local-unix-stream-v1"
   }
@@ -80,7 +80,7 @@ Example request:
   "id": "req-002",
   "method": "adapter.invoke",
   "params": {
-    "protocol_version": "0.21.0-draft",
+    "protocol_version": "1.0.0",
     "capability": "hosting.instance.inspect",
     "request_context": {
       "request_id": "req-002",

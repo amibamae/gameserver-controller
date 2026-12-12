@@ -69,14 +69,14 @@ func evaluateHostingCatalogList(pkg *protocolPackage, fixture map[string]any) (m
 func catalogShape(kind string) (inputSchemaID, outputSchemaID, itemsKey, itemIDKey string) {
 	switch kind {
 	case "regions":
-		return "urn:gameserver-controller:0.21.0-draft:hosting:regions-list-input",
-			"urn:gameserver-controller:0.21.0-draft:hosting:regions-list-output", "regions", "region_id"
+		return "urn:gameserver-controller:1.0.0:hosting:regions-list-input",
+			"urn:gameserver-controller:1.0.0:hosting:regions-list-output", "regions", "region_id"
 	case "plans":
-		return "urn:gameserver-controller:0.21.0-draft:hosting:plans-list-input",
-			"urn:gameserver-controller:0.21.0-draft:hosting:plans-list-output", "plans", "plan_id"
+		return "urn:gameserver-controller:1.0.0:hosting:plans-list-input",
+			"urn:gameserver-controller:1.0.0:hosting:plans-list-output", "plans", "plan_id"
 	case "os_offerings":
-		return "urn:gameserver-controller:0.21.0-draft:hosting:os-offerings-list-input",
-			"urn:gameserver-controller:0.21.0-draft:hosting:os-offerings-list-output", "os_offerings", "offering_id"
+		return "urn:gameserver-controller:1.0.0:hosting:os-offerings-list-input",
+			"urn:gameserver-controller:1.0.0:hosting:os-offerings-list-output", "os_offerings", "offering_id"
 	}
 	return "", "", "", ""
 }

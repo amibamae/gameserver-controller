@@ -1,6 +1,6 @@
 {
   "fixture_id": "operations.idempotency.same-key-same-request",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract": "operation.accept",
   "existing_operation_id": "operation-replay-001",
   "first_request": {

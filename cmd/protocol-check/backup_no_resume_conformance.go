@@ -9,8 +9,8 @@ func evaluateBackupNoResumePolicy(pkg *protocolPackage, fixture map[string]any) 
 		data := asObject(asObject(operation["result"])["operation_data"])
 		result := map[string]any{}
 		result["case_id"] = stringValue(evaluation, "case_id")
-		result["parameters_schema_valid"] = pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:backup-parameters", parameters) == nil
-		result["operation_schema_valid"] = pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation) == nil
+		result["parameters_schema_valid"] = pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:backup-parameters", parameters) == nil
+		result["operation_schema_valid"] = pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation) == nil
 		resume, explicit := parameters["resume_after_backup"].(bool)
 		result["final_state_matches_policy"] = explicit && !resume && stringValue(data, "final_lifecycle_state") == "stopped"
 		results = append(results, result)

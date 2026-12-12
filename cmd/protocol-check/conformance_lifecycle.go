@@ -40,7 +40,7 @@ func evaluateLifecycleReplacementIdentity(pkg *protocolPackage, fixture map[stri
 	input := asObject(fixture["input"])
 	previous := asObject(input["previous_server"])
 	replacement := asObject(input["replacement_server"])
-	serverSchemaID := "urn:gameserver-controller:0.21.0-draft:lifecycle:server"
+	serverSchemaID := "urn:gameserver-controller:1.0.0:lifecycle:server"
 	if err := pkg.validateSchema(serverSchemaID, previous); err != nil {
 		return nil, fmt.Errorf("previous server does not match schema: %w", err)
 	}
@@ -78,13 +78,13 @@ func evaluateTransportStorageProfile(pkg *protocolPackage, fixture map[string]an
 	initRequest := asObject(input["initialize_request"])
 	initResult := asObject(input["initialize_result"])
 	descriptor := asObject(input["adapter_descriptor"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:rpc:adapter-initialize-request", initRequest); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:rpc:adapter-initialize-request", initRequest); err != nil {
 		return nil, fmt.Errorf("stream initialize request does not match schema: %w", err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:rpc:adapter-initialize-result", initResult); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:rpc:adapter-initialize-result", initResult); err != nil {
 		return nil, fmt.Errorf("stream initialize result does not match schema: %w", err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:common:capability-descriptor", descriptor); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:common:capability-descriptor", descriptor); err != nil {
 		return nil, fmt.Errorf("stream adapter descriptor does not match schema: %w", err)
 	}
 	offer := asObject(asObject(initRequest["params"])["stream_transport"])

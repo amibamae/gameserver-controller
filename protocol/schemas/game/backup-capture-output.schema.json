@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:game:backup-capture-output",
+  "$id": "urn:gameserver-controller:1.0.0:game:backup-capture-output",
   "title": "Game backup capture output",
   "description": "Capture status and independently checkable metadata for one exact prepared data set.",
   "type": "object",
@@ -19,7 +19,7 @@
   ],
   "properties": {
     "target": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:game:game-instance-target"
+      "$ref": "urn:gameserver-controller:1.0.0:game:game-instance-target"
     },
     "release_id": {
       "type": "string",
@@ -75,10 +75,10 @@
       "maximum": 9007199254740991
     },
     "checksum": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:storage:storage-checksum"
+      "$ref": "urn:gameserver-controller:1.0.0:storage:storage-checksum"
     },
     "write_watermark": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:game:backup-write-watermark"
+      "$ref": "urn:gameserver-controller:1.0.0:game:backup-write-watermark"
     },
     "reason_code": {
       "type": "string",
@@ -87,7 +87,7 @@
       "pattern": "^[a-z][a-z0-9._-]*$"
     },
     "reconciliation_ref": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+      "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
     },
     "observed_at": {
       "type": "string",

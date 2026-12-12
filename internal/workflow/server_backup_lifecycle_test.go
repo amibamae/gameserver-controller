@@ -11,7 +11,7 @@ import (
 )
 
 func TestBackupSaveRejectionAndUnknownOutcomeDoNotProjectStopping(t *testing.T) {
-	workflow := &ServerBackupWorkflow{schemas: acceptAllTestSchemas{version: "0.21.0-draft"}}
+	workflow := &ServerBackupWorkflow{schemas: acceptAllTestSchemas{version: "1.0.0"}}
 	for _, test := range []struct {
 		name       string
 		saveStatus protocolstate.StepStatus
@@ -80,7 +80,7 @@ func TestBackupStopPreconditionPassesBeforeReadyToStoppingClaimProjection(t *tes
 	})
 	stopInput, _ := json.Marshal(map[string]any{"unit_ref": unit, "grace_period_seconds": backupGracePeriodSeconds})
 	operation := store.OperationRecord{
-		OperationID: "backup-before-stop", OperationType: "server.backup", ProtocolVersion: "0.21.0-draft",
+		OperationID: "backup-before-stop", OperationType: "server.backup", ProtocolVersion: "1.0.0",
 		Target:          store.OperationTarget{ServerID: server.ServerID, EnvironmentID: server.EnvironmentID},
 		RequestSnapshot: store.RequestSnapshot{OperationType: "server.backup", Parameters: json.RawMessage(`{"backup_profile":"profile-1"}`)},
 		Steps: []store.OperationStep{
@@ -112,8 +112,9 @@ func TestBackupStopPreconditionPassesBeforeReadyToStoppingClaimProjection(t *tes
 	}
 }
 
+// complexity-check:allow Keep the reviewed no-resume assertions intact during the protocol version update.
 func TestBackupNoResumeRequiresExactFinalStoppedInspection(t *testing.T) {
-	workflow := &ServerBackupWorkflow{schemas: acceptAllTestSchemas{version: "0.21.0-draft"}}
+	workflow := &ServerBackupWorkflow{schemas: acceptAllTestSchemas{version: "1.0.0"}}
 	operation := store.OperationRecord{
 		OperationID: "backup-no-resume", OperationType: "server.backup", Status: protocolstate.OperationFailed,
 		Target: store.OperationTarget{ServerID: "server-1", EnvironmentID: "staging"},
@@ -145,8 +146,9 @@ func TestBackupNoResumeRequiresExactFinalStoppedInspection(t *testing.T) {
 	}
 }
 
+// complexity-check:allow Keep the reviewed backup readiness assertions intact during the protocol version update.
 func TestBackupResumeRotatesGenerationAndFailsClosedUntilReadiness(t *testing.T) {
-	workflow := &ServerBackupWorkflow{schemas: acceptAllTestSchemas{version: "0.21.0-draft"}}
+	workflow := &ServerBackupWorkflow{schemas: acceptAllTestSchemas{version: "1.0.0"}}
 	operation := store.OperationRecord{
 		OperationID: "backup-resume", OperationType: "server.backup", Status: protocolstate.OperationRunning,
 		Target: store.OperationTarget{ServerID: "server-1", EnvironmentID: "staging"},

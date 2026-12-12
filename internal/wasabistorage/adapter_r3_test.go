@@ -122,9 +122,9 @@ func TestStorageR3NewAdapterRequirements(t *testing.T) {
 func TestStorageR3DescriptorShape(t *testing.T) {
 	impl := storageR3Adapter(t, testConfig(), storageR3NewClient(), nil, nil)
 	urn := func(schema string) string {
-		return `"input_schema_uri":"urn:gameserver-controller:0.21.0-draft:storage:` + schema + `-input","output_schema_uri":"urn:gameserver-controller:0.21.0-draft:storage:` + schema + `-output"`
+		return `"input_schema_uri":"urn:gameserver-controller:1.0.0:storage:` + schema + `-input","output_schema_uri":"urn:gameserver-controller:1.0.0:storage:` + schema + `-output"`
 	}
-	want := `{"adapter_id":"storage.wasabi-staging","category":"storage","display_name":"Wasabi S3-compatible object storage","implementation_version":"0.1.0","protocol_versions":["0.21.0-draft"],"contract_versions":["1"],"required_permissions":[],"capabilities":[` +
+	want := `{"adapter_id":"storage.wasabi-staging","category":"storage","display_name":"Wasabi S3-compatible object storage","implementation_version":"0.1.0","protocol_versions":["1.0.0"],"contract_versions":["1"],"required_permissions":[],"capabilities":[` +
 		`{"name":"storage.object.put","version":"1","mutating":true,` + urn("object-put") + `,"constraints":{"maximum_object_bytes":1073741824,"stream_transfer_direction":"controller_to_adapter"}},` +
 		`{"name":"storage.object.get","version":"1","mutating":false,` + urn("object-get") + `,"constraints":{"maximum_object_bytes":1073741824,"stream_transfer_direction":"adapter_to_controller"}},` +
 		`{"name":"storage.object.head","version":"1","mutating":false,` + urn("object-head") + `},` +

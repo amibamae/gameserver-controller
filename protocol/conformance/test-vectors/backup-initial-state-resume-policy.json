@@ -1,6 +1,6 @@
 {
   "fixture_id": "operations.backup.initial-state-resume-policy",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.recovery",
   "purpose": "The captured initial lifecycle state and preserved request omission determine backup final state.",
   "input": {
@@ -10,7 +10,7 @@
         "operation": {
           "operation_id": "operation-backup-ready-omitted",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -121,7 +121,7 @@
         "operation": {
           "operation_id": "operation-backup-ready-false",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -219,7 +219,7 @@
         "operation": {
           "operation_id": "operation-backup-ready-true",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -331,7 +331,7 @@
         "operation": {
           "operation_id": "operation-backup-degraded-omitted",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -428,7 +428,7 @@
         "operation": {
           "operation_id": "operation-backup-degraded-false",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -526,7 +526,7 @@
         "operation": {
           "operation_id": "operation-backup-degraded-true",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -638,7 +638,7 @@
         "operation": {
           "operation_id": "operation-backup-stopped-omitted",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -735,7 +735,7 @@
         "operation": {
           "operation_id": "operation-backup-stopped-false",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -833,7 +833,7 @@
         "operation": {
           "operation_id": "operation-backup-stopped-true",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -931,7 +931,7 @@
         "operation": {
           "operation_id": "operation-backup-stopped-true-contradictory-final-state",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -1043,7 +1043,7 @@
         "operation": {
           "operation_id": "operation-backup-ready-omitted",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -1153,7 +1153,7 @@
         "operation": {
           "operation_id": "operation-backup-ready-omitted",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -1250,7 +1250,7 @@
         "operation": {
           "operation_id": "operation-backup-ready-omitted",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",

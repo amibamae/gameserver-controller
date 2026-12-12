@@ -155,7 +155,7 @@ type fakeInvoker struct {
 	sent     map[string][]string // adapter -> event IDs
 }
 
-func (f *fakeInvoker) ProtocolVersion() string { return "0.21.0-draft" }
+func (f *fakeInvoker) ProtocolVersion() string { return "1.0.0" }
 
 func (f *fakeInvoker) Invoke(_ context.Context, adapterID string, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
 	var input struct {

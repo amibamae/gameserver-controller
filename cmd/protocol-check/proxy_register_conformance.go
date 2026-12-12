@@ -55,10 +55,10 @@ type proxyRegistrationChecks struct {
 
 func checkProxyRegistration(pkg *protocolPackage, input map[string]any) (proxyRegistrationChecks, error) {
 	registerInput, registerOutput := asObject(input["register_input"]), asObject(input["register_output"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-register-input", registerInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:integrations:proxy-backend-register-input", registerInput); err != nil {
 		return proxyRegistrationChecks{}, fmt.Errorf("register input does not match schema: %w", err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-register-output", registerOutput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:integrations:proxy-backend-register-output", registerOutput); err != nil {
 		return proxyRegistrationChecks{}, fmt.Errorf("register output does not match schema: %w", err)
 	}
 	requestTarget, assertion := asObject(registerInput["target"]), asObject(registerInput["readiness_assertion"])
@@ -90,10 +90,10 @@ func evaluateIntegrationProxyUnknownDrainAndUnregisterRequireInspection(pkg *pro
 		value map[string]any
 		name  string
 	}{
-		"urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-drain-input":       {drainInput, "drain input"},
-		"urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-drain-output":      {drainOutput, "drain output"},
-		"urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-unregister-input":  {unregisterInput, "unregister input"},
-		"urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-unregister-output": {unregisterOutput, "unregister output"},
+		"urn:gameserver-controller:1.0.0:integrations:proxy-backend-drain-input":       {drainInput, "drain input"},
+		"urn:gameserver-controller:1.0.0:integrations:proxy-backend-drain-output":      {drainOutput, "drain output"},
+		"urn:gameserver-controller:1.0.0:integrations:proxy-backend-unregister-input":  {unregisterInput, "unregister input"},
+		"urn:gameserver-controller:1.0.0:integrations:proxy-backend-unregister-output": {unregisterOutput, "unregister output"},
 	} {
 		if err := pkg.validateSchema(schemaID, message.value); err != nil {
 			return nil, fmt.Errorf("%s does not match schema: %w", message.name, err)

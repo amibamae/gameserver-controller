@@ -1,6 +1,6 @@
 {
   "fixture_id": "integration.proxy.backend.drain-unregister-state-confirmation",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.proxy.backend.lifecycle",
   "purpose": "Only schema-valid, target-bound drain and unregister outputs with the exact confirmed postconditions establish completion; all other outcomes require inspection before retry.",
   "input": {

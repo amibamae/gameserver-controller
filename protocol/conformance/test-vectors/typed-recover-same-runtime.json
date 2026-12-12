@@ -1,13 +1,13 @@
 {
   "fixture_id": "operations.typed-recover-same-runtime",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.result",
   "purpose": "A server.recover result whose runtime_id equals previous_runtime_id does not prove a restart, so recovery is not proven even though the result is schema-valid.",
   "input": {
     "recover_operation": {
       "operation_id": "operation-recover-011",
       "operation_type": "server.recover",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "minecraft-test",
         "environment_id": "staging",

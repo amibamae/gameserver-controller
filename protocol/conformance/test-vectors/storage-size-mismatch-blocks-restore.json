@@ -1,6 +1,6 @@
 {
   "fixture_id": "storage.object.size-mismatch-blocks-restore",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "storage.object.verify_checksum",
   "purpose": "Matching digests do not permit restoring an object whose size differs from its manifest.",
   "input": {

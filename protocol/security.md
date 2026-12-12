@@ -1,6 +1,6 @@
 # Protocol Security and Privacy Requirements
 
-**Status:** Draft, version 0.21.0-draft. These are protocol requirements, not a security certification.
+**Status:** Protocol `1.0.0` release candidate. These are protocol requirements, not a security certification.
 
 ## 1. Trust boundaries
 

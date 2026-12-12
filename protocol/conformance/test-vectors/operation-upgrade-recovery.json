@@ -1,14 +1,14 @@
 {
   "fixture_id": "compatibility.operation-upgrade-recovery",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "protocol.compatibility",
   "purpose": "An operation keeps its accepted semantics and exact adapter capability versions across upgrades; uncertain work is reconciled and completed work is never replayed.",
   "input": {
     "operation": {
       "operation_id": "op-recover-001",
       "operation_type": "server.provision",
-      "protocol_version": "0.21.0-draft",
-      "schema_package_revision": "0.21.0-draft@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "protocol_version": "1.0.0",
+      "schema_package_revision": "1.0.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "target": {
         "server_id": "server-recover-001",
         "environment_id": "staging"

@@ -1,6 +1,6 @@
 {
   "fixture_id": "operations.authentication.client-session-expiry",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract": "management_api.authentication",
   "purpose": "An expired client session does not cancel an already accepted durable operation; unchanged authorization permits the accepted operation to continue without a client token refresh.",
   "input": {
@@ -11,7 +11,7 @@
     "operation": {
       "operation_id": "operation-session-expiry-1",
       "operation_type": "server.backup",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "server-staging",
         "environment_id": "staging"

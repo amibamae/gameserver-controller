@@ -1,6 +1,6 @@
 {
   "fixture_id": "management.authentication.actor-spoofing",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract": "management_api.authentication",
   "purpose": "Client-supplied actor, role, or permission claims cannot replace the trusted authenticated principal or authorize a durable operation.",
   "input": {

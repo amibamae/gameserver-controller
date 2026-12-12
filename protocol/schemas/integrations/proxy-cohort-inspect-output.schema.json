@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:integrations:proxy-cohort-inspect-output",
+  "$id": "urn:gameserver-controller:1.0.0:integrations:proxy-cohort-inspect-output",
   "title": "Proxy waiting cohort inspect output",
   "description": "Observed membership of one waiting cohort on an exact proxy instance. Membership is a selection hint; transfer still verifies each session.",
   "type": "object",
@@ -12,7 +12,7 @@
   ],
   "properties": {
     "proxy_instance_ref": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+      "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
     },
     "waiting_cohort_id": {
       "type": "string",

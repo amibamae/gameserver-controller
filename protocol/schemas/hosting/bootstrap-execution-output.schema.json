@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:hosting:bootstrap-execution-output",
+  "$id": "urn:gameserver-controller:1.0.0:hosting:bootstrap-execution-output",
   "title": "Hosting bootstrap execution output",
   "description": "Observed status and evidence for one pinned bootstrap execution. Completion does not establish game readiness; the controller must run separate host and game readiness checks.",
   "type": "object",
@@ -8,11 +8,11 @@
   "required": ["instance_ref", "bootstrap_execution_ref", "revision", "digest", "state", "observed_at"],
   "properties": {
     "instance_ref": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+      "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
     },
     "bootstrap_execution_ref": {
       "allOf": [
-        {"$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"},
+        {"$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"},
         {"properties": {"resource_kind": {"const": "bootstrap-execution"}}, "required": ["resource_kind"]}
       ]
     },

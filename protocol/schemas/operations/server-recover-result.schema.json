@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:operations:server-recover-result",
+  "$id": "urn:gameserver-controller:1.0.0:operations:server-recover-result",
   "title": "Durable server.recover operation result",
   "description": "Canonical operation result with typed data for the optional server.recover operation. Success proves a drained backend, a confirmed same-operation game save, a clean in-place restart to a distinct runtime on the same instance, fresh readiness bound to that new runtime, and proxy re-registration only after that readiness.",
   "allOf": [
     {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:operations:operation-result"
+      "$ref": "urn:gameserver-controller:1.0.0:operations:operation-result"
     },
     {
       "type": "object",
@@ -32,9 +32,9 @@
           "properties": {
             "server_id": {"type": "string", "minLength": 1, "maxLength": 200},
             "environment_id": {"type": "string", "minLength": 1, "maxLength": 200},
-            "instance_ref": {"$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"},
+            "instance_ref": {"$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"},
             "lifecycle_state": {"const": "ready"},
-            "unit_ref": {"$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"},
+            "unit_ref": {"$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"},
             "previous_runtime_id": {"type": "string", "minLength": 1, "maxLength": 200},
             "runtime_id": {"type": "string", "minLength": 1, "maxLength": 200},
             "proxy_drain": {
@@ -69,7 +69,7 @@
                 "observed_at": {"type": "string", "format": "date-time"}
               }
             },
-            "readiness_assertion": {"$ref": "urn:gameserver-controller:0.21.0-draft:lifecycle:readiness-assertion"},
+            "readiness_assertion": {"$ref": "urn:gameserver-controller:1.0.0:lifecycle:readiness-assertion"},
             "proxy_registration": {
               "type": "object",
               "additionalProperties": false,

@@ -1,6 +1,6 @@
 {
   "fixture_id": "operations.restore.final-state-policy",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.result",
   "purpose": "Successful restore results follow start_after_restore, including its false default.",
   "input": {
@@ -10,7 +10,7 @@
         "operation": {
           "operation_id": "operation-restore-policy-omitted-stopped",
           "operation_type": "server.restore",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -72,7 +72,7 @@
         "operation": {
           "operation_id": "operation-restore-policy-false-stopped",
           "operation_type": "server.restore",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -135,7 +135,7 @@
         "operation": {
           "operation_id": "operation-restore-policy-true-ready",
           "operation_type": "server.restore",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -212,7 +212,7 @@
         "operation": {
           "operation_id": "operation-restore-policy-omitted-ready",
           "operation_type": "server.restore",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -288,7 +288,7 @@
         "operation": {
           "operation_id": "operation-restore-policy-false-ready",
           "operation_type": "server.restore",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -365,7 +365,7 @@
         "operation": {
           "operation_id": "operation-restore-policy-true-stopped",
           "operation_type": "server.restore",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",

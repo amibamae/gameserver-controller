@@ -1,6 +1,6 @@
 {
   "fixture_id": "integration.proxy.inspect.target-state-and-routability",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.proxy.backend.inspect",
   "purpose": "Routing is permitted only from an exact, environment-consistent inspection that confirms a registered and routable backend; contradictory and unknown state fails closed.",
   "input": {

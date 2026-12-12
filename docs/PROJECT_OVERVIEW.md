@@ -58,14 +58,11 @@ measured workload capacity, connectivity, cost and recovery justify it. Wasabi
 remains the reference off-site store so a local host failure does not also
 remove the only backup.
 
-The project is **in development**. The Phase 1 protocol package is reviewed for
-draft `0.21.0-draft`. A durable store, workflow engine, adapter boundary,
-configuration loading and supervised pilot exist. Only `server.define` is
-registered as a runnable operation in the normal controller runtime in the
-reviewed source. Other standard workflow definitions exist and are fake-tested;
-a complete live lifecycle, Proxmox support and minigame orchestration have not
-been demonstrated. See [the roadmap](ROADMAP.md) for priorities, phase status
-and evidence gates.
+The project is **in development**. Protocol `1.0.0` is a release candidate.
+The configured reference controller runs all seven standard operations with
+scripted adapters and a durable store in native CI. A complete live lifecycle,
+Proxmox support, and minigame orchestration remain separate work. See [the
+roadmap](ROADMAP.md) for priorities, phase status, and evidence gates.
 
 ---
 
@@ -181,7 +178,7 @@ adapter in any language.
 - **Schema:** JSON Schema 2020-12
 - **RPC:** JSON-RPC 2.0 for core↔adapter calls
 - **Management API:** OpenAPI 3.2.1 for operator/client→controller calls
-- **Current version:** `0.21.0-draft` (Phase 1 reviewed; stable 1.0 pending)
+- **Candidate version:** `1.0.0`
 
 The protocol documents are the source of truth for message shapes, operation
 names, state machine transitions, and compatibility rules. The Go code is
@@ -205,8 +202,7 @@ The `protocol/` directory is organized by concern:
 
 ### 4.2 Standard operations (the catalog)
 
-These are the standard operations in the draft protocol. They are the intended
-client surface, not a list of all currently runnable runtime operations:
+The reference controller exercises these standard operations in native CI.
 
 - `server.define` – declare a server definition
 - `server.provision` – create and prepare an instance, optionally restore an explicitly selected backup, start and validate
@@ -216,8 +212,8 @@ client surface, not a list of all currently runnable runtime operations:
 - `server.restore` – restore an explicitly identified verified backup
 - `server.destroy` – remove the exact infrastructure instance after backup and authorization checks; retain logical metadata and backup references
 
-The full catalog, including optional operations and the approval gates, is in
-[protocol/operation-catalog.md](../protocol/operation-catalog.md).
+See the [operation catalog](../protocol/operation-catalog.md) for the complete
+contract and the [reference profile](PROTOCOL_1_0_PROFILE.md) for runtime limits.
 
 **Deep link:** [protocol/README.md](../protocol/README.md) – the protocol
 overview. Start here if you are implementing a new adapter or client in any
@@ -295,16 +291,15 @@ Key properties:
   A crash mid-workflow resumes from the last completed step.
 - **Reconciliation-aware:** When a step's provider outcome is unclear, the
   engine invokes a reconciliation callback before deciding to retry or fail.
-- **Idempotent steps:** Steps are designed so that re-running a completed step
-  is safe. The engine may re-run steps after a crash.
-- **Restart recovery:** On controller restart, the engine lists all
-  in-flight operations from the operation store and resumes them.
+- **Replay protection:** The engine retains completed results and reconciles an
+  uncertain side effect before deciding whether any retry is safe.
+- **Restart recovery:** The controller rediscovers in-flight operations from the
+  store and checks their recorded protocol, capability versions, and targets.
 
-The normal runtime currently registers only `server.define`. Provision,
-start, stop, backup, restore and destroy workflow definitions are implemented
-and fake-tested, not fully connected to production adapters. Recovery and
-reconciliation primitives exist; continuous scheduling of waiting work and
-queue-saturation recovery still need verification and remediation.
+The configured reference runtime registers all seven operations. Native CI
+exercises restart replay and interrupted lifecycle workflows with a durable
+store and scripted adapters. The [conformance evidence map](CONFORMANCE_EVIDENCE.md)
+records the observed outcomes and adapter coverage.
 
 **Deep link:** [docs/WORKFLOW_ENGINE.md](WORKFLOW_ENGINE.md) – the engine's
 API, step model, reconciliation contract, and the currently-implemented
@@ -581,14 +576,14 @@ implemented components from runtime integration and live verification.
 
 | Component | Status |
 |---|---|
-| Protocol schemas (`0.21.0-draft`) and Go conformance checker | Reviewed draft and implemented validation; stable 1.0 pending |
+| Protocol schemas (`1.0.0`) and Go conformance checker | Release candidate with package and behavioral verification |
 | bbolt operation store and adapter boundary | Implemented, tested |
-| Workflow engine | Implemented recovery/reconciliation primitives; continuous scheduling and real integration need work |
+| Workflow engine | Durable dispatch, runner rediscovery, reconciliation, and restart recovery |
 | `server.define` | Runnable metadata-only workflow in the normal runtime |
-| Provision, start, stop, backup, restore and destroy | Workflow definitions exist and are fake-tested; not runnable end to end through the normal runtime |
-| Management API | Authenticated capability, server, operation inspection and submission handlers; runnable operation types limited; cancellation/events pending |
+| Provision, start, stop, backup, restore and destroy | Run through normal reference startup and the management API in native CI with scripted adapters |
+| Management API | Authenticated capability, server, operation inspection, and standard submission handlers. Cancellation and events are outside the reference profile. |
 | Vultr API client and supervised pilot | Guarded real provider provisioning and backup-service tools; not a complete runtime hosting adapter |
-| Wasabi (`internal/wasabistorage`) | Initial storage adapter and runtime registration; lifecycle wiring and isolated live verification incomplete |
+| Wasabi (`internal/wasabistorage`) | Built-in adapter wired for reference backup and tested with synthetic storage traffic. Live verification is tracked separately. |
 | Velocity and Cloudflare | Initial adapters and runtime registration; full routing/DNS lifecycle integration and verification incomplete |
 | Billing-aware idle policy | Policy and scheduler components exist; runtime wiring pending |
 | VictoriaLogs and Homelable | Optional tools implemented, disabled by default; production deployment not implied |

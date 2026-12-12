@@ -28,7 +28,7 @@ func (r backupRecoveryTestRuntime) Invoke(_ context.Context, _ string, request a
 }
 
 func backupRecoveryTestFixture(stepID, state string) (*ServerBackupWorkflow, store.OperationRecord, store.OperationStep) {
-	const version = "0.21.0-draft"
+	const version = "1.0.0"
 	const unitAdapter = "execution"
 	const uri = "urn:gameserver-controller:" + version + ":execution:"
 	unit := json.RawMessage(`{"name":"server.service"}`)

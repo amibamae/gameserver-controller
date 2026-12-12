@@ -24,7 +24,7 @@ func statusFixture(t *testing.T) (string, store.OperationRecord) {
 		t.Fatal(err)
 	}
 	record := store.OperationRecord{
-		OperationID: "op-42", OperationType: "test.inspect", ProtocolVersion: "0.21.0-draft",
+		OperationID: "op-42", OperationType: "test.inspect", ProtocolVersion: "1.0.0",
 		Target:  store.OperationTarget{ServerID: "server-1", EnvironmentID: "staging"},
 		ActorID: "fixture-actor", IdempotencyKey: "fixture-request",
 		RequestFingerprint: "sha256:" + strings.Repeat("a", 64),

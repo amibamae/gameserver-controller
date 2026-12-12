@@ -1,6 +1,6 @@
 {
   "fixture_id": "safety.destroy.blocked-game-native-backup",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract": "server.destroy",
   "purpose": "A verified game-native backup from the current data generation still cannot authorize destruction, because the draft defines no write-watermark verifier.",
   "initial_state": {

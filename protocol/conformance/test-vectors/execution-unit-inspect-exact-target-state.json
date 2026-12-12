@@ -1,6 +1,6 @@
 {
   "fixture_id": "execution.unit.inspect.exact-target-state",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "execution.unit.inspect",
   "purpose": "Unit state observations bind to the exact requested unit; unknown and mismatched observations cannot confirm a running or stopped state.",
   "input": {

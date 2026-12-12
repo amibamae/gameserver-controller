@@ -57,7 +57,7 @@ func defineParameters(serverID string) json.RawMessage {
 func defineOperation(serverID string) store.OperationRecord {
 	return store.OperationRecord{
 		OperationType:   "server.define",
-		ProtocolVersion: "0.21.0-draft",
+		ProtocolVersion: "1.0.0",
 		Target:          store.OperationTarget{ServerID: serverID, EnvironmentID: "staging"},
 		RequestSnapshot: store.RequestSnapshot{OperationType: "server.define", Parameters: defineParameters(serverID)},
 	}
@@ -155,7 +155,7 @@ func testKeyring(t *testing.T, active string, entries map[string]byte) *Keyring 
 func testOperation() store.OperationRecord {
 	return store.OperationRecord{
 		OperationType:   "server.provision",
-		ProtocolVersion: "0.21.0-draft",
+		ProtocolVersion: "1.0.0",
 		Target: store.OperationTarget{
 			ServerID:      "server-1",
 			EnvironmentID: "staging",

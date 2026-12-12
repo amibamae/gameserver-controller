@@ -1,6 +1,6 @@
 {
   "fixture_id": "integration.dns.record.upsert.purpose-readiness-and-confirmation",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.dns.record.upsert",
   "purpose": "A direct-join DNS record changes only with a current readiness assertion bound to the exact instance; any record is usable only after a confirmed observation of exactly the requested values and TTL for the requested record.",
   "input": {
