@@ -154,7 +154,7 @@ The [schema index](schemas/index.json) lists the package schemas. The [operation
 9. Publish and validate schemas, examples, and conformance fixtures.
 10. Validate the initial Go implementation against those schemas and fixtures; welcome other-language implementations.
 
-The Protocol `1.0.0` candidate is validated at its exact source commit. The stable release requires behavioral verification of the reference controller with scripted adapters and approval to publish an immutable package. Deployments and independent implementations pin the exact package version and source revision or tag. See the [release process](../docs/RELEASING.md) and [compatibility policy](COMPATIBILITY.md).
+Validate the Protocol `1.0.0` candidate at its exact source commit. The stable release requires behavioral verification of the reference controller with scripted adapters and approval to publish an immutable package. Deployments and independent implementations pin the exact package version and source revision or tag. See the [release process](../docs/RELEASING.md) and [compatibility policy](COMPATIBILITY.md).
 
 ## Related decisions
 

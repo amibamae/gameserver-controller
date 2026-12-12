@@ -47,7 +47,7 @@ I want routine server work to happen without me logging in to build a VM by hand
 
 The awkward cases deserve more attention than the happy path. What if Vultr times out after creating an instance? What proves a stored backup matches the world on disk? Who can approve a destructive action, and what does the controller do when the provider never returns a final answer? I want those rules clear before a controller can make a mistake that loses a world.
 
-If you work on game-server automation, cloud adapters, storage tooling, or operator clients, please challenge the design. Point out unsafe assumptions, vague protocol behavior, and parts I can make simpler. These are drafts, so I expect corrections.
+If you work on game-server automation, cloud adapters, storage tooling, or operator clients, please challenge the design. Point out unsafe assumptions, vague protocol behavior, and parts I can make simpler. The project is under active development.
 
 ## What exists now
 
@@ -78,7 +78,7 @@ The core should own lifecycle rules, permissions, approvals, audit records, and 
 
 The first reference path uses a regular VM and systemd. Proxmox, container and Kubernetes adapters are optional. The controller must work without a hosted management panel, dedicated remote file manager or SFTP service; pinned SSH remains useful for secure host handoff and execution.
 
-The draft requires the controller to save an operation record before it makes a mutating provider call. If the provider's answer disappears, the controller must inspect the actual resource before it retries. An upload acknowledgment does not prove a backup. A running Java process does not prove Paper is ready. A failed or uncertain backup blocks destruction.
+Protocol 1.0.0 requires the controller to save an operation record before it makes a mutating provider call. If the provider's answer disappears, the controller must inspect the actual resource before it retries. An upload acknowledgment does not prove a backup. A running Java process does not prove Paper is ready. A failed or uncertain backup blocks destruction.
 
 ## The lifecycle I’m designing
 
