@@ -19,19 +19,31 @@ rehearsal can use those operations.
 Use a dedicated controller configuration and database containing only staging
 servers from one environment. Keep the required production environment
 declaration unused and use a distinct staging environment ID. Define the
-logical server through the staging controller and wait for definition to finish. Prepare the disposable VM
-manually with the exact name, VM ID, and `gsc-staging` tag. Its guest must be
-running and unlocked, with the expected Paper unit installed and stopped.
-Configure the two trusted read-only guest observer processes to address this
-guest. Run the command and observers with a staging-only OS identity and file
-access. The processes share that identity. The signed release manifest must
-describe the exact installed artifacts.
+logical server through the staging controller and wait for definition to finish.
+Prepare the disposable VM manually with the exact name, VM ID, and
+`gsc-staging` tag. Its guest must be running and unlocked, with the expected
+Paper unit installed and stopped.
+
+Configure two trusted read-only guest observer processes and run them under the
+same staging-only OS identity as the attachment command.
+
+- The execution observer advertises `execution.unit.inspect` version 2. It
+  reports the named `systemd-unit` as `stopped` and includes the selected
+  `release_ref` in its [unit observation](../protocol/schemas/execution/systemd-unit-inspect-output.schema.json).
+- The game observer advertises `game.validate_installation` version 1. Its
+  [installation result](../protocol/schemas/game/validate-installation-output.schema.json)
+  identifies the selected release and reports a verified SHA-256 digest for
+  each artifact in the signed manifest.
+- Both replies must identify the logical server, staging environment, and
+  hosting instance. The instance reference uses `<node>/<vm-id>` as its
+  external ID. Each timestamp must describe a fresh observation for that call.
 
 Use a Proxmox API token with only `VM.Audit` on the exact guest (`/vms/<vm-id>`).
-Provide it through a named systemd credential to the process running the attachment command. The
-Proxmox endpoint must pass ordinary HTTPS certificate verification. Use the
-host trust store for a private certificate authority. Stop the staging
-controller before confirming so the command can take the exclusive bbolt lock.
+Provide it through a named systemd credential to the process running the
+attachment command. The Proxmox endpoint must pass ordinary HTTPS certificate
+verification. Use the host trust store for a private certificate authority.
+Stop the staging controller before confirming so the command can take the
+exclusive bbolt lock.
 
 Run the preview and review its target in the staging configuration. The
 confirmation binds the configuration pins, signed release, and database path.

@@ -309,6 +309,10 @@ func verifyStagingGuest(ctx context.Context, plan stagingAttachmentPlan, options
 	if err := Validate(plan.adapters); err != nil {
 		return errors.New("staging guest process configuration is invalid")
 	}
+	return observeStagingGuest(ctx, plan, options)
+}
+
+func observeStagingGuest(ctx context.Context, plan stagingAttachmentPlan, options Options) error {
 	registry, err := adapter.NewRegistry(plan.schemas)
 	if err != nil {
 		return err

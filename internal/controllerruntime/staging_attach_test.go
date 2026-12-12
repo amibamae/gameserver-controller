@@ -2,16 +2,26 @@ package controllerruntime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"reflect"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/adapterprocess"
 	"github.com/amibamae/gameserver-controller/internal/config"
+	"github.com/amibamae/gameserver-controller/internal/fakeadapter"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
+	"github.com/amibamae/gameserver-controller/internal/stagingattach"
 	"github.com/amibamae/gameserver-controller/internal/store"
 	"github.com/amibamae/gameserver-controller/internal/workflow"
 )
@@ -271,8 +281,176 @@ func assertPersistedStagingAttachment(t *testing.T, plan stagingAttachmentPlan, 
 	if err != nil || record.VMID != 101 || !record.VerifiedAt.Equal(verifiedAt) {
 		t.Fatalf("reopened attachment = %+v, %v", record, err)
 	}
+	if record.UnitID != plan.evidence.UnitID || record.ReleaseDescriptionSHA256 != plan.evidence.ReleaseDescriptionSHA256 {
+		t.Fatalf("reopened attachment omitted the verified unit or signed release digest: %+v", record)
+	}
 	logical, err := db.GetLogicalServer(referenceEnvironment, referenceServer)
 	if err != nil || logical.Record.LifecycleState != protocolstate.ServerUnprovisioned || len(logical.Record.InstanceRef) != 0 {
 		t.Fatalf("attachment changed the logical server lifecycle: %+v, %v", logical.Record, err)
+	}
+}
+
+func TestStagingAttachmentRecordsEvidenceFromGuestProcesses(t *testing.T) {
+	value, request := stagingAttachmentFixture(t)
+	server, reads := serveStagingFixtureVM(t)
+	value.Servers[0].StagingAttachment.Endpoint = server.URL
+	for index := range value.Adapters {
+		profile := &value.Adapters[index]
+		if settings, ok := config.SettingsOf[*ProcessSettings](*profile); ok {
+			settings.Args = []string{"-test.run=^TestHelperStagingGuestObserver$"}
+		}
+	}
+	plan, err := prepareStagingAttachment(value, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedStagingAttachmentStore(t, plan)
+	preview, err := plan.preview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := verifyStagingGuest
+	if runtime.GOOS == "windows" {
+		// Windows lacks the Unix mode bits required by runtime validation.
+		// Exercise the same registration and stdio calls after that check.
+		guest = observeStagingGuest
+	}
+	attached, err := plan.run(t.Context(), preview.Confirmation, Options{ControllerVersion: "test"}, stagingAttachmentChecks{
+		proxmox: func(ctx context.Context, settings config.StagingAttachment, _ string) error {
+			return stagingattach.VerifyProxmox(ctx, settings, stagingFixtureCredential{}, server.Client())
+		},
+		guest: guest,
+	})
+	if err != nil || attached.Status != "attached" || attached.VerifiedAt == nil {
+		t.Fatalf("attachment over real adapter transport = %+v, %v", attached, err)
+	}
+	if reads.Load() != 2 {
+		t.Fatalf("VM status reads = %d, want two", reads.Load())
+	}
+	assertPersistedStagingAttachment(t, plan, *attached.VerifiedAt)
+}
+
+type stagingFixtureCredential struct{}
+
+func (stagingFixtureCredential) WithCredential(reference string, use func([]byte) error) error {
+	if reference != "systemd-credential://stage-proxmox" {
+		return errors.New("unexpected synthetic credential reference")
+	}
+	return use([]byte("fixture@pve!status=test-only"))
+}
+
+func serveStagingFixtureVM(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var reads atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/api2/json/nodes/stage-node/qemu/101/status/current" {
+			t.Errorf("unexpected staging VM request: %s %s", r.Method, r.URL)
+			http.Error(w, "unexpected VM request", http.StatusBadRequest)
+			return
+		}
+		reads.Add(1)
+		if _, err := io.WriteString(w, `{"data":{"vmid":101,"name":"rehearsal-paper","status":"running","qmpstatus":"running","tags":"gsc-staging"}}`); err != nil {
+			t.Errorf("write staging VM fixture: %v", err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server, &reads
+}
+
+// TestHelperStagingGuestObserver runs a scripted adapter over the real process
+// transport. The parent supplies the adapter ID through the existing fixture.
+func TestHelperStagingGuestObserver(t *testing.T) {
+	id := os.Getenv(referenceAdapterEnv)
+	if id == "" {
+		return
+	}
+	schemas, err := schemaregistry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor := referenceDescriptor(id, schemas.ProtocolVersion())
+	capability := stagingObserverCapability(id, schemas.ProtocolVersion())
+	descriptor.Capabilities = []adapter.Capability{capability}
+	observer := stagingFixtureObserver{Scripted: fakeadapter.New(descriptor), capability: capability.Name}
+	if err := adapterprocess.Serve(t.Context(), observer, os.Stdin, os.Stdout, adapterprocess.ServeOptions{Schemas: schemas}); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(0)
+}
+
+func stagingObserverCapability(id, protocolVersion string) adapter.Capability {
+	name, version, stem := "game.validate_installation", "1", "game:validate-installation"
+	if id == referenceExecution {
+		name, version, stem = "execution.unit.inspect", "2", "execution:systemd-unit-inspect"
+	}
+	base := "urn:gameserver-controller:" + protocolVersion + ":" + stem
+	return adapter.Capability{
+		Name: name, Version: version, InputSchemaURI: base + "-input", OutputSchemaURI: base + "-output",
+		RequiredPermissions: []string{},
+	}
+}
+
+type stagingFixtureObserver struct {
+	*fakeadapter.Scripted
+	capability string
+}
+
+func (f stagingFixtureObserver) Invoke(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
+	if request.Params.Capability != f.capability || len(f.Calls()) != 0 {
+		return adapter.InvokeResponse{}, errors.New("unexpected guest observation request")
+	}
+	now := time.Now().UTC()
+	evidence := stagingFixtureGuestEvidence(f.capability, now)
+	if err := checkStagingFixtureGuestRequest(request.Params.Input, f.capability, evidence); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	output, err := json.Marshal(evidence)
+	if err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	reply := fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: output, ObservedAt: now}
+	if err := f.SetScript(f.capability, reply); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	return f.Scripted.Invoke(ctx, request)
+}
+
+func checkStagingFixtureGuestRequest(raw json.RawMessage, capability string, evidence referenceDocument) error {
+	var input referenceDocument
+	if err := json.Unmarshal(raw, &input); err != nil {
+		return err
+	}
+	want := referenceDocument{"target": evidence["target"], "release_id": referenceRelease}
+	if capability == "execution.unit.inspect" {
+		want = referenceDocument{"unit_ref": evidence["unit_ref"]}
+	}
+	if !reflect.DeepEqual(input, want) {
+		return errors.New("guest observation request did not name the synthetic target")
+	}
+	return nil
+}
+func stagingFixtureGuestEvidence(capability string, now time.Time) referenceDocument {
+	target := referenceDocument{
+		"server_id": referenceServer, "environment_id": referenceEnvironment,
+		"instance_ref": referenceDocument{
+			"adapter_id": referenceHosting, "environment_id": referenceEnvironment,
+			"resource_kind": "instance", "external_id": "stage-node/101",
+		},
+	}
+	if capability == "execution.unit.inspect" {
+		return referenceDocument{
+			"target": target, "release_ref": referenceRelease, "state": "stopped", "observed_at": now,
+			"unit_ref": referenceDocument{
+				"adapter_id": referenceExecution, "environment_id": referenceEnvironment,
+				"resource_kind": "systemd-unit", "external_id": referenceUnit,
+			},
+		}
+	}
+	checksum := referenceArtifactChecksum()
+	return referenceDocument{
+		"target": target, "release_id": referenceRelease, "validation_result": "valid", "observed_at": now,
+		"artifact_results": []referenceDocument{{
+			"artifact_id": "server-jar", "result": "verified", "expected_checksum": checksum, "observed_checksum": checksum,
+		}},
 	}
 }
