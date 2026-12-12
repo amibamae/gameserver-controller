@@ -8,6 +8,48 @@
 2. Manually create one disposable Debian VM on my existing Milky Way Proxmox host. Use a synthetic Paper world, an isolated staging Velocity route, and my existing Wasabi account. Use a dedicated staging bucket or a tightly scoped staging prefix; credentials must not read, write, or delete production data. No Vultr instance, production credentials, public traffic cutover, or automatic VM destruction.
 3. Rehearse the workflow under supervision first. Once the controller paths are wired, have it manage Paper on the existing VM: start, verify fresh game readiness before routing, stop safely, and reconcile after a controller restart. Verify Wasabi backup and restore before expanding to controller-driven VM provisioning or deletion. A separate rehearsal is required before relying on the Vultr path.
 
+## Record an existing staging guest
+
+The first attachment step is a local operator command. It records the already
+verified attachment in the staging database and leaves the logical server
+unprovisioned. Starting, stopping, backing up, restoring, and routing the
+attached guest will need the corresponding runtime integration before the
+rehearsal can use those operations.
+
+Use a dedicated controller configuration and database containing only staging
+servers from one environment. Keep the required production environment
+declaration unused and use a distinct staging environment ID. Define the
+logical server through the staging controller and wait for definition to finish. Prepare the disposable VM
+manually with the exact name, VM ID, and `gsc-staging` tag. Its guest must be
+running and unlocked, with the expected Paper unit installed and stopped.
+Configure the two trusted read-only guest observer processes to address this
+guest. Run the command and observers with a staging-only OS identity and file
+access. The processes share that identity. The signed release manifest must
+describe the exact installed artifacts.
+
+Use a Proxmox API token with only `VM.Audit` on the exact guest (`/vms/<vm-id>`).
+Provide it through a named systemd credential to the process running the attachment command. The
+Proxmox endpoint must pass ordinary HTTPS certificate verification. Use the
+host trust store for a private certificate authority. Stop the staging
+controller before confirming so the command can take the exclusive bbolt lock.
+
+Run the preview and review its target in the staging configuration. The
+confirmation binds the configuration pins, signed release, and database path.
+
+```text
+controller staging-attach --config staging.yaml --server rehearsal-paper
+controller staging-attach --config staging.yaml --server rehearsal-paper --confirm <confirmation-from-preview>
+```
+
+A successful confirmation requires Proxmox to report the exact VM and the
+execution and game observers to agree on the exact stopped unit, target, and
+installed SHA-256 artifact digests. Proxmox is checked again before the local
+commit. The record captures what was observed at attachment time. A conflicting
+attachment is refused.
+Repeating the same confirmed attachment after fresh inspection returns the
+original record. The command sends only read-only observations and performs a
+single local database write for a new attachment.
+
 ## Backup layout and retention
 
 - **Routine:** Run a backup every nine hours and before idle shutdown. Both triggers use the same routine pool. Store each consistent capture once under a unique snapshot ID in `backups/`, and retain the newest five verified routine snapshots per world after the pool fills.

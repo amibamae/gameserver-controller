@@ -52,6 +52,35 @@ A successful provision starts the game and records readiness. To start that serv
 
 Removing the reference profile disables lifecycle submissions and replays for that server. If a provider create was interrupted before the controller could record the result, the controller retains the operation's lock and suspends reconciliation for operator review.
 
+### Existing staging Proxmox guest
+
+For the offline `controller staging-attach` command, configure
+`staging_attachment` under one server in a dedicated staging configuration.
+Keep `production_backup_access: none` on that environment. Use a separate
+staging database with a completed logical-server definition. Select a
+declared-only Proxmox hosting profile and trusted process profiles for
+execution and game observations. The observer processes inherit no controller
+environment and cannot receive the Proxmox credential directory through config.
+Their working directory defaults to the configuration directory and their
+shutdown timeout defaults to 5 seconds. Leave `network`, the integration
+adapter, and `lifecycle.reference` unset on this server.
+
+```yaml
+    staging_attachment:
+      endpoint: https://pve.example.invalid:8006
+      node: staging-node
+      vm_id: 101
+      vm_name: rehearsal-paper
+      unit_id: paper-staging.service
+      release_id: paper-staging-1
+      proxmox_token_ref: systemd-credential://proxmox-staging-audit
+```
+
+Pin the game release in `controller.release_manifest` and use a separate
+Proxmox inspection credential for the guest. See the
+[staging attachment procedure](MINECRAFT_STAGING.md#record-an-existing-staging-guest)
+for the preview and confirmation.
+
 ### Reference backup profile
 
 The optional `servers[].lifecycle.reference.backup` block enables `server.backup` for that server, using exactly one trusted offline profile:
