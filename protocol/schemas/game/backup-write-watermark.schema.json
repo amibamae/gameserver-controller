@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:game:backup-write-watermark",
+  "$id": "urn:gameserver-controller:1.0.0:game:backup-write-watermark",
   "title": "Game backup write watermark",
   "description": "Opaque game-specific evidence for the data generation and writes included in an online snapshot.",
   "type": "object",

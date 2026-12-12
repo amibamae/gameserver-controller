@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.migrate.approval-required",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.migrate",
   "purpose": "A missing or invalid approval blocks dispatch before the adapter can mutate the target.",
   "input": {

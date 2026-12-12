@@ -11,8 +11,8 @@ func evaluateExecutionHealthDiagnostics(pkg *protocolPackage, fixture map[string
 		evaluation := asObject(raw)
 		request := asObject(evaluation["request"])
 		response := asObject(evaluation["response"])
-		schemasValid := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-health-inspect-input", request) == nil &&
-			pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-health-inspect-output", response) == nil
+		schemasValid := pkg.validateSchema("urn:gameserver-controller:1.0.0:execution:systemd-unit-health-inspect-input", request) == nil &&
+			pkg.validateSchema("urn:gameserver-controller:1.0.0:execution:systemd-unit-health-inspect-output", response) == nil
 		unitBound := reflect.DeepEqual(request["unit_ref"], response["unit_ref"])
 		probes := arrayValue(evaluation, "redaction_probes")
 		diagnostics := safeDiagnosticText(arrayValue(response, "safe_diagnostics"))

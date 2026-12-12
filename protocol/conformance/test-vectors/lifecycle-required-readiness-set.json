@@ -1,6 +1,6 @@
 {
   "fixture_id": "lifecycle.required-readiness-set",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "lifecycle.readiness",
   "purpose": "Only one fresh, target-bound passing result for every check in the declared game-specific set permits ready.",
   "declared_check_set": {

@@ -39,22 +39,22 @@ func evaluateCompatibilityResponseEvolution(pkg *protocolPackage, fixture map[st
 	input := asObject(fixture["input"])
 	server := asObject(input["server"])
 	operation := asObject(input["operation"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:lifecycle:server", server); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:lifecycle:server", server); err != nil {
 		return nil, fmt.Errorf("extensible server resource does not match schema: %w", err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation); err != nil {
 		return nil, fmt.Errorf("extensible operation resource does not match schema: %w", err)
 	}
 	request := asObject(input["request"])
 	requestWithUnknown := asObject(input["request_with_unknown_field"])
-	requestValid := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation-request", request) == nil
-	unknownRequestRejected := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation-request", requestWithUnknown) != nil
+	requestValid := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation-request", request) == nil
+	unknownRequestRejected := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation-request", requestWithUnknown) != nil
 	nestedServer := asObject(input["server_with_unknown_nested_observation_field"])
-	nestedServerRejected := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:lifecycle:server", nestedServer) != nil
+	nestedServerRejected := pkg.validateSchema("urn:gameserver-controller:1.0.0:lifecycle:server", nestedServer) != nil
 	unknownLifecycle := asObject(input["server_with_unknown_lifecycle_state"])
-	unknownLifecycleRejected := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:lifecycle:server", unknownLifecycle) != nil
+	unknownLifecycleRejected := pkg.validateSchema("urn:gameserver-controller:1.0.0:lifecycle:server", unknownLifecycle) != nil
 	unknownOperationStatus := asObject(input["operation_with_unknown_status"])
-	unknownOperationStatusRejected := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", unknownOperationStatus) != nil
+	unknownOperationStatusRejected := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", unknownOperationStatus) != nil
 	return map[string]any{
 		"server_resource_valid": true, "operation_resource_valid": true,
 		"unknown_optional_top_level_fields_ignored": true, "valid_request_accepted": requestValid,
@@ -70,7 +70,7 @@ func evaluateCompatibilityResponseEvolution(pkg *protocolPackage, fixture map[st
 func evaluateCompatibilityOperationUpgradeRecovery(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	operation := asObject(input["operation"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation); err != nil {
 		return nil, fmt.Errorf("in-flight operation does not match schema: %w", err)
 	}
 	results := make([]any, 0, len(arrayValue(input, "recovery_cases")))

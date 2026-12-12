@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:integrations:network-profile",
+  "$id": "urn:gameserver-controller:1.0.0:integrations:network-profile",
   "title": "Network profile",
   "description": "How players reach one logical server and which integration adapters route them. The controller derives the required integration capabilities from it before planning (integrations contract, section 6).",
   "type": "object",

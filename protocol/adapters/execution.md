@@ -1,6 +1,6 @@
 # Execution Adapter Contract
 
-**Status:** Draft, version 0.21.0-draft.
+**Status:** Protocol `1.0.0` release candidate.
 
 ## 1. Purpose
 

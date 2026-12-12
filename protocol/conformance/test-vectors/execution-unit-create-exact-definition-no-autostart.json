@@ -1,6 +1,6 @@
 {
   "fixture_id": "execution.unit.create.exact-definition-no-autostart",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "execution.unit.create",
   "purpose": "Define only an approved checksummed unit on an existing exact host, preserve data, never autostart, and inspect uncertain or mismatched results before retry.",
   "evaluations": [

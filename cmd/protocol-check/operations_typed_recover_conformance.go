@@ -59,7 +59,7 @@ func parseRecoverTimeline(operation map[string]any) (recoverTimeline, error) {
 // and operations.typed-recover-register-before-readiness.
 func evaluateTypedRecoverResult(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	operation := asObject(asObject(fixture["input"])["recover_operation"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation); err != nil {
 		return nil, fmt.Errorf("server.recover operation does not match schema: %w", err)
 	}
 	timeline, err := parseRecoverTimeline(operation)

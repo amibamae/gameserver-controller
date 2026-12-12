@@ -1,6 +1,6 @@
 # Conformance and Interoperability Requirements
 
-**Status:** Draft, version 0.21.0-draft. The initial Go implementation and validation tools exist, but these requirements remain a future release gate; this document does not certify an implementation.
+**Status:** Protocol `1.0.0` release candidate. The [stabilization checklist](../../docs/PROTOCOL_STABILIZATION.md) and [conformance evidence map](../../docs/CONFORMANCE_EVIDENCE.md) track verification for the reference controller.
 
 ## 1. Purpose
 

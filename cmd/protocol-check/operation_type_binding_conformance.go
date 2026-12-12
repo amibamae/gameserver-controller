@@ -34,7 +34,7 @@ func evaluateOperationTypeBinding(pkg *protocolPackage, fixture map[string]any) 
 }
 
 func (s *operationTypeBindingSummary) addOperation(pkg *protocolPackage, operation map[string]any) {
-	schemaValid := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation) == nil
+	schemaValid := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation) == nil
 	s.schemasValid = s.schemasValid && schemaValid
 
 	operationType := stringValue(operation, "operation_type")

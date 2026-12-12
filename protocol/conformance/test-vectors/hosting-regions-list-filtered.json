@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.regions.list.filtered",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "hosting.regions.list",
   "purpose": "A region listing returns only the exact opaque provider ID requested and performs no mutation.",
   "input": {

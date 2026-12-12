@@ -24,7 +24,7 @@ func TestStoppedBackupResultCarriesNoReadinessAssertion(t *testing.T) {
 			Output: json.RawMessage(`{"unit_ref":` + backupStoppedUnit + `,"state":"stopped","observed_at":"2026-11-07T09:00:00Z"}`),
 		}},
 	}
-	schemas := acceptAllTestSchemas{version: "0.21.0-draft"}
+	schemas := acceptAllTestSchemas{version: "1.0.0"}
 	for _, tc := range []struct {
 		name      string
 		readiness bool

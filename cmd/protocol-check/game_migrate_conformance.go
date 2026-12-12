@@ -26,14 +26,15 @@ func init() {
 // game.migrate.complete-checks-required, game.migrate.compatibility-required,
 // game.migrate.backup-result-binding, game.migrate.target-stopped,
 // game.migrate.unknown-requires-reconciliation.
+// complexity-check:allow Keep the draft fixture's migration checks and result ordering intact during the namespace update.
 func evaluateGameMigrate(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	migrationInput := asObject(input["migration_input"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:migrate-input", migrationInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:migrate-input", migrationInput); err != nil {
 		return nil, fmt.Errorf("migration input does not match schema: %w", err)
 	}
 	requestContext := asObject(input["request_context"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:common:request-context", requestContext); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:common:request-context", requestContext); err != nil {
 		return nil, fmt.Errorf("migration request context does not match schema: %w", err)
 	}
 	m := newMigrationCase(migrationInput)
@@ -47,7 +48,7 @@ func evaluateGameMigrate(pkg *protocolPackage, fixture map[string]any) (map[stri
 	outputPresent := len(output) > 0
 	var result migrationResult
 	if outputPresent {
-		if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:migrate-output", output); err != nil {
+		if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:migrate-output", output); err != nil {
 			return nil, fmt.Errorf("migration output does not match schema: %w", err)
 		}
 		result = m.checkOutput(output)

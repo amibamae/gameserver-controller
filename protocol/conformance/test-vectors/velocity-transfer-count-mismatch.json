@@ -1,6 +1,6 @@
 {
   "fixture_id": "velocity-transfer-count-mismatch",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.velocity.players.transfer",
   "purpose": "Aggregate result counts must equal the individual session outcomes.",
   "input": {

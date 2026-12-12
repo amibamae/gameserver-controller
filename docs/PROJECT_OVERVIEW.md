@@ -58,14 +58,11 @@ measured workload capacity, connectivity, cost and recovery justify it. Wasabi
 remains the reference off-site store so a local host failure does not also
 remove the only backup.
 
-The project is **in development**. The Phase 1 protocol package is reviewed for
-draft `0.21.0-draft`. A durable store, workflow engine, adapter boundary,
-configuration loading and supervised pilot exist. Only `server.define` is
-registered as a runnable operation in the normal controller runtime in the
-reviewed source. Other standard workflow definitions exist and are fake-tested;
-a complete live lifecycle, Proxmox support and minigame orchestration have not
-been demonstrated. See [the roadmap](ROADMAP.md) for priorities, phase status
-and evidence gates.
+The project is **in development**. Protocol `1.0.0` is a release candidate.
+The configured reference controller runs all seven standard operations with
+scripted adapters and a durable store in native CI. A complete live lifecycle,
+Proxmox support, and minigame orchestration remain separate work. See [the
+roadmap](ROADMAP.md) for priorities, phase status, and evidence gates.
 
 ---
 
@@ -181,7 +178,7 @@ adapter in any language.
 - **Schema:** JSON Schema 2020-12
 - **RPC:** JSON-RPC 2.0 for core↔adapter calls
 - **Management API:** OpenAPI 3.2.1 for operator/client→controller calls
-- **Current version:** `0.21.0-draft` (Phase 1 reviewed; stable 1.0 pending)
+- **Candidate version:** `1.0.0`
 
 The protocol documents are the source of truth for message shapes, operation
 names, state machine transitions, and compatibility rules. The Go code is
@@ -581,7 +578,7 @@ implemented components from runtime integration and live verification.
 
 | Component | Status |
 |---|---|
-| Protocol schemas (`0.21.0-draft`) and Go conformance checker | Reviewed draft and implemented validation; stable 1.0 pending |
+| Protocol schemas (`1.0.0`) and Go conformance checker | Release candidate with package and behavioral verification |
 | bbolt operation store and adapter boundary | Implemented, tested |
 | Workflow engine | Implemented recovery/reconciliation primitives; continuous scheduling and real integration need work |
 | `server.define` | Runnable metadata-only workflow in the normal runtime |

@@ -1,6 +1,6 @@
 {
   "fixture_id": "velocity-transfer-target-mismatch",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.velocity.players.transfer",
   "purpose": "A transfer result must remain bound to the instance selected by the request and readiness assertion.",
   "input": {

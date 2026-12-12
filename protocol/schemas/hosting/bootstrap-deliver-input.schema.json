@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:hosting:bootstrap-deliver-input",
+  "$id": "urn:gameserver-controller:1.0.0:hosting:bootstrap-deliver-input",
   "title": "Hosting bootstrap deliver input",
   "description": "Start the exact immutable bootstrap revision on one exact instance. Inputs contain non-secret configuration only; credential references use the controller's protected resolution channel.",
   "type": "object",
@@ -8,7 +8,7 @@
   "required": ["instance_ref", "bootstrap"],
   "properties": {
     "instance_ref": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+      "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
     },
     "bootstrap": {
       "type": "object",

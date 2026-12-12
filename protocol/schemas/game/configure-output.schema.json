@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:game:configure-output",
+  "$id": "urn:gameserver-controller:1.0.0:game:configure-output",
   "title": "Game configure output",
   "description": "Configuration validation and application result. An unknown result remains subject to operation reconciliation.",
   "type": "object",
@@ -17,7 +17,7 @@
   ],
   "properties": {
     "target": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:game:game-instance-target"
+      "$ref": "urn:gameserver-controller:1.0.0:game:game-instance-target"
     },
     "release_id": {
       "type": "string",
@@ -43,7 +43,7 @@
       "type": "boolean"
     },
     "configuration_digest": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:storage:storage-checksum",
+      "$ref": "urn:gameserver-controller:1.0.0:storage:storage-checksum",
       "description": "SHA-256 of RFC 8785 JCS bytes for an object with exactly two members: configuration (the request configuration) and secret_bindings (the request secret-reference map). Secret reference objects are included as provided; resolved secret values are never included. Both members satisfy the protocol's I-JSON profile, preserve Unicode without normalization, and encode integers outside the safe-integer range as strings."
     },
     "issues": {

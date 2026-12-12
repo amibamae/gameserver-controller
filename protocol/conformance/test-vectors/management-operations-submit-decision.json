@@ -1,6 +1,6 @@
 {
   "fixture_id": "management.operations.submit-decision",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "management_api.operations",
   "purpose": "Define and submit requests are decided in a fixed order: request shape, then exact-scope authorization (an inaccessible server is not found), then registered workflow and network capabilities, then idempotency, then server ID uniqueness. Nothing is accepted that the actor may not run or the controller could never run.",
   "side_effect_expected": "none",

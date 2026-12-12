@@ -24,10 +24,10 @@ func init() {
 func evaluateGameCompatibilityCheck(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	compatibilityInput, compatibilityOutput := asObject(input["compatibility_input"]), asObject(input["compatibility_output"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:compatibility-check-input", compatibilityInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:compatibility-check-input", compatibilityInput); err != nil {
 		return nil, fmt.Errorf("compatibility input does not match schema: %w", err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:compatibility-check-output", compatibilityOutput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:compatibility-check-output", compatibilityOutput); err != nil {
 		return nil, fmt.Errorf("compatibility output does not match schema: %w", err)
 	}
 	manifest := asObject(compatibilityInput["source_manifest"])

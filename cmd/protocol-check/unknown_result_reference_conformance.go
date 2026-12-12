@@ -34,7 +34,7 @@ func evaluateUnknownResultReferenceCase(pkg *protocolPackage, input, evaluation 
 	output := mergeJSONObjects(asObject(result["output"]), nil)
 	deleteStringKeys(output, arrayValue(evaluation, "output_remove"))
 
-	responseSchemaValid := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:rpc:adapter-invoke-result", response) == nil
+	responseSchemaValid := pkg.validateSchema("urn:gameserver-controller:1.0.0:rpc:adapter-invoke-result", response) == nil
 	outputSchemaID := stringValue(input, "capability_output_schema_id")
 	if outputSchemaID == "" {
 		return nil, fmt.Errorf("unknown-result fixture must name the capability output schema")
@@ -50,7 +50,7 @@ func evaluateUnknownResultReferenceCase(pkg *protocolPackage, input, evaluation 
 	if err != nil {
 		return nil, err
 	}
-	operationSchemaValid := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation) == nil
+	operationSchemaValid := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation) == nil
 	stepReferenceMatches := normalizedReference != nil && trusted && reflect.DeepEqual(step["external_operation_ref"], normalizedReference)
 
 	return map[string]any{

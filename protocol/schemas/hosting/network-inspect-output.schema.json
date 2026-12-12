@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:hosting:network-inspect-output",
+  "$id": "urn:gameserver-controller:1.0.0:hosting:network-inspect-output",
   "title": "Hosting network inspect output",
   "description": "Timestamped network inventory for the exact instance. Unknown inventory is distinct from an observed empty inventory.",
   "type": "object",
@@ -8,7 +8,7 @@
   "required": ["instance_ref", "observed_at", "status"],
   "properties": {
     "instance_ref": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref",
+      "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref",
       "properties": {"resource_kind": {"const": "instance"}}
     },
     "observed_at": {"type": "string", "format": "date-time"},

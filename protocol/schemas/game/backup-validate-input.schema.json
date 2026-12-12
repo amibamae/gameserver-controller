@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:game:backup-validate-input",
+  "$id": "urn:gameserver-controller:1.0.0:game:backup-validate-input",
   "title": "Game backup validation input",
   "description": "Validate game-specific backup structure using bounded, operation-scoped streams for the exact manifest objects.",
   "type": "object",
@@ -24,7 +24,7 @@
       "maxLength": 200
     },
     "manifest": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:storage:backup-manifest"
+      "$ref": "urn:gameserver-controller:1.0.0:storage:backup-manifest"
     },
     "object_streams": {
       "type": "array",
@@ -36,7 +36,7 @@
         "required": ["object_ref"],
         "properties": {
           "object_ref": {
-            "$ref": "urn:gameserver-controller:0.21.0-draft:storage:storage-object-reference"
+            "$ref": "urn:gameserver-controller:1.0.0:storage:storage-object-reference"
           }
         }
       }

@@ -198,7 +198,7 @@ func (h *harness) request(capability string, input any) adapter.InvokeRequest {
 		h.t.Fatal(err)
 	}
 	request := adapter.InvokeRequest{JSONRPC: "2.0", ID: "request-1", Method: "adapter.invoke", Params: adapter.InvokeParams{
-		ProtocolVersion: "0.21.0-draft", Capability: capability, Input: encoded,
+		ProtocolVersion: "1.0.0", Capability: capability, Input: encoded,
 		RequestContext: adapter.RequestContext{RequestID: "request-1", CorrelationID: "correlation-1", EnvironmentID: "test",
 			OperationID: "operation-1", StepID: "step-1", Deadline: time.Now().Add(time.Minute).UTC(),
 			SecretRefs: []adapter.SecretReference{{SecretRef: tokenRef, Purpose: "Cloudflare DNS edit"}}},
@@ -281,11 +281,11 @@ func TestNewRejectsInvalidConfig(t *testing.T) {
 	for name, mutate := range cases {
 		config := base
 		mutate(&config)
-		if _, err := New(config, "0.21.0-draft", staticCredential("x"), nil); err == nil {
+		if _, err := New(config, "1.0.0", staticCredential("x"), nil); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := New(base, "0.21.0-draft", staticCredential("x"), nil); err != nil {
+	if _, err := New(base, "1.0.0", staticCredential("x"), nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -324,7 +324,7 @@ func TestRequestsOutsideTheManagedScopeAreRefused(t *testing.T) {
 	}
 	// The token reference must be authorized in the request context.
 	encoded, _ := json.Marshal(inspectInput{Record: h.target("play.example.com"), EnvironmentID: "test"})
-	request := adapter.InvokeRequest{JSONRPC: "2.0", ID: "r", Method: "adapter.invoke", Params: adapter.InvokeParams{ProtocolVersion: "0.21.0-draft",
+	request := adapter.InvokeRequest{JSONRPC: "2.0", ID: "r", Method: "adapter.invoke", Params: adapter.InvokeParams{ProtocolVersion: "1.0.0",
 		Capability: "integration.dns.record.inspect", Input: encoded, RequestContext: adapter.RequestContext{RequestID: "r", CorrelationID: "c", EnvironmentID: "test", Deadline: time.Now().Add(time.Minute)}}}
 	if _, err := h.registry.Invoke(context.Background(), "integration.cloudflare-dns", request); err == nil {
 		t.Fatal("invocation without an authorized token reference was accepted")

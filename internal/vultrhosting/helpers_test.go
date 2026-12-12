@@ -87,7 +87,7 @@ func testRequest(capability, input string) adapter.InvokeRequest {
 	return adapter.InvokeRequest{
 		JSONRPC: "2.0", ID: requestContext.RequestID, Method: "adapter.invoke",
 		Params: adapter.InvokeParams{
-			ProtocolVersion: "0.21.0-draft", Capability: capability,
+			ProtocolVersion: "1.0.0", Capability: capability,
 			RequestContext: requestContext, Input: json.RawMessage(input),
 		},
 	}

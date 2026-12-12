@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.install.release-binding-and-reconciliation",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.install",
   "purpose": "Installation succeeds only for the exact target, release, and pinned artifact set; incomplete or unclear post-start results require reconciliation.",
   "input": {

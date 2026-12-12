@@ -1,13 +1,13 @@
 {
   "fixture_id": "operations.typed-define-start-stop-target-mismatch",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.result",
   "purpose": "A typed define result cannot be accepted when its durable operation target names a different server.",
   "input": {
     "define_operation": {
       "operation_id": "operation-define-007",
       "operation_type": "server.define",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "minecraft-other",
         "environment_id": "staging"
@@ -66,7 +66,7 @@
     "start_operation": {
       "operation_id": "operation-start-007",
       "operation_type": "server.start",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "minecraft-test",
         "environment_id": "staging",
@@ -163,7 +163,7 @@
     "stop_operation": {
       "operation_id": "operation-stop-007",
       "operation_type": "server.stop",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "minecraft-test",
         "environment_id": "staging",

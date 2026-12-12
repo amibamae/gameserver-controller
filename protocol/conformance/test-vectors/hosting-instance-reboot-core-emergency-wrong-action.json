@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.instance.reboot.core-emergency-wrong-action",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "hosting.instance.reboot.core",
   "purpose": "Approval for routine reboot is not the separate emergency approval required to bypass the save gate.",
   "input": {

@@ -1,6 +1,6 @@
 {
   "fixture_id": "security.restore.archive-entry-safety",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.restore",
   "purpose": "Restore rejects path traversal, absolute paths, unsafe symbolic links, hard-link escapes, device nodes and entries outside the approved data root, and never follows an archive-supplied link. Entries are checked in archive order; any rejected entry makes the restore invalid.",
   "input": {

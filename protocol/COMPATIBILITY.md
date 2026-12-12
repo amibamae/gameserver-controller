@@ -1,6 +1,6 @@
 # Protocol and Schema Compatibility
 
-**Status:** Draft, protocol version 0.21.0-draft.
+**Status:** Protocol `1.0.0` release candidate.
 
 This document tells controllers, adapters, and clients when they can safely communicate. The words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are normative.
 
@@ -36,15 +36,15 @@ Capability negotiation is separate. An adapter advertises exact capability names
 
 ## 3. Draft and stable policy
 
-Version `0.21.0-draft` is unstable and pre-1.0. It provides no stable compatibility guarantee, but `protocol_version` still identifies the negotiated wire contract. Peers MUST NOT advertise the same version for different accepted messages or required behavior.
+Versions in the `0.x` draft series, including `0.21.0-draft`, provide no stable compatibility guarantee. For all versions, `protocol_version` identifies the negotiated wire contract. Peers MUST NOT advertise the same version for different accepted messages or required behavior.
 
-While the protocol is in design, the untagged branch is development source, not a compatibility target for independent implementations. Each published draft snapshot MUST be immutable and use a new SemVer-shaped `0.y.0-draft` version. The project increments the minor component for each pre-1.0 snapshot. A breaking change uses a new protocol version and updates every version-scoped schema ID in the same change. For example, the next incompatible published draft after `0.21.0-draft` uses `0.22.0-draft`. Update examples, fixtures, and the schema inventory with each snapshot.
+Each published pre-1.0 draft snapshot MUST be immutable and use a new SemVer-shaped `0.y.0-draft` version. The minor component increases for each such snapshot. A breaking change uses a new protocol version and updates every version-scoped schema ID in the same change. Update examples, fixtures, and the schema inventory with each snapshot.
 
 Use `-draft` while designing protocol semantics and before a runnable implementation demonstrates conformance. The project reserves `-alpha` for an early controller or adapter under evaluation. These are maturity labels, not different compatibility guarantees; both are unstable prereleases.
 
 A build from an untagged tree MUST record its exact commit or source revision in deployment metadata and SHOULD store it with each durable operation. The revision or package digest identifies the artifact for reproducibility; it does not replace the negotiated protocol version. Interoperating implementations pin the same published protocol package or another explicitly agreed immutable snapshot.
 
-After 1.0, follow SemVer: increment major for incompatible changes, minor for compatible additions or deprecations, and patch for compatible fixes or clarifications. A change is breaking if it rejects a previously valid message, narrows a safety-critical enum, makes an optional field required, or changes a field's meaning.
+Starting with the stable `1.0.0` release, follow SemVer. Increment major for incompatible changes, minor for compatible additions or deprecations, and patch for compatible fixes or clarifications. A change is breaking if it rejects a previously valid message, narrows a safety-critical enum, makes an optional field required, or changes a field's meaning. Two peers in the same major series still negotiate an exact mutually supported version as specified in §2.
 
 ## 4. Schema package rules
 

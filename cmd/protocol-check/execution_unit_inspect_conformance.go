@@ -30,10 +30,10 @@ func evaluateSystemdInspectionCase(pkg *protocolPackage, evaluation map[string]a
 	if caseID == "" || request == nil || response == nil {
 		return nil, fmt.Errorf("inspection evaluation must include case_id, request, and response")
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-inspect-input", request); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:execution:systemd-unit-inspect-input", request); err != nil {
 		return nil, fmt.Errorf("%s: inspect input does not match schema: %w", caseID, err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-inspect-output", response); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:execution:systemd-unit-inspect-output", response); err != nil {
 		return nil, fmt.Errorf("%s: inspect output does not match schema: %w", caseID, err)
 	}
 

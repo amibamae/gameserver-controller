@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:game:restore-output",
+  "$id": "urn:gameserver-controller:1.0.0:game:restore-output",
   "title": "Game backup restore result",
   "description": "Restore evidence is bound to the exact verified source backup, new target generation, and instance. Unknown outcomes require inspection by restore_execution_ref before any retry.",
   "type": "object",
@@ -10,9 +10,9 @@
     "backup_id": {"type": "string", "minLength": 1, "maxLength": 200},
     "environment_id": {"type": "string", "minLength": 1, "maxLength": 200},
     "source_data_generation_id": {"type": "string", "minLength": 1, "maxLength": 200},
-    "target": {"$ref": "urn:gameserver-controller:0.21.0-draft:game:game-instance-target"},
+    "target": {"$ref": "urn:gameserver-controller:1.0.0:game:game-instance-target"},
     "target_data_generation_id": {"type": "string", "minLength": 1, "maxLength": 200},
-    "restore_execution_ref": {"$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"},
+    "restore_execution_ref": {"$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"},
     "outcome": {"enum": ["restored", "rejected", "outcome_unknown"]},
     "observed_at": {"type": "string", "format": "date-time"},
     "validation_checks": {

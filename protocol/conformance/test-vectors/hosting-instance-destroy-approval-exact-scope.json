@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.instance.destroy.approval-exact-scope",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "hosting.instance.destroy",
   "purpose": "A current approval bound to the exact destroy request permits provider dispatch.",
   "evaluation_time": "2026-11-07T12:00:00Z",

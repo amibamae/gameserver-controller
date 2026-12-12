@@ -1,6 +1,6 @@
 {
   "fixture_id": "velocity-transfer-context-mismatch",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.velocity.players.transfer",
   "purpose": "A transfer result must preserve the requested cohort and source/destination backend context.",
   "input": {

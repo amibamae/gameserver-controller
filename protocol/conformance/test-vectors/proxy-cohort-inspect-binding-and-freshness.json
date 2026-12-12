@@ -1,6 +1,6 @@
 {
   "fixture_id": "integration.proxy.cohort.inspect.binding-and-freshness",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.proxy.cohort.inspect",
   "purpose": "Waiting-cohort membership is usable only when bound to the requested proxy instance and cohort, fresh, not future-dated, and internally consistent; it never authorizes a transfer by itself.",
   "input": {

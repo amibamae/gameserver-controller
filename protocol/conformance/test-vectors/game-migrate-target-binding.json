@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.migrate.target-binding",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.migrate",
   "purpose": "An adapter result for a different instance cannot confirm the requested migration.",
   "input": {

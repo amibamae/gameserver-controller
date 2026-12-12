@@ -100,7 +100,7 @@ func TestSecretReferenceSchemaValidation(t *testing.T) {
 		t.Fatalf("load protocol package: %v", err)
 	}
 
-	const schemaID = "urn:gameserver-controller:0.21.0-draft:common:secret-reference"
+	const schemaID = "urn:gameserver-controller:1.0.0:common:secret-reference"
 	tests := []struct {
 		name      string
 		value     map[string]any

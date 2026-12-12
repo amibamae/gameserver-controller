@@ -1,6 +1,6 @@
 {
   "fixture_id": "velocity-transfer-outcome-unknown-reconciliation",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.velocity.players.transfer",
   "purpose": "An outcome_unknown transfer is reconciled against a fresh, exact proxy-session observation before retry.",
   "input": {

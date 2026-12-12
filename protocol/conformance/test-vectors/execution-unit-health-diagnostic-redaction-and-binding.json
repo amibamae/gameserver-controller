@@ -1,6 +1,6 @@
 {
   "fixture_id": "execution.unit.health.diagnostic-redaction-and-binding",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "execution.unit.health.inspect",
   "purpose": "Health diagnostic content must omit supplied synthetic secret probes, match the requested unit, and preserve unknown health.",
   "input": {

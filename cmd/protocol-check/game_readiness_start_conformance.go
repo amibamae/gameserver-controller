@@ -10,8 +10,8 @@ func init() {
 }
 
 const (
-	readinessOutputSchema   = "urn:gameserver-controller:0.21.0-draft:game:readiness-check-output"
-	unitInspectOutputSchema = "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-inspect-output"
+	readinessOutputSchema   = "urn:gameserver-controller:1.0.0:game:readiness-check-output"
+	unitInspectOutputSchema = "urn:gameserver-controller:1.0.0:execution:systemd-unit-inspect-output"
 	// runtimeIdentityVersion is the execution.unit.inspect and
 	// game.readiness.check capability version that reports runtime_id.
 	runtimeIdentityVersion = "2"

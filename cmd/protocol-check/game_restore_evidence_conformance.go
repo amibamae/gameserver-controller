@@ -6,9 +6,9 @@ import (
 )
 
 const (
-	gameRestoreInputSchemaID        = "urn:gameserver-controller:0.21.0-draft:game:restore-input"
-	gameRestoreOutputSchemaID       = "urn:gameserver-controller:0.21.0-draft:game:restore-output"
-	gameRestoreInspectInputSchemaID = "urn:gameserver-controller:0.21.0-draft:game:restore-inspect-input"
+	gameRestoreInputSchemaID        = "urn:gameserver-controller:1.0.0:game:restore-input"
+	gameRestoreOutputSchemaID       = "urn:gameserver-controller:1.0.0:game:restore-output"
+	gameRestoreInspectInputSchemaID = "urn:gameserver-controller:1.0.0:game:restore-inspect-input"
 )
 
 func init() {

@@ -1,13 +1,13 @@
 {
   "fixture_id": "operations.typed-provision-backup-restore-readiness-binding",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.result",
   "purpose": "Successful provision, backup, restore, and destroy results remain bound to the durable operation target.",
   "input": {
     "provision_operation": {
       "operation_id": "operation-provision-001",
       "operation_type": "server.provision",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "minecraft-test",
         "environment_id": "test"
@@ -112,7 +112,7 @@
     "backup_operation": {
       "operation_id": "operation-backup-001",
       "operation_type": "server.backup",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "minecraft-test",
         "environment_id": "test",
@@ -220,7 +220,7 @@
     "restore_operation": {
       "operation_id": "operation-restore-001",
       "operation_type": "server.restore",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "minecraft-test",
         "environment_id": "test",
@@ -294,7 +294,7 @@
     "destroy_operation": {
       "operation_id": "operation-destroy-001",
       "operation_type": "server.destroy",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "minecraft-test",
         "environment_id": "test",

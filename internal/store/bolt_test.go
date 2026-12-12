@@ -769,8 +769,8 @@ func testOperation(id string) OperationRecord {
 	return OperationRecord{
 		OperationID:           id,
 		OperationType:         "test.operation",
-		ProtocolVersion:       "0.21.0-draft",
-		SchemaPackageRevision: "0.21.0-draft",
+		ProtocolVersion:       "1.0.0",
+		SchemaPackageRevision: "1.0.0",
 		Target: OperationTarget{
 			ServerID:      "server-1",
 			EnvironmentID: "staging",

@@ -152,7 +152,7 @@ func authoritativeOperation(pkg *protocolPackage, recovery map[string]any, opera
 		return nil, fmt.Errorf("gap recovery requires a successful authoritative operation read")
 	}
 	operation := asObject(operationResponse["operation"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation); err != nil {
 		return nil, fmt.Errorf("authoritative operation snapshot does not match schema: %w", err)
 	}
 	if stringValue(operation, "operation_id") != operationID {

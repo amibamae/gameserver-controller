@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:integrations:dns-record-inspect-output",
+  "$id": "urn:gameserver-controller:1.0.0:integrations:dns-record-inspect-output",
   "title": "DNS record inspect output",
   "description": "The provider's authoritative state for one exact record. It does not describe resolver caches.",
   "type": "object",
@@ -12,7 +12,7 @@
   ],
   "properties": {
     "record": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:integrations:dns-record-target"
+      "$ref": "urn:gameserver-controller:1.0.0:integrations:dns-record-target"
     },
     "observation_state": {
       "enum": [

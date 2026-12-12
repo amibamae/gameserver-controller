@@ -12,7 +12,7 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
 )
 
-const externalRefSchema = "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+const externalRefSchema = "urn:gameserver-controller:1.0.0:common:external-resource-ref"
 
 func TestScriptedAdaptersRunThroughSchemasForEveryCategory(t *testing.T) {
 	schemas, err := schemaregistry.Load()
@@ -201,7 +201,7 @@ func invokeRequest(capability, adapterID string, includeOperationContext bool) a
 	return adapter.InvokeRequest{
 		JSONRPC: "2.0", ID: requestContext.RequestID, Method: "adapter.invoke",
 		Params: adapter.InvokeParams{
-			ProtocolVersion: "0.21.0-draft", Capability: capability,
+			ProtocolVersion: "1.0.0", Capability: capability,
 			RequestContext: requestContext, Input: json.RawMessage(input),
 		},
 	}

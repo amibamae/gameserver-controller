@@ -1,6 +1,6 @@
 {
   "fixture_id": "integration.proxy.players.inspect.fresh-count-and-target-binding",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.proxy.backend.players.inspect",
   "purpose": "A proxy session count is usable only when the observation is fresh for the configured age and bound to the exact backend target; unknown, stale, future-dated, and incomplete observations cannot prove zero sessions.",
   "input": {

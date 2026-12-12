@@ -1,6 +1,6 @@
 {
   "fixture_id": "operations.type-binding",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.result",
   "purpose": "Require the enclosing operation, immutable request snapshot, and every present result to keep the same operation_type, while preserving partial failures and cancellations without typed operation data.",
   "input": {
@@ -8,7 +8,7 @@
       {
         "operation_id": "operation-provision-partial-001",
         "operation_type": "server.provision",
-        "protocol_version": "0.21.0-draft",
+        "protocol_version": "1.0.0",
         "target": {
           "server_id": "minecraft-test",
           "environment_id": "staging"
@@ -46,7 +46,7 @@
       {
         "operation_id": "operation-define-snapshot-mismatch-001",
         "operation_type": "server.define",
-        "protocol_version": "0.21.0-draft",
+        "protocol_version": "1.0.0",
         "target": {
           "server_id": "minecraft-test",
           "environment_id": "staging"
@@ -76,7 +76,7 @@
       {
         "operation_id": "operation-backup-result-mismatch-001",
         "operation_type": "server.backup",
-        "protocol_version": "0.21.0-draft",
+        "protocol_version": "1.0.0",
         "target": {
           "server_id": "minecraft-test",
           "environment_id": "staging"
@@ -112,7 +112,7 @@
       {
         "operation_id": "operation-stop-missing-result-type-001",
         "operation_type": "server.stop",
-        "protocol_version": "0.21.0-draft",
+        "protocol_version": "1.0.0",
         "target": {
           "server_id": "minecraft-test",
           "environment_id": "staging"
@@ -149,7 +149,7 @@
       {
         "operation_id": "operation-define-valid-cancellation-001",
         "operation_type": "server.define",
-        "protocol_version": "0.21.0-draft",
+        "protocol_version": "1.0.0",
         "target": {
           "server_id": "minecraft-test",
           "environment_id": "staging"
@@ -179,7 +179,7 @@
       {
         "operation_id": "operation-define-malformed-cancellation-001",
         "operation_type": "server.define",
-        "protocol_version": "0.21.0-draft",
+        "protocol_version": "1.0.0",
         "target": {
           "server_id": "minecraft-test",
           "environment_id": "staging"

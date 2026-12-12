@@ -1,6 +1,6 @@
 {
   "fixture_id": "integration.notification.proxy-outage-transitions",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.notification",
   "purpose": "An outage is declared only after the threshold of consecutive failed probes, probes back off while failing, a changed reason during an outage is a new event, the first success after a declared outage is a recovery, and shorter failure streaks send nothing. Event IDs are stable so receivers can drop duplicate deliveries.",
   "side_effect_expected": "none",

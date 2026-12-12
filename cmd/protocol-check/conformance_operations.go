@@ -18,7 +18,7 @@ func init() {
 func evaluateOperationsAuthenticationClientSessionExpiry(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	operation := asObject(input["operation"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:operations:operation", operation); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:operations:operation", operation); err != nil {
 		return nil, fmt.Errorf("accepted operation does not match schema: %w", err)
 	}
 	if !boolValue(input, "durably_accepted") || !boolValue(input, "client_session_expired") {

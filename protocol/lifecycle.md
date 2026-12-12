@@ -1,6 +1,6 @@
 # Lifecycle Protocol
 
-**Status:** Draft specification, version 0.21.0-draft. Go code now validates lifecycle transitions, but the full lifecycle workflow is not implemented and the protocol is not a stable release.
+**Status:** Protocol `1.0.0` release candidate.
 
 ## 1. Purpose
 

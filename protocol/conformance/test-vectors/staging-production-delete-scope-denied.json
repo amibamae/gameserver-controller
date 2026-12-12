@@ -1,6 +1,6 @@
 {
   "fixture_id": "storage.staging.production-delete-scope-denied",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "storage.object.delete",
   "purpose": "A production delete scope accidentally attached to a staging actor still cannot authorize deletion of a production backup.",
   "actor_environment": "staging",

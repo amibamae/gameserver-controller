@@ -1,6 +1,6 @@
 {
   "fixture_id": "operations.backup.no-resume-final-state",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.result",
   "purpose": "A successful backup with resume_after_backup explicitly false leaves the server stopped.",
   "input": {
@@ -10,7 +10,7 @@
         "operation": {
           "operation_id": "operation-backup-no-resume-stopped",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",
@@ -108,7 +108,7 @@
         "operation": {
           "operation_id": "operation-backup-no-resume-ready",
           "operation_type": "server.backup",
-          "protocol_version": "0.21.0-draft",
+          "protocol_version": "1.0.0",
           "target": {
             "server_id": "minecraft-test",
             "environment_id": "test",

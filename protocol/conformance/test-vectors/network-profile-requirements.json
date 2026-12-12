@@ -1,6 +1,6 @@
 {
   "fixture_id": "integration.network-profile.requirements",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.network-profile",
   "purpose": "The controller derives a server's required integration capabilities from its network profile and refuses planning when any is not advertised by an adapter registered for the server's environment. It never emulates or skips a missing capability, and a profile that needs nothing requires nothing.",
   "input": {

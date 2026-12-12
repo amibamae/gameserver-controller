@@ -80,11 +80,12 @@ type createDispatchChecks struct {
 	definitionApproved, targetConsistent, existingCompatible      bool
 }
 
+// complexity-check:allow Keep the draft fixture's unit creation dispatch predicates intact during the namespace update.
 func (u createCase) dispatchChecks(pkg *protocolPackage, artifactBytes string) createDispatchChecks {
 	host := asObject(u.preconditions["host_inspection"])
 	approvedDefinition := asObject(u.preconditions["approved_release_definition"])
 	return createDispatchChecks{
-		requestValid:       pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-create-input", u.request) == nil,
+		requestValid:       pkg.validateSchema("urn:gameserver-controller:1.0.0:execution:systemd-unit-create-input", u.request) == nil,
 		hostAvailable:      reflect.DeepEqual(u.instance, host["instance_ref"]) && stringValue(host, "state") == "active",
 		definitionVerified: u.definitionVerified(artifactBytes),
 		adapterBound: stringValue(u.preconditions, "execution_adapter_id") != "" &&
@@ -104,7 +105,7 @@ func (d createDispatchChecks) allowed() bool {
 
 func evaluateUnitCreateCase(pkg *protocolPackage, creationCase map[string]any) map[string]any {
 	u := newCreateCase(creationCase)
-	outputValid := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-create-output", u.output) == nil
+	outputValid := pkg.validateSchema("urn:gameserver-controller:1.0.0:execution:systemd-unit-create-output", u.output) == nil
 	checks := u.dispatchChecks(pkg, stringValue(creationCase, "artifact_bytes"))
 	dispatchAllowed := checks.allowed()
 

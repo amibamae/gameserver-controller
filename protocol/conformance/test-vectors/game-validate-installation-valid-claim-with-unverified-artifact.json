@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.validate-installation.valid-claim-with-unverified-artifact",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.validate_installation",
   "purpose": "A valid aggregate claim containing an unknown artifact result is rejected by the schema.",
   "input": {

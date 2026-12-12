@@ -1,6 +1,6 @@
 # Durable Operation Protocol
 
-**Status:** Draft, version 0.21.0-draft. These operation rules remain language-neutral. The Go operation store and durable acceptance path exist; full workflow dispatch and reconciliation are still unimplemented. Schemas and RPC/management bindings are published separately.
+**Status:** Protocol `1.0.0` release candidate. These operation rules are language-neutral. The schema package and RPC and management bindings specify the corresponding messages.
 
 The controller, adapters, CLI, and future management clients share these rules. Implementations in every language MUST preserve the behavior defined here.
 

@@ -4,7 +4,7 @@
   "display_name": "Minecraft Paper game adapter",
   "implementation_version": "0.1.0",
   "protocol_versions": [
-    "0.21.0-draft"
+    "1.0.0"
   ],
   "contract_versions": [
     "game.v1-draft"
@@ -26,8 +26,8 @@
       "name": "game.configure",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:configure-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:configure-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:game:configure-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:game:configure-output",
       "required_permissions": [
         "game.configure"
       ],
@@ -40,8 +40,8 @@
       "name": "game.install",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:install-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:install-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:game:install-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:game:install-output",
       "required_permissions": [
         "game.install"
       ],
@@ -54,8 +54,8 @@
       "name": "game.data.describe",
       "version": "1",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:data-describe-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:data-describe-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:game:data-describe-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:game:data-describe-output",
       "required_permissions": [
         "game.inspect"
       ],
@@ -73,8 +73,8 @@
       "name": "game.backup.prepare",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:backup-prepare-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:backup-prepare-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:game:backup-prepare-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:game:backup-prepare-output",
       "required_permissions": [
         "game.backup"
       ],
@@ -87,8 +87,8 @@
       "name": "game.backup.capture",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:backup-capture-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:backup-capture-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:game:backup-capture-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:game:backup-capture-output",
       "required_permissions": [
         "game.backup"
       ],
@@ -104,8 +104,8 @@
       "name": "game.backup.validate",
       "version": "1",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:backup-validate-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:backup-validate-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:game:backup-validate-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:game:backup-validate-output",
       "required_permissions": [
         "game.inspect"
       ],
@@ -118,8 +118,8 @@
       "name": "game.readiness.check",
       "version": "2",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:readiness-check-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:readiness-check-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:game:readiness-check-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:game:readiness-check-output",
       "required_permissions": [
         "runtime.inspect"
       ],
@@ -146,8 +146,8 @@
       "name": "game.save.request",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:save-request-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:save-request-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:game:save-request-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:game:save-request-output",
       "required_permissions": [
         "game.save"
       ]
@@ -156,8 +156,8 @@
       "name": "game.release.describe",
       "version": "1",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:release-describe-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:release-describe-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:game:release-describe-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:game:release-describe-output",
       "required_permissions": [
         "game.release.inspect"
       ]
@@ -166,8 +166,8 @@
       "name": "game.validate_installation",
       "version": "1",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:validate-installation-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:validate-installation-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:game:validate-installation-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:game:validate-installation-output",
       "required_permissions": [
         "game.inspect"
       ],

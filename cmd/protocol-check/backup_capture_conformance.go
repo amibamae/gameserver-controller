@@ -99,12 +99,12 @@ type backupCaptureSchemas struct {
 
 func (bc backupCaptureCase) schemaChecks(pkg *protocolPackage) backupCaptureSchemas {
 	return backupCaptureSchemas{
-		input:          pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:backup-capture-input", bc.request) == nil,
-		output:         pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:backup-capture-output", bc.output) == nil,
-		preparation:    pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:backup-prepare-output", bc.preparation) == nil,
-		requestContext: pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:common:request-context", bc.requestContext) == nil,
+		input:          pkg.validateSchema("urn:gameserver-controller:1.0.0:game:backup-capture-input", bc.request) == nil,
+		output:         pkg.validateSchema("urn:gameserver-controller:1.0.0:game:backup-capture-output", bc.output) == nil,
+		preparation:    pkg.validateSchema("urn:gameserver-controller:1.0.0:game:backup-prepare-output", bc.preparation) == nil,
+		requestContext: pkg.validateSchema("urn:gameserver-controller:1.0.0:common:request-context", bc.requestContext) == nil,
 		transfer: len(bc.streamTransfers) == 1 &&
-			pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:storage:storage-transfer-reference", asObject(bc.streamTransfers[0])) == nil,
+			pkg.validateSchema("urn:gameserver-controller:1.0.0:storage:storage-transfer-reference", asObject(bc.streamTransfers[0])) == nil,
 	}
 }
 

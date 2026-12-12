@@ -6,10 +6,10 @@ import (
 )
 
 const (
-	gameReleaseInputSchemaID  = "urn:gameserver-controller:0.21.0-draft:game:release-describe-input"
-	gameReleaseOutputSchemaID = "urn:gameserver-controller:0.21.0-draft:game:release-describe-output"
-	gameInstallInputSchemaID  = "urn:gameserver-controller:0.21.0-draft:game:install-input"
-	gameInstallOutputSchemaID = "urn:gameserver-controller:0.21.0-draft:game:install-output"
+	gameReleaseInputSchemaID  = "urn:gameserver-controller:1.0.0:game:release-describe-input"
+	gameReleaseOutputSchemaID = "urn:gameserver-controller:1.0.0:game:release-describe-output"
+	gameInstallInputSchemaID  = "urn:gameserver-controller:1.0.0:game:install-input"
+	gameInstallOutputSchemaID = "urn:gameserver-controller:1.0.0:game:install-output"
 )
 
 func evaluateGameReleaseDescription(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {

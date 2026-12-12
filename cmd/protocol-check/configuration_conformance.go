@@ -13,7 +13,7 @@ import (
 func evaluateConfiguration(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	release := asObject(input["release"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:release-describe-output", release); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:release-describe-output", release); err != nil {
 		return nil, fmt.Errorf("configuration release does not match schema: %w", err)
 	}
 	results := make([]any, 0, len(arrayValue(fixture, "evaluations")))
@@ -53,8 +53,8 @@ func (b configurationRequestBinding) allowsDispatch(requestValid bool) bool {
 func evaluateConfigurationCase(pkg *protocolPackage, configurationCase, release map[string]any) (map[string]any, error) {
 	request := asObject(configurationCase["request"])
 	output := asObject(configurationCase["output"])
-	requestValid := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:configure-input", request) == nil
-	outputValid := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:configure-output", output) == nil
+	requestValid := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:configure-input", request) == nil
+	outputValid := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:configure-output", output) == nil
 	binding := bindConfigurationRequest(request, release)
 	targetBound := binding.targetConsistent &&
 		reflect.DeepEqual(request["target"], output["target"]) && request["release_id"] == output["release_id"]

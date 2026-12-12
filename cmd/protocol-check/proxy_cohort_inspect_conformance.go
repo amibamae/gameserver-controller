@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-const proxyCohortInspectInputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:proxy-cohort-inspect-input"
-const proxyCohortInspectOutputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:proxy-cohort-inspect-output"
+const proxyCohortInspectInputSchemaID = "urn:gameserver-controller:1.0.0:integrations:proxy-cohort-inspect-input"
+const proxyCohortInspectOutputSchemaID = "urn:gameserver-controller:1.0.0:integrations:proxy-cohort-inspect-output"
 
 func evaluateProxyCohortInspect(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])

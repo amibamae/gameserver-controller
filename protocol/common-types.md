@@ -1,6 +1,6 @@
 # Shared Protocol Types
 
-**Status:** Draft, version 0.21.0-draft. This document defines the shared terms and constraints for the JSON protocol profile.
+**Status:** Protocol `1.0.0` release candidate. This document defines the shared terms and constraints for the JSON protocol profile.
 
 Adapter contracts, lifecycle operations, and the management API use these terms. Implementations in every language MUST preserve their meaning.
 
@@ -94,12 +94,12 @@ A deadline is an absolute timestamp by which an operation or request SHOULD stop
 
 The protocol has a version independent of the software release version.
 
-The draft uses a SemVer-shaped compatibility model:
+Protocol releases use the SemVer compatibility model:
 - Major: incompatible contract or behavior change.
 - Minor: backward-compatible additions.
 - Patch: clarifications or corrections that do not change interoperability.
 
-The 0.21.0-draft protocol version is a SemVer 2.0.0 identifier with the `-draft` prerelease label. Implementations advertise supported exact protocol versions and negotiate one exact mutually supported version during initialization. For the 0.x draft series, no implicit compatibility across versions is assumed. A stable 1.x compatibility rule will be finalized before 1.0. Stable 1.0 compatibility rules require review.
+Implementations advertise supported exact protocol versions and negotiate one exact mutually supported version during initialization. The [compatibility policy](COMPATIBILITY.md) governs published versions starting at `1.0.0`, including exact negotiation and recovery under the recorded contract.
 
 ### 4.2 Schema version
 

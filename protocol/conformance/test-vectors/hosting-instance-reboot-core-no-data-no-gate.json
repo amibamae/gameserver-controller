@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.instance.reboot.core-no-data-no-gate",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "hosting.instance.reboot.core",
   "purpose": "An exact instance with confirmed no persistent game data does not require save evidence.",
   "input": {

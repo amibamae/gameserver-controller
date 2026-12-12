@@ -50,7 +50,7 @@ type answerInvoker struct {
 	calls  int
 }
 
-func (a *answerInvoker) ProtocolVersion() string { return "0.21.0-draft" }
+func (a *answerInvoker) ProtocolVersion() string { return "1.0.0" }
 
 func (a *answerInvoker) Invoke(_ context.Context, _ string, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
 	a.calls++

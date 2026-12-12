@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.instance.reboot.core-save-mismatch-blocked",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "hosting.instance.reboot.core",
   "purpose": "A save confirmation for another instance cannot satisfy the reboot safety gate.",
   "input": {

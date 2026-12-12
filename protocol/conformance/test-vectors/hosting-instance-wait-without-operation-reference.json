@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.instance.wait.without-operation-reference",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "hosting.instance.wait",
   "purpose": "Wait can poll an exact instance when the provider does not expose an operation reference.",
   "input": {

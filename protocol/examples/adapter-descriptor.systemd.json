@@ -4,7 +4,7 @@
   "display_name": "systemd execution adapter",
   "implementation_version": "0.1.0",
   "protocol_versions": [
-    "0.21.0-draft"
+    "1.0.0"
   ],
   "contract_versions": [
     "execution.v1-draft"
@@ -21,8 +21,8 @@
       "name": "execution.unit.create",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-create-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-create-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-create-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-create-output",
       "required_permissions": [
         "runtime.create"
       ]
@@ -31,8 +31,8 @@
       "name": "execution.unit.delete",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-delete-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-delete-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-delete-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-delete-output",
       "required_permissions": [
         "runtime.delete"
       ]
@@ -41,8 +41,8 @@
       "name": "execution.unit.graceful_stop",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-graceful-stop-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-graceful-stop-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-graceful-stop-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-graceful-stop-output",
       "required_permissions": [
         "runtime.stop"
       ]
@@ -51,8 +51,8 @@
       "name": "execution.unit.health.inspect",
       "version": "1",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-health-inspect-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-health-inspect-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-health-inspect-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-health-inspect-output",
       "required_permissions": [
         "runtime.inspect"
       ]
@@ -61,8 +61,8 @@
       "name": "execution.unit.inspect",
       "version": "2",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-inspect-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-inspect-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-inspect-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-inspect-output",
       "required_permissions": [
         "runtime.inspect"
       ]
@@ -71,8 +71,8 @@
       "name": "execution.unit.logs.read",
       "version": "1",
       "mutating": false,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-logs-read-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-logs-read-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-logs-read-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-logs-read-output",
       "required_permissions": [
         "runtime.inspect"
       ]
@@ -81,8 +81,8 @@
       "name": "execution.unit.restart",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-restart-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-restart-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-restart-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-restart-output",
       "required_permissions": [
         "runtime.start",
         "runtime.stop"
@@ -92,8 +92,8 @@
       "name": "execution.unit.start",
       "version": "1",
       "mutating": true,
-      "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-start-input",
-      "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-start-output",
+      "input_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-start-input",
+      "output_schema_uri": "urn:gameserver-controller:1.0.0:execution:systemd-unit-start-output",
       "required_permissions": [
         "runtime.start"
       ]

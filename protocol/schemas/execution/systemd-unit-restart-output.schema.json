@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:execution:systemd-unit-restart-output",
+  "$id": "urn:gameserver-controller:1.0.0:execution:systemd-unit-restart-output",
   "title": "Systemd execution unit restart output",
   "description": "Completed requires a clean stop and a distinct running incarnation; it does not establish game readiness. Accepted and unknown outcomes require scoped reconciliation.",
   "type": "object",
@@ -19,10 +19,10 @@
   ],
   "properties": {
     "unit_ref": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+      "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
     },
     "target": {
-      "$ref": "urn:gameserver-controller:0.21.0-draft:game:game-instance-target"
+      "$ref": "urn:gameserver-controller:1.0.0:game:game-instance-target"
     },
     "release_id": {
       "type": "string",
@@ -72,7 +72,7 @@
     "external_operation_ref": {
       "allOf": [
         {
-          "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+          "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref"
         },
         {
           "properties": {

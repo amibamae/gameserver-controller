@@ -1,13 +1,13 @@
 {
   "fixture_id": "operations.typed-recover-register-before-readiness",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "operations.result",
   "purpose": "A server.recover result that re-registered the backend before the readiness observation of the new runtime does not prove recovery: a port or stale readiness must not reopen routing.",
   "input": {
     "recover_operation": {
       "operation_id": "operation-recover-011",
       "operation_type": "server.recover",
-      "protocol_version": "0.21.0-draft",
+      "protocol_version": "1.0.0",
       "target": {
         "server_id": "minecraft-test",
         "environment_id": "staging",

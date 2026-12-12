@@ -45,11 +45,11 @@ func evaluateProxyDrainCase(pkg *protocolPackage, caseInput, target map[string]a
 	var inputSchemaID, outputSchemaID string
 	switch action {
 	case "drain":
-		inputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-drain-input"
-		outputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-drain-output"
+		inputSchemaID = "urn:gameserver-controller:1.0.0:integrations:proxy-backend-drain-input"
+		outputSchemaID = "urn:gameserver-controller:1.0.0:integrations:proxy-backend-drain-output"
 	case "unregister":
-		inputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-unregister-input"
-		outputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:proxy-backend-unregister-output"
+		inputSchemaID = "urn:gameserver-controller:1.0.0:integrations:proxy-backend-unregister-input"
+		outputSchemaID = "urn:gameserver-controller:1.0.0:integrations:proxy-backend-unregister-output"
 	default:
 		return nil, fmt.Errorf("proxy drain/unregister case %q has unsupported action %q", caseID, action)
 	}

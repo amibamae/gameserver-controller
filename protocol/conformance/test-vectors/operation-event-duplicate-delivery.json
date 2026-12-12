@@ -1,6 +1,6 @@
 {
   "fixture_id": "operations.events.duplicate-delivery",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract": "operation.events",
   "purpose": "A consumer receives an identical event again after advancing its cursor and applies it only once.",
   "last_consumed_sequence": 1,

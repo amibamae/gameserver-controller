@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:gameserver-controller:0.21.0-draft:rpc:adapter-invoke-result",
+  "$id": "urn:gameserver-controller:1.0.0:rpc:adapter-invoke-result",
   "title": "Adapter invoke JSON-RPC result",
   "type": "object",
   "additionalProperties": false,
@@ -15,7 +15,7 @@
       "properties": {
         "outcome": {"enum": ["completed", "accepted", "outcome_unknown"]},
         "external_operation_ref": {
-          "$ref": "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref",
+          "$ref": "urn:gameserver-controller:1.0.0:common:external-resource-ref",
           "description": "Optional envelope-level reconciliation reference. If the capability output also includes a reconciliation_ref or external_operation_ref, this value must match it exactly."
         },
         "output": {"type": "object"},

@@ -19,7 +19,7 @@ import (
 
 const (
 	childModeEnv  = "GSC_ADAPTERPROCESS_CHILD"
-	refSchema     = "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
+	refSchema     = "urn:gameserver-controller:1.0.0:common:external-resource-ref"
 	capabilityRef = "hosting.fake.inspect"
 	instanceRef   = `{"adapter_id":"hosting.fake","environment_id":"test","resource_kind":"instance","external_id":"vm-1"}`
 )

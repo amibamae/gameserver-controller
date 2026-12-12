@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.bootstrap.execution-binding-and-readiness-gate",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract": "hosting.bootstrap.deliver",
   "purpose": "Bootstrap execution is reconciled against the exact instance and pinned revision, and successful bootstrap alone does not authorize ready.",
   "cases": [

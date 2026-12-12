@@ -1,6 +1,6 @@
 {
   "fixture_id": "execution.unit.logs.byte-bound-and-redaction",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "execution.unit.logs.read",
   "purpose": "The returned log window stays within the UTF-8 byte bound including line separators, binds the requested unit, and contains no supplied synthetic secret canary.",
   "input": {

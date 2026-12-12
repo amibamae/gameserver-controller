@@ -19,17 +19,18 @@ func init() {
 
 // evaluateGameBackupValidate evaluates the conformance fixtures game.backup.validate.exact-objects,
 // game.backup.validate.unknown-not-valid.
+// complexity-check:allow Keep the draft fixture's stream binding and validation outcomes intact during the namespace update.
 func evaluateGameBackupValidate(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	backupInput, backupOutput := asObject(input["backup_input"]), asObject(input["backup_output"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:backup-validate-input", backupInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:backup-validate-input", backupInput); err != nil {
 		return nil, fmt.Errorf("backup validation input does not match schema: %w", err)
 	}
 	requestContext := asObject(input["request_context"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:common:request-context", requestContext); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:common:request-context", requestContext); err != nil {
 		return nil, fmt.Errorf("backup validation request context does not match schema: %w", err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:backup-validate-output", backupOutput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:backup-validate-output", backupOutput); err != nil {
 		return nil, fmt.Errorf("backup validation output does not match schema: %w", err)
 	}
 	manifest := asObject(backupInput["manifest"])
@@ -158,6 +159,7 @@ func deriveBackupValidation(required, results []any) (bool, string) {
 
 // evaluateGameDataSaveBackupPrepare evaluates the conformance fixtures
 // game.data.save.backup-prepare.binding, game.data.save.backup-prepare.reject-unsafe-datasets.
+// complexity-check:allow Keep the draft fixture's data-set selection and preparation checks intact during the namespace update.
 func evaluateGameDataSaveBackupPrepare(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	dataInput, dataOutput := asObject(input["data_input"]), asObject(input["data_output"])
@@ -167,12 +169,12 @@ func evaluateGameDataSaveBackupPrepare(pkg *protocolPackage, fixture map[string]
 		value map[string]any
 		name  string
 	}{
-		"urn:gameserver-controller:0.21.0-draft:game:data-describe-input":   {dataInput, "data describe input"},
-		"urn:gameserver-controller:0.21.0-draft:game:data-describe-output":  {dataOutput, "data describe output"},
-		"urn:gameserver-controller:0.21.0-draft:game:save-request-input":    {saveInput, "save request input"},
-		"urn:gameserver-controller:0.21.0-draft:game:save-request-output":   {saveOutput, "save request output"},
-		"urn:gameserver-controller:0.21.0-draft:game:backup-prepare-input":  {prepareInput, "backup prepare input"},
-		"urn:gameserver-controller:0.21.0-draft:game:backup-prepare-output": {prepareOutput, "backup prepare output"},
+		"urn:gameserver-controller:1.0.0:game:data-describe-input":   {dataInput, "data describe input"},
+		"urn:gameserver-controller:1.0.0:game:data-describe-output":  {dataOutput, "data describe output"},
+		"urn:gameserver-controller:1.0.0:game:save-request-input":    {saveInput, "save request input"},
+		"urn:gameserver-controller:1.0.0:game:save-request-output":   {saveOutput, "save request output"},
+		"urn:gameserver-controller:1.0.0:game:backup-prepare-input":  {prepareInput, "backup prepare input"},
+		"urn:gameserver-controller:1.0.0:game:backup-prepare-output": {prepareOutput, "backup prepare output"},
 	} {
 		if err := pkg.validateSchema(schemaID, message.value); err != nil {
 			return nil, fmt.Errorf("%s does not match schema: %w", message.name, err)
@@ -265,10 +267,10 @@ func selectedSetsSupport(selectedIDs []any, supportedModes map[string]map[string
 func evaluateGameSaveUnknownRequiresReconciliation(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	saveInput, saveOutput := asObject(input["save_input"]), asObject(input["save_output"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:save-request-input", saveInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:save-request-input", saveInput); err != nil {
 		return nil, fmt.Errorf("save input does not match schema: %w", err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:game:save-request-output", saveOutput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:game:save-request-output", saveOutput); err != nil {
 		return nil, fmt.Errorf("save output does not match schema: %w", err)
 	}
 	unknown := stringValue(saveOutput, "outcome") == "outcome_unknown"

@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-const dnsRecordUpsertInputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:dns-record-upsert-input"
-const dnsRecordUpsertOutputSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:dns-record-upsert-output"
+const dnsRecordUpsertInputSchemaID = "urn:gameserver-controller:1.0.0:integrations:dns-record-upsert-input"
+const dnsRecordUpsertOutputSchemaID = "urn:gameserver-controller:1.0.0:integrations:dns-record-upsert-output"
 
 func evaluateDNSRecordUpsert(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])

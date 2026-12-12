@@ -53,13 +53,14 @@ func init() {
 // hosting.instance.wait.operation-reference-mismatch,
 // hosting.instance.wait.failed-terminal-requires-inspection,
 // hosting.instance.wait.without-operation-reference.
+// complexity-check:allow Keep the reviewed wait outcome and scope checks intact during the schema namespace update.
 func evaluateHostingInstanceWait(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	waitInput, waitOutput := asObject(input["wait_input"]), asObject(input["wait_output"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:instance-wait-input", waitInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:instance-wait-input", waitInput); err != nil {
 		return nil, fmt.Errorf("hosting wait input does not match schema: %w", err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:instance-wait-output", waitOutput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:instance-wait-output", waitOutput); err != nil {
 		return nil, fmt.Errorf("hosting wait output does not match schema: %w", err)
 	}
 	targetBound := reflect.DeepEqual(asObject(waitInput["instance_ref"]), asObject(waitOutput["instance_ref"]))
@@ -122,10 +123,11 @@ func emergencyRebootApprovalBound(approval, target map[string]any) bool {
 // hosting.instance.reboot.core-emergency-target-mismatch,
 // hosting.instance.reboot.core-emergency-wrong-action,
 // hosting.instance.reboot.core-no-data-no-gate.
+// complexity-check:allow Keep approval and reboot outcomes comparable with the draft fixture during the namespace update.
 func evaluateHostingInstanceRebootCoreGate(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	rebootInput := asObject(input["reboot_input"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:instance-reboot-input", rebootInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:instance-reboot-input", rebootInput); err != nil {
 		return nil, fmt.Errorf("hosting reboot input does not match schema: %w", err)
 	}
 	core := asObject(input["core_preconditions"])
@@ -162,10 +164,10 @@ func evaluateHostingInstanceRebootCoreGate(pkg *protocolPackage, fixture map[str
 func evaluateHostingInstanceReboot(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	rebootInput, rebootOutput := asObject(input["reboot_input"]), asObject(input["reboot_output"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:instance-reboot-input", rebootInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:instance-reboot-input", rebootInput); err != nil {
 		return nil, fmt.Errorf("hosting reboot input does not match schema: %w", err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:instance-reboot-output", rebootOutput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:instance-reboot-output", rebootOutput); err != nil {
 		return nil, fmt.Errorf("hosting reboot output does not match schema: %w", err)
 	}
 	targetBound := reflect.DeepEqual(asObject(rebootInput["instance_ref"]), asObject(rebootOutput["instance_ref"]))
@@ -191,11 +193,11 @@ func evaluateHostingInstanceStartStop(pkg *protocolPackage, fixture map[string]a
 	actionInput, actionOutput := asObject(input["hosting_input"]), asObject(input["hosting_output"])
 	inputSchemaID, outputSchemaID := "", ""
 	if action == "start" {
-		inputSchemaID = "urn:gameserver-controller:0.21.0-draft:hosting:instance-start-input"
-		outputSchemaID = "urn:gameserver-controller:0.21.0-draft:hosting:instance-start-output"
+		inputSchemaID = "urn:gameserver-controller:1.0.0:hosting:instance-start-input"
+		outputSchemaID = "urn:gameserver-controller:1.0.0:hosting:instance-start-output"
 	} else {
-		inputSchemaID = "urn:gameserver-controller:0.21.0-draft:hosting:instance-stop-input"
-		outputSchemaID = "urn:gameserver-controller:0.21.0-draft:hosting:instance-stop-output"
+		inputSchemaID = "urn:gameserver-controller:1.0.0:hosting:instance-stop-input"
+		outputSchemaID = "urn:gameserver-controller:1.0.0:hosting:instance-stop-output"
 	}
 	if err := pkg.validateSchema(inputSchemaID, actionInput); err != nil {
 		return nil, fmt.Errorf("hosting instance %s input does not match schema: %w", action, err)
@@ -221,10 +223,10 @@ func evaluateHostingInstanceStartStop(pkg *protocolPackage, fixture map[string]a
 func evaluateHostingInstanceInspect(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {
 	input := asObject(fixture["input"])
 	hostingInput, hostingOutput := asObject(input["hosting_input"]), asObject(input["hosting_output"])
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:instance-inspect-input", hostingInput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:instance-inspect-input", hostingInput); err != nil {
 		return nil, fmt.Errorf("hosting inspect input does not match schema: %w", err)
 	}
-	if err := pkg.validateSchema("urn:gameserver-controller:0.21.0-draft:hosting:instance-inspect-output", hostingOutput); err != nil {
+	if err := pkg.validateSchema("urn:gameserver-controller:1.0.0:hosting:instance-inspect-output", hostingOutput); err != nil {
 		return nil, fmt.Errorf("hosting inspect output does not match schema: %w", err)
 	}
 	requestedRef := asObject(hostingInput["instance_ref"])

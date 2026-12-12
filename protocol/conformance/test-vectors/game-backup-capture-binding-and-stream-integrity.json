@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.backup.capture.binding-and-stream-integrity",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "game.backup.capture",
   "capability": "game.backup.capture",
   "purpose": "Exercise exact preparation and target binding, one-use transfer authorization, transfer expiry and limits, streamed SHA-256 verification, reconciliation, and generation behavior after runtime resume.",

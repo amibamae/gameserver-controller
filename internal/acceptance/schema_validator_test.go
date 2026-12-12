@@ -26,7 +26,7 @@ func newSchemaValidator(t *testing.T) *SchemaRequestValidator {
 func validDefineRequest() store.OperationRecord {
 	return store.OperationRecord{
 		OperationType:   "server.define",
-		ProtocolVersion: "0.21.0-draft",
+		ProtocolVersion: "1.0.0",
 		Target:          store.OperationTarget{ServerID: "server-1", EnvironmentID: "staging"},
 		RequestSnapshot: store.RequestSnapshot{
 			OperationType: "server.define",
@@ -46,7 +46,7 @@ func TestSchemaRequestValidatorAcceptsAndBindsStandardRequest(t *testing.T) {
 		t.Fatalf("valid request deadline: %v", err)
 	}
 	provision := store.OperationRecord{
-		OperationType: "server.provision", ProtocolVersion: "0.21.0-draft",
+		OperationType: "server.provision", ProtocolVersion: "1.0.0",
 		Target: store.OperationTarget{ServerID: "server-1", EnvironmentID: "staging"},
 		RequestSnapshot: store.RequestSnapshot{
 			OperationType: "server.provision",

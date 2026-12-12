@@ -3,7 +3,7 @@
   "id": "request-backup-capture-004",
   "method": "adapter.invoke",
   "params": {
-    "protocol_version": "0.21.0-draft",
+    "protocol_version": "1.0.0",
     "capability": "game.backup.capture",
     "request_context": {
       "request_id": "request-backup-capture-004",

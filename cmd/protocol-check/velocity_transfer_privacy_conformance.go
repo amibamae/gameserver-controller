@@ -7,8 +7,8 @@ import (
 )
 
 const (
-	velocityTransferRequestSchemaID = "urn:gameserver-controller:0.21.0-draft:integrations:velocity-player-transfer-request"
-	velocityTransferResultSchemaID  = "urn:gameserver-controller:0.21.0-draft:integrations:velocity-player-transfer-result"
+	velocityTransferRequestSchemaID = "urn:gameserver-controller:1.0.0:integrations:velocity-player-transfer-request"
+	velocityTransferResultSchemaID  = "urn:gameserver-controller:1.0.0:integrations:velocity-player-transfer-result"
 )
 
 func evaluateVelocityTransferPrivacy(pkg *protocolPackage, fixture map[string]any) (map[string]any, error) {

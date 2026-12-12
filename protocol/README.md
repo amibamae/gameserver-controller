@@ -1,6 +1,6 @@
 # Protocol Specification
 
-**Status:** Reviewed Phase 1 draft, version `0.21.0-draft`. The repo includes normative draft text, JSON Schemas, RPC and management API bindings, examples, and conformance fixtures. Go CI checks schema structure and references, examples, OpenAPI, and fixtures. The Go operation store, acceptance service, local schema registry, and in-process adapter boundary exist. Durable workflow dispatch primitives, fake-tested lifecycle definitions and an initial authenticated management runtime exist. The reviewed runtime registers `server.define`; complete controller behavioral conformance and real lifecycle integration remain to be demonstrated.
+**Status:** Protocol `1.0.0` release candidate. This package contains the normative specification, JSON Schemas, RPC and management API bindings, examples, and conformance fixtures. Native CI runs all seven standard operations through the configured reference controller with scripted adapters and a durable store. Release evidence and the claimed scope are tracked in the [stabilization checklist](../docs/PROTOCOL_STABILIZATION.md) and [reference profile](../docs/PROTOCOL_1_0_PROFILE.md).
 
 ## Purpose
 
@@ -154,9 +154,7 @@ The tree describes the draft package. [schemas/index.json](schemas/index.json) l
 9. Publish and validate schemas, examples, and conformance fixtures.
 10. Validate the initial Go implementation against those schemas and fixtures; welcome other-language implementations.
 
-The current untagged branch carries version `0.21.0-draft` and has completed the Phase 1 package review. It is development source, not an immutable compatibility target. A published snapshot MUST be immutable and increment the pre-1.0 minor version.
-
-The protocol remains a draft. Phase 1 completion means the specification and Go validator/conformance suite are reviewed; it does not mean the full controller is ready. Stable protocol 1.0 remains gated on the Go controller and fake-adapter implementation passing the behavioral suite. See the [stabilization evidence checklist](../docs/PROTOCOL_STABILIZATION.md) for the distinction between package validation, implementation behavior and production readiness. Other-language implementations are welcome, but they are not required for release.
+The Protocol `1.0.0` candidate is validated at its exact source commit. The stable release requires behavioral verification of the reference controller with scripted adapters and approval to publish an immutable package. Deployments and independent implementations pin the exact package version and source revision or tag. See the [release process](../docs/RELEASING.md) and [compatibility policy](COMPATIBILITY.md).
 
 ## Related decisions
 

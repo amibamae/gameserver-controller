@@ -1,6 +1,6 @@
 {
   "fixture_id": "velocity-transfer-privacy-canaries",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.velocity.players.transfer",
   "purpose": "Synthetic player-data canaries must be absent from transfer requests, results, errors, and diagnostic logs.",
   "input": {

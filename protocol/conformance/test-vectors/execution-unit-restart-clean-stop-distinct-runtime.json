@@ -1,6 +1,6 @@
 {
   "fixture_id": "execution.unit.restart.clean-stop-distinct-runtime",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "execution.unit.restart",
   "purpose": "Restart only an exactly bound running incarnation after confirmed game save; require clean stop, a distinct runtime, and exact reconciliation, without force fallback or blind replay.",
   "evaluations": [
@@ -5230,8 +5230,8 @@
         "adapter_id": "game.minecraft-paper",
         "name": "game.save.request",
         "version": "1",
-        "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:save-request-input",
-        "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:readiness-check-output"
+        "input_schema_uri": "urn:gameserver-controller:1.0.0:game:save-request-input",
+        "output_schema_uri": "urn:gameserver-controller:1.0.0:game:readiness-check-output"
       }
     },
     {
@@ -6200,7 +6200,7 @@
     "adapter_id": "game.minecraft-paper",
     "name": "game.save.request",
     "version": "1",
-    "input_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:save-request-input",
-    "output_schema_uri": "urn:gameserver-controller:0.21.0-draft:game:save-request-output"
+    "input_schema_uri": "urn:gameserver-controller:1.0.0:game:save-request-input",
+    "output_schema_uri": "urn:gameserver-controller:1.0.0:game:save-request-output"
   }
 }

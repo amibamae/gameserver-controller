@@ -14,7 +14,7 @@ func TestBackupResultBindsManifestAndReadiness(t *testing.T) {
 		OperationID: "backup-1",
 		Target:      store.OperationTarget{ServerID: server.ServerID, EnvironmentID: server.EnvironmentID},
 	}
-	schemas := acceptAllTestSchemas{version: "0.21.0-draft"}
+	schemas := acceptAllTestSchemas{version: "1.0.0"}
 	tests := []struct {
 		name    string
 		section string

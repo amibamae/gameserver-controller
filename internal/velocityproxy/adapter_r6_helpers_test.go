@@ -93,7 +93,7 @@ func newVelocityR6Harness(t *testing.T) *velocityR6Harness {
 	h := &velocityR6Harness{t: t}
 	h.bridge = &velocityR6Bridge{fakeBridge: newFakeBridge(), calls: &h.calls}
 	h.resolver = &velocityR6Resolver{calls: &h.calls, address: backendAddress}
-	impl, err := newAdapter(velocityR6Config(), "0.21.0-draft", h.bridge, h.resolver, func() time.Time { return testNow })
+	impl, err := newAdapter(velocityR6Config(), "1.0.0", h.bridge, h.resolver, func() time.Time { return testNow })
 	if err != nil {
 		t.Fatal(err)
 	}

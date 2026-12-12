@@ -1,6 +1,6 @@
 {
   "fixture_id": "protocol.json.raw-wire-interoperability",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "protocol.encoding",
   "purpose": "Decode exact hexadecimal wire bytes before parsing; reject duplicate members, unsafe integers, invalid UTF-8 and unpaired escaped surrogates without replacing invalid input.",
   "input": {

@@ -1,6 +1,6 @@
 {
   "fixture_id": "readiness-server-mismatch-before-transfer",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "integration.velocity.players.transfer",
   "purpose": "A readiness assertion for another logical server must prevent any proxy transfer side effect.",
   "input": {

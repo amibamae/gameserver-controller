@@ -1,6 +1,6 @@
 {
   "fixture_id": "hosting.instance.destroy.approval-missing-approver",
-  "protocol_version": "0.21.0-draft",
+  "protocol_version": "1.0.0",
   "contract_area": "hosting.instance.destroy",
   "purpose": "An approval without approver identity cannot authorize destruction.",
   "evaluation_time": "2026-11-07T12:00:00Z",
