@@ -151,3 +151,35 @@ func TestNewPaperRequiresBoundedValidArtifactPins(t *testing.T) {
 		})
 	}
 }
+
+func TestPaperArtifactIDsMatchProtocolUnicodeLimit(t *testing.T) {
+	const character = "\U0001F9F1"
+	t.Run("160 characters accepted by the registry", func(t *testing.T) {
+		artifactID := strings.Repeat(character, 160)
+		digests := map[string]string{artifactID: testDigest}
+		registry := loadObserverRegistry(t)
+		game := requireObserver(t, func() (adapter.Implementation, error) {
+			return NewPaper(registry.ProtocolVersion(), testPins(), digests, func(context.Context) (map[string]string, error) {
+				return digests, nil
+			})
+		})
+		registerObserver(t, registry, game, gameAction, "1")
+
+		response, err := registry.Invoke(t.Context(), testPins().GameAdapterID, requestFor(gameAction, testGameInput()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.Result.Outcome != adapter.OutcomeCompleted {
+			t.Fatalf("outcome = %q, want completed", response.Result.Outcome)
+		}
+	})
+
+	t.Run("161 characters refused during configuration", func(t *testing.T) {
+		digests := map[string]string{strings.Repeat(character, 161): testDigest}
+		game, err := NewPaper(supportedProtocol, testPins(), digests, func(context.Context) (map[string]string, error) {
+			t.Fatal("overlong artifact ID reached the Paper callback")
+			return nil, nil
+		})
+		assertConstructionError(t, game, err, "staging Paper observation requires valid artifact IDs and SHA-256 digests")
+	})
+}

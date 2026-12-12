@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 )
@@ -67,7 +68,7 @@ func normalizePins(expected map[string]string) (map[string]string, error) {
 	}
 	pins := make(map[string]string, len(expected))
 	for id, digest := range expected {
-		if !validIdentity(id, 160) || !validDigest(digest) {
+		if !validArtifactID(id) || !validDigest(digest) {
 			return nil, errors.New("staging Paper observation requires valid artifact IDs and SHA-256 digests")
 		}
 		pins[id] = strings.ToLower(digest)
@@ -75,6 +76,10 @@ func normalizePins(expected map[string]string) (map[string]string, error) {
 	return pins, nil
 }
 
+func validArtifactID(id string) bool {
+	const maxCharacters = 160
+	return validIdentity(id, maxCharacters*utf8.UTFMax) && utf8.RuneCountInString(id) <= maxCharacters
+}
 func validDigest(digest string) bool {
 	if len(digest) != 2*sha256.Size {
 		return false
