@@ -238,7 +238,7 @@ The immutable request snapshot's `operation_type` MUST match the enclosing opera
 
 A failed operation MUST include a structured operation-level `error`. When known side effects or partial completion exist, the operation SHOULD also retain a result with `partial: true`. A successful operation MUST include a result and completion timestamp. A cancelled operation MUST include a completion timestamp and preserve any known external state.
 
-The canonical [operation.schema.json](schemas/operations/operation.schema.json) requires the trusted `actor_id` and immutable `request_snapshot`. The snapshot MUST contain validated request parameters and secret references only; resolved secret values MUST NOT be stored. A request fingerprint MAY be stored to support deterministic duplicate-request checks. When an implementation runs from an untagged draft, it SHOULD preserve the exact source/specification revision in protected operation metadata; a released implementation SHOULD populate `schema_package_revision` with the immutable package/tag identity.
+The canonical [operation.schema.json](schemas/operations/operation.schema.json) requires the trusted `actor_id` and immutable `request_snapshot`. The snapshot MUST contain validated request parameters and secret references only; resolved secret values MUST NOT be stored. A request fingerprint MAY be stored to support deterministic duplicate-request checks. When an implementation runs from an untagged source tree, it SHOULD preserve the exact source/specification revision in protected operation metadata; a released implementation SHOULD populate `schema_package_revision` with the immutable package/tag identity.
 
 An adapter step MAY include immutable `input_bindings` when its complete input depends on output from an earlier step. Each binding names a target JSON Pointer in the step's input template, a prior `source_step_id`, and a source JSON Pointer in that step's schema-validated output. Sources MUST be earlier steps in the same operation and MUST have succeeded. Target fields MUST be absent from the template, and target paths MUST NOT overlap. Before dispatch, the controller MUST resolve every binding, validate the fully materialized input against the exact recorded capability input schema, and persist that input as `resolved_input`. This persistence MUST happen before the step enters `running` or any adapter call. The resolved input MUST remain immutable across retries, reconciliation, and restart recovery. If resolution or schema validation fails, the controller MUST NOT dispatch the step and MUST suspend the operation for safe handling.
 
@@ -282,7 +282,7 @@ Audit data MUST be protected from unauthorized modification and MUST redact secr
 
 ## 15. Legal operation status transitions
 
-The following transitions are permitted for the operation status values in this draft. Any unlisted transition MUST be rejected.
+The following transitions are permitted for the operation status values in Protocol 1.0.0. Any unlisted transition MUST be rejected.
 
 | From | To | Rule |
 |---|---|---|
@@ -361,7 +361,7 @@ This is the required pattern for any mutating external call whose result may be 
 - **Locks and recovery:** Durable operation-owned locks survive controller restart and are restored before conflicting dispatch. A conflicting request is rejected with `core.operation.conflict` unless an explicit durable queue policy is declared. Worker failure or elapsed time alone does not release a lock. Unresolved external effects keep the lock until reconciled and the operation is terminal. Multi-resource locks use a stable documented order. Storage mechanism is out of scope.
 - **Acceptance:** The initial management HTTP binding accepts mutating requests asynchronously and returns `202 Accepted` only after durable commit. An adapter RPC call is request-response at the transport layer; an adapter result of `accepted` means provider work is pending and does not mean the durable management operation is complete.
 
-These choices close the operation decisions for the draft. Transport-specific bindings MUST preserve them.
+These operation decisions apply to Protocol 1.0.0. Transport-specific bindings MUST preserve them.
 
 ## Related specifications
 

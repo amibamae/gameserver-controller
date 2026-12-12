@@ -252,4 +252,4 @@ Schemas MUST state whether an object is closed or extensible. A minor revision M
 - **Lengths and history retention:** Field lengths are defined by their owning schemas; the common protocol sets no universal history-size or retention limit. Each implementation MUST document retention and deletion rules for operations, events, and audit history. It MUST preserve non-terminal operations, unresolved external outcomes, and recovery-critical lock state for as long as recovery is possible or required by policy.
 - **Remote adapters:** Remote adapter authentication and a remote adapter transport are out of scope for the initial 1.0 profile. The initial adapter bindings are local in-process and optional local stdio. A future remote adapter binding requires a separately versioned specification and conformance tests; this does not constrain authentication for the separately specified management API.
 
-These choices close the common-type decisions for the draft. Implementations MUST NOT vary these semantics by programming language.
+These common-type decisions apply to Protocol 1.0.0. Implementations MUST NOT vary these semantics by programming language.

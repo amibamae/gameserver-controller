@@ -3,7 +3,7 @@ info:
   title: Game Server Controller Management API
   version: 1.0.0
   description: |
-    Draft, language-independent HTTP/JSON management API. Mutating lifecycle
+    Language-independent HTTP/JSON management API. Mutating lifecycle
     requests are asynchronous and return a durable operation resource only
     after the operation has been persisted.
   license:

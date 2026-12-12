@@ -49,7 +49,7 @@ This gives operators and independent clients authorized access to controller cap
 
 Document the API independently of any UI. A hosted web panel is out of scope for the initial project.
 
-## Standards in draft 0.21.0
+## Standards in Protocol 1.0.0
 
 These language-neutral selections are recorded in [ADR 0004](../docs/decisions/0004-protocol-encoding-and-bindings.md). Review them again before 1.0 if interoperability evidence shows a material problem.
 
@@ -89,7 +89,7 @@ A conforming implementation:
 - Passes language-neutral tests and shared fixtures.
 - Meets the same safety and privacy rules as the core spec.
 
-[Compatibility.md](COMPATIBILITY.md) defines negotiation and schema evolution. It is still a draft and needs review before protocol 1.0.
+The [compatibility policy](COMPATIBILITY.md) defines negotiation, schema evolution, and recovery across versions.
 
 ## Design constraints
 
@@ -139,7 +139,7 @@ protocol/
     └── test-vectors/
 ```
 
-The tree describes the draft package. [schemas/index.json](schemas/index.json) lists schemas; the operation catalog lists standard mutating operation types. Operation coverage and conformance gaps remain open review work.
+The [schema index](schemas/index.json) lists the package schemas. The [operation catalog](operation-catalog.md) defines the standard mutating operations. The [conformance evidence map](../docs/CONFORMANCE_EVIDENCE.md) tracks implementation coverage.
 
 ## How the design got here
 
