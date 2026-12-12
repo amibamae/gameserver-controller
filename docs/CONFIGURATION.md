@@ -59,11 +59,12 @@ For the offline `controller staging-attach` command, configure
 Keep `production_backup_access: none` on that environment. Use a separate
 staging database with a completed logical-server definition. Select a
 declared-only Proxmox hosting profile and trusted process profiles for
-execution and game observations. The observer processes inherit no controller
-environment and cannot receive the Proxmox credential directory through config.
-Their working directory defaults to the configuration directory and their
-shutdown timeout defaults to 5 seconds. Leave `network`, the integration
-adapter, and `lifecycle.reference` unset on this server.
+execution and game observations. The controller supplies only the configured
+process environment and rejects `CREDENTIALS_DIRECTORY` and secret references
+on those profiles. Keep observer arguments and environment values free of
+credentials. Their working directory defaults to the configuration directory,
+and their shutdown timeout defaults to 5 seconds. Leave `network`, the
+integration adapter, and `lifecycle.reference` unset on this server.
 
 ```yaml
     staging_attachment:
