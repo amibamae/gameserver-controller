@@ -310,7 +310,13 @@ func assertGuestRead(t *testing.T, implementation *fakeadapter.Scripted, capabil
 		t.Fatalf("incorrect invocation %s %s", call.Params.Capability, call.Params.Input)
 	}
 	scope := call.Params.RequestContext
-	if scope.ServerID != "server-stage" || scope.EnvironmentID != "stage" || scope.RequestID != call.ID {
+	assertGuestReadScope(t, scope, call.ID)
+	return scope
+}
+
+func assertGuestReadScope(t *testing.T, scope adapter.RequestContext, requestID string) {
+	t.Helper()
+	if scope.ServerID != "server-stage" || scope.EnvironmentID != "stage" || scope.RequestID != requestID {
 		t.Fatal("guest request omitted its server, environment, or request binding")
 	}
 	if len(scope.SecretRefs) != 0 || len(scope.StreamTransfers) != 0 {
@@ -319,7 +325,6 @@ func assertGuestRead(t *testing.T, implementation *fakeadapter.Scripted, capabil
 	if scope.OperationID != "" || scope.StepID != "" || scope.IdempotencyKey != "" {
 		t.Fatal("guest reads cannot carry mutation context")
 	}
-	return scope
 }
 
 func assertGuestError(t *testing.T, err error, want string) {
