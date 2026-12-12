@@ -106,14 +106,14 @@ func TestStagingAttachmentPinValidation(t *testing.T) {
 		{"node", func(s *StagingAttachment) { s.Node = "../pve" }, "node must be a valid Proxmox node name"},
 		{"vm_id too small", func(s *StagingAttachment) { s.VMID = 99 }, "vm_id must be between 100 and 999999999"},
 		{"vm_id too large", func(s *StagingAttachment) { s.VMID = 1000000000 }, "vm_id must be between 100 and 999999999"},
-		{"vm_name empty", func(s *StagingAttachment) { s.VMName = "" }, "vm_name must be a nonempty identity of at most 200 characters"},
-		{"vm_name padded", func(s *StagingAttachment) { s.VMName = " staging-paper " }, "vm_name must be a nonempty identity of at most 200 characters"},
-		{"vm_name invalid encoding", func(s *StagingAttachment) { s.VMName = "paper\xff" }, "vm_name must be a nonempty identity of at most 200 characters"},
+		{"vm_name empty", func(s *StagingAttachment) { s.VMName = "" }, "vm_name must be a nonempty identity of at most 200 UTF-8 bytes"},
+		{"vm_name padded", func(s *StagingAttachment) { s.VMName = " staging-paper " }, "vm_name must be a nonempty identity of at most 200 UTF-8 bytes"},
+		{"vm_name invalid encoding", func(s *StagingAttachment) { s.VMName = "paper\xff" }, "vm_name must be a nonempty identity of at most 200 UTF-8 bytes"},
 		{"unit_id", func(s *StagingAttachment) { s.UnitID = "../paper.service" }, "unit_id must be a systemd service unit name"},
-		{"release_id empty", func(s *StagingAttachment) { s.ReleaseID = "" }, "release_id must be a nonempty identity of at most 200 characters"},
-		{"release_id control", func(s *StagingAttachment) { s.ReleaseID = "paper\n1.21" }, "release_id must be a nonempty identity of at most 200 characters"},
-		{"release_id overlong", func(s *StagingAttachment) { s.ReleaseID = strings.Repeat("a", 201) }, "release_id must be a nonempty identity of at most 200 characters"},
-		{"release_id grossly oversized", func(s *StagingAttachment) { s.ReleaseID = strings.Repeat("a", 801) }, "release_id must be a nonempty identity of at most 200 characters"},
+		{"release_id empty", func(s *StagingAttachment) { s.ReleaseID = "" }, "release_id must be a nonempty identity of at most 200 UTF-8 bytes"},
+		{"release_id control", func(s *StagingAttachment) { s.ReleaseID = "paper\n1.21" }, "release_id must be a nonempty identity of at most 200 UTF-8 bytes"},
+		{"release_id overlong", func(s *StagingAttachment) { s.ReleaseID = strings.Repeat("a", 201) }, "release_id must be a nonempty identity of at most 200 UTF-8 bytes"},
+		{"release_id grossly oversized", func(s *StagingAttachment) { s.ReleaseID = strings.Repeat("a", 801) }, "release_id must be a nonempty identity of at most 200 UTF-8 bytes"},
 		{"credential ref", func(s *StagingAttachment) { s.ProxmoxTokenRef = "systemd-credential://../token" }, "proxmox_token_ref must reference a systemd credential as systemd-credential://NAME"},
 	}
 	settings := configWithStagingAttachment(t).Servers[1].StagingAttachment
@@ -125,5 +125,22 @@ func TestStagingAttachmentPinValidation(t *testing.T) {
 				t.Fatalf("attachment validation error = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestStagingAttachmentMultibyteIdentityLimit(t *testing.T) {
+	pins := *configWithStagingAttachment(t).Servers[1].StagingAttachment
+	atLimit := strings.Repeat("\u00e9", 100)
+	pins.VMName, pins.ReleaseID = atLimit, atLimit
+	if err := pins.Validate(); err != nil {
+		t.Fatalf("200-byte identities were rejected: %v", err)
+	}
+	pins.VMName += "a"
+	if err := pins.Validate(); err == nil || err.Error() != "vm_name must be a nonempty identity of at most 200 UTF-8 bytes" {
+		t.Fatalf("201-byte VM name validation = %v", err)
+	}
+	pins.VMName, pins.ReleaseID = atLimit, atLimit+"a"
+	if err := pins.Validate(); err == nil || err.Error() != "release_id must be a nonempty identity of at most 200 UTF-8 bytes" {
+		t.Fatalf("201-byte release ID validation = %v", err)
 	}
 }

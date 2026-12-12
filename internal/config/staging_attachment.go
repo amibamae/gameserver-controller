@@ -38,11 +38,11 @@ func (s StagingAttachment) Validate() error {
 	case s.VMID < 100 || s.VMID > 999999999:
 		return errors.New("vm_id must be between 100 and 999999999")
 	case !validAttachmentIdentity(s.VMName):
-		return errors.New("vm_name must be a nonempty identity of at most 200 characters")
+		return errors.New("vm_name must be a nonempty identity of at most 200 UTF-8 bytes")
 	case !stagingUnitPattern.MatchString(s.UnitID):
 		return errors.New("unit_id must be a systemd service unit name")
 	case !validAttachmentIdentity(s.ReleaseID):
-		return errors.New("release_id must be a nonempty identity of at most 200 characters")
+		return errors.New("release_id must be a nonempty identity of at most 200 UTF-8 bytes")
 	case !validSystemdCredentialReference(s.ProxmoxTokenRef):
 		return errors.New("proxmox_token_ref must reference a systemd credential as systemd-credential://NAME")
 	}
@@ -84,11 +84,10 @@ func validStagingHost(host string) bool {
 }
 
 func validAttachmentIdentity(value string) bool {
-	if value == "" || len(value) > 4*200 || !utf8.ValidString(value) {
+	if value == "" || len(value) > 200 || !utf8.ValidString(value) {
 		return false
 	}
-	return utf8.RuneCountInString(value) <= 200 &&
-		strings.TrimSpace(value) == value && strings.IndexFunc(value, unicode.IsControl) < 0
+	return strings.TrimSpace(value) == value && strings.IndexFunc(value, unicode.IsControl) < 0
 }
 
 func validateStagingAttachment(problems *[]string, label string, server ServerProfile, environment Environment) {
