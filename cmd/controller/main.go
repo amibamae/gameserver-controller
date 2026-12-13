@@ -59,7 +59,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintln(stderr, "usage: controller serve --config PATH\n       controller version\n       controller doctor [--config PATH]")
 	fmt.Fprintln(stderr, "       controller operation-status --store PATH OPERATION_ID")
-	fmt.Fprintln(stderr, "       controller staging-attach --config PATH --server ID [--confirm CONFIRMATION]")
+	fmt.Fprintln(stderr, "       controller staging-attach --config PATH --server ID [--status | --confirm CONFIRMATION]")
 	return errors.New("unsupported command")
 }
 
