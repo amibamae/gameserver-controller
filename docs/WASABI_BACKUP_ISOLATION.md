@@ -23,7 +23,7 @@ New bootstraps refuse the old `minecraft-sync.sh` mirror. For any existing VM th
    controller wasabi-backup promote --bucket BUCKET --region REGION --endpoint HTTPS_ENDPOINT --input upload.json --output protected-new.json
    ```
 
-   Promotion requires enabled bucket versioning. It reads the exact ingest version, verifies the digest and size, copies that version to a new protected key, and verifies the exact destination version before writing a new receipt. A failed or interrupted copy can leave an unreferenced object. Preserve earlier receipts and protected versions while you review it. The command never updates a mutable latest pointer or an existing receipt. [S3 copy and version permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html)
+   Promotion requires enabled bucket versioning and an operator-owned private local output directory that supports hard links and directory sync. It reads the exact ingest version, verifies the digest and size, and durably writes a `protected-new.json.pending` intent before sending one copy request. It verifies the exact protected version before publishing the receipt. Preserve the pending file with the receipt. Rerunning the same command after an interruption inspects the reserved destination and verifies its version without sending a second copy. If no verified copy is found, keep the previous backup and review the pending destination with the storage operator before authorizing a new promotion. Keep protected versions outside automatic expiration and retain the previous recovery receipt through the restore drill. [S3 copy and version permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html)
 
 3. On an independent host, use `gsc-wasabi-recovery-access-key-id` and `gsc-wasabi-recovery-secret-access-key` in `CREDENTIALS_DIRECTORY`. Copy the trusted receipt there out of band. Restore to a new path on a local filesystem that supports hard links so the verified file can be published atomically.
 
@@ -31,7 +31,7 @@ New bootstraps refuse the old `minecraft-sync.sh` mirror. For any existing VM th
    controller wasabi-backup restore --bucket BUCKET --region REGION --endpoint HTTPS_ENDPOINT --input protected-new.json --output world-drill.tar
    ```
 
-   Recover reads the receipt's exact protected version and publishes the local archive only after checking its size and SHA-256. Review the archive before extracting it into a disposable, isolated world. This proves archive integrity. Game-level readiness, inventories, lineage and safe world extraction need their own check. The receipt is outside the managed `server.backup` lifecycle and does not grant destroy approval.
+   Restore reads the receipt's exact protected version and publishes the local archive only after checking its size and SHA-256. Review the archive before extracting it into a disposable, isolated world. This proves archive integrity. Game-level readiness, inventories, lineage and safe world extraction need their own check. The receipt is outside the managed `server.backup` lifecycle and does not grant destroy approval.
 
 ## Supervised rehearsal still required
 

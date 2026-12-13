@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/amibamae/gameserver-controller/internal/wasabistorage"
 )
 
 func TestWasabiBackupCommandRequiresExplicitRoleAndPaths(t *testing.T) {
@@ -55,5 +58,26 @@ func TestWriteNewBackupFilePublishesOnlyVerifiedBytes(t *testing.T) {
 	raw, err := os.ReadFile(path)
 	if err != nil || string(raw) != "protected backup" {
 		t.Fatalf("protected output = %q, %v", raw, err)
+	}
+}
+
+func TestWasabiBackupRefusesToReuseIntentForAnotherUpload(t *testing.T) {
+	command := wasabiBackupCommand{region: "us-east-1", endpoint: "https://s3.wasabisys.com", output: filepath.Join(t.TempDir(), "receipt.json")}
+	pending := wasabiBackupIntentFile{
+		Region: command.region, Endpoint: command.endpoint,
+		Intent: wasabistorage.ProtectedBackupIntent{Upload: wasabistorage.BackupUpload{InstanceID: "old"}},
+	}
+	encoded, err := json.Marshal(pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(command.output+".pending", encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Reusing the receipt name for a different source must fail before the
+	// implementation or any Wasabi credentials are needed.
+	_, err = command.promote(t.Context(), nil, wasabistorage.BackupUpload{InstanceID: "new"})
+	if err == nil || err.Error() != "existing backup intent does not match the selected upload and Wasabi endpoint" {
+		t.Fatalf("changed source with pending copy = %v", err)
 	}
 }

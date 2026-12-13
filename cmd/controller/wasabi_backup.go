@@ -73,7 +73,7 @@ func (c wasabiBackupCommand) run(ctx context.Context) error {
 			return err
 		}
 		return writeNewBackupFile(c.output, func(out *os.File) error {
-			receipt, err := impl.PromoteBackup(ctx, upload)
+			receipt, err := c.promote(ctx, impl, upload)
 			if err != nil {
 				return err
 			}
@@ -87,6 +87,47 @@ func (c wasabiBackupCommand) run(ctx context.Context) error {
 	return writeNewBackupFile(c.output, func(out *os.File) error {
 		return impl.RestoreProtectedBackup(ctx, receipt, out)
 	})
+}
+
+type wasabiBackupIntentFile struct {
+	Region   string                              `json:"region"`
+	Endpoint string                              `json:"endpoint"`
+	Intent   wasabistorage.ProtectedBackupIntent `json:"intent"`
+}
+
+func (c wasabiBackupCommand) promote(ctx context.Context, impl *wasabistorage.Adapter, upload wasabistorage.BackupUpload) (wasabistorage.ProtectedBackupReceipt, error) {
+	path := c.output + ".pending"
+	pending, err := readBackupDescription[wasabiBackupIntentFile](path)
+	if err == nil {
+		if pending.Region != c.region || pending.Endpoint != c.endpoint || pending.Intent.Upload != upload {
+			return wasabistorage.ProtectedBackupReceipt{}, errors.New("existing backup intent does not match the selected upload and Wasabi endpoint")
+		}
+		return impl.ReconcileProtectedBackup(ctx, pending.Intent)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return wasabistorage.ProtectedBackupReceipt{}, err
+	}
+	return impl.PromoteBackup(ctx, upload, func(intent wasabistorage.ProtectedBackupIntent) error {
+		return writeBackupIntent(path, wasabiBackupIntentFile{Region: c.region, Endpoint: c.endpoint, Intent: intent})
+	})
+}
+
+func writeBackupIntent(path string, intent wasabiBackupIntentFile) error {
+	if err := writeNewBackupFile(path, func(out *os.File) error {
+		return json.NewEncoder(out).Encode(intent)
+	}); err != nil {
+		return err
+	}
+	// The directory entry must survive a controller crash before CopyObject
+	// is allowed. Filesystems without directory sync fail before dispatch.
+	directory, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(directory.Sync(), directory.Close()); err != nil {
+		return errors.Join(errors.New("could not durably publish the Wasabi backup copy intent"), err)
+	}
+	return nil
 }
 
 func (c wasabiBackupCommand) storage() (*wasabistorage.Adapter, error) {

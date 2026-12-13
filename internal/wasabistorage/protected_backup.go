@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
@@ -20,6 +22,14 @@ type BackupUpload struct {
 	VersionID  string `json:"version_id"`
 	SizeBytes  int64  `json:"size_bytes"`
 	SHA256     string `json:"sha256"`
+}
+
+// ProtectedBackupIntent is persisted by the supervising controller before
+// dispatch. The destination is unique to this exact upload and never reused.
+type ProtectedBackupIntent struct {
+	Bucket   string       `json:"bucket"`
+	ObjectID string       `json:"object_id"`
+	Upload   BackupUpload `json:"upload"`
 }
 
 // ProtectedBackupReceipt identifies an exact protected version for recovery
@@ -40,8 +50,8 @@ var (
 
 // PromoteBackup verifies the submitted version before copying it to a fresh
 // protected key. It issues a receipt only after verifying the exact copy.
-func (a *Adapter) PromoteBackup(ctx context.Context, upload BackupUpload) (ProtectedBackupReceipt, error) {
-	if !a.validBackupUpload(upload) {
+func (a *Adapter) PromoteBackup(ctx context.Context, upload BackupUpload, persist func(ProtectedBackupIntent) error) (ProtectedBackupReceipt, error) {
+	if persist == nil || !a.validBackupUpload(upload) {
 		return ProtectedBackupReceipt{}, errors.New("backup promotion requires an exact ingest version, size, and SHA-256 within the configured copy limit")
 	}
 	client, err := a.protectedBackupClient(ctx)
@@ -56,7 +66,7 @@ func (a *Adapter) PromoteBackup(ctx context.Context, upload BackupUpload) (Prote
 	if err := readProtectedBackup(ctx, client, expected, io.Discard); err != nil {
 		return ProtectedBackupReceipt{}, err
 	}
-	return a.copyProtectedBackup(ctx, client, upload, expected)
+	return a.copyProtectedBackup(ctx, client, upload, expected, persist)
 }
 
 func (a *Adapter) validBackupUpload(upload BackupUpload) bool {
@@ -72,7 +82,7 @@ func validBackupVersion(version string) bool {
 	return immutableVersion(version) && len(version) <= 1024 && strings.TrimSpace(version) == version && !strings.ContainsAny(version, "\r\n\x00")
 }
 
-func (a *Adapter) copyProtectedBackup(ctx context.Context, client s3Client, upload BackupUpload, expected GetInput) (ProtectedBackupReceipt, error) {
+func (a *Adapter) copyProtectedBackup(ctx context.Context, client s3Client, upload BackupUpload, expected GetInput, persist func(ProtectedBackupIntent) error) (ProtectedBackupReceipt, error) {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return ProtectedBackupReceipt{}, errors.New("could not allocate a protected backup key")
@@ -82,16 +92,43 @@ func (a *Adapter) copyProtectedBackup(ctx context.Context, client s3Client, uplo
 	if err := a.checkCopyDestination(ctx, client, destination); err != nil {
 		return ProtectedBackupReceipt{}, err
 	}
+	intent := ProtectedBackupIntent{Bucket: a.config.Container, ObjectID: id, Upload: upload}
+	if err := persist(intent); err != nil {
+		return ProtectedBackupReceipt{}, err
+	}
 	ref, err := a.writeProtectedCopy(ctx, client, expected, destination)
 	if err != nil {
 		return ProtectedBackupReceipt{}, err
 	}
-	expected.ObjectRef = ref
-	if err := readProtectedBackup(ctx, client, expected, io.Discard); err != nil {
+	return verifyProtectedCopy(ctx, client, intent, ref)
+}
+
+// ReconcileProtectedBackup checks a previously reserved destination. It can
+// issue a receipt for the exact verified version but cannot repeat the copy.
+func (a *Adapter) ReconcileProtectedBackup(ctx context.Context, intent ProtectedBackupIntent) (ProtectedBackupReceipt, error) {
+	if intent.Bucket != a.config.Container || !protectedIDPattern.MatchString(intent.ObjectID) || !a.validBackupUpload(intent.Upload) {
+		return ProtectedBackupReceipt{}, errors.New("invalid protected backup intent")
+	}
+	client, err := a.protectedBackupClient(ctx)
+	if err != nil {
+		return ProtectedBackupReceipt{}, err
+	}
+	ref := a.backupObject("protected", intent.Upload.InstanceID, intent.ObjectID, "")
+	head, err := client.HeadObject(ctx, a.headRequest(ref.Key, ""))
+	if err != nil || head == nil || !validBackupVersion(observedVersion(head.VersionId)) {
+		return ProtectedBackupReceipt{}, errors.New("protected copy remains unresolved; inspect the reserved destination before retrying")
+	}
+	ref.VersionID = observedVersion(head.VersionId)
+	return verifyProtectedCopy(ctx, client, intent, ref)
+}
+
+func verifyProtectedCopy(ctx context.Context, client s3Client, intent ProtectedBackupIntent, ref objectReference) (ProtectedBackupReceipt, error) {
+	upload := intent.Upload
+	if err := readProtectedBackup(ctx, client, backupReadInput(ref, upload.SizeBytes, upload.SHA256), io.Discard); err != nil {
 		return ProtectedBackupReceipt{}, sideEffectError("protected copy could not be verified at its exact version")
 	}
 	return ProtectedBackupReceipt{
-		Bucket: a.config.Container, InstanceID: upload.InstanceID, ObjectID: id,
+		Bucket: intent.Bucket, InstanceID: upload.InstanceID, ObjectID: intent.ObjectID,
 		VersionID: ref.VersionID, SizeBytes: upload.SizeBytes, SHA256: strings.ToLower(upload.SHA256),
 	}, nil
 }
@@ -104,7 +141,9 @@ func (a *Adapter) writeProtectedCopy(ctx context.Context, client s3Client, expec
 	// Keep only the verified bytes. Ingest controls its own metadata and tags.
 	input.MetadataDirective = types.MetadataDirectiveReplace
 	input.TaggingDirective = types.TaggingDirectiveReplace
-	result, err := client.CopyObject(ctx, input)
+	result, err := client.CopyObject(ctx, input, func(options *s3.Options) {
+		options.Retryer = aws.NopRetryer{}
+	})
 	if err != nil {
 		return objectReference{}, sideEffectError("protected Wasabi copy failed")
 	}

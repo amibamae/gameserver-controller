@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/url"
 	"os"
@@ -125,11 +126,12 @@ func TestBackupCredentialPolicyBoundaries(t *testing.T) {
 }
 
 type isolatedBackupState struct {
-	versioning  types.BucketVersioningStatus
-	versions    map[[2]string][]byte
-	current     map[string]string
-	copies      int
-	corruptCopy bool
+	loseCopyReply bool
+	versioning    types.BucketVersioningStatus
+	versions      map[[2]string][]byte
+	current       map[string]string
+	copies        int
+	corruptCopy   bool
 }
 
 type isolatedBackupS3 struct {
@@ -183,7 +185,7 @@ func (s *isolatedBackupS3) HeadObject(_ context.Context, input *s3.HeadObjectInp
 	if s.state.current[key] == "" {
 		return nil, codedError("NotFound")
 	}
-	return &s3.HeadObjectOutput{}, nil
+	return &s3.HeadObjectOutput{VersionId: aws.String(s.state.current[key])}, nil
 }
 
 func (s *isolatedBackupS3) GetObject(_ context.Context, input *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
@@ -198,7 +200,14 @@ func (s *isolatedBackupS3) GetObject(_ context.Context, input *s3.GetObjectInput
 	return &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(raw)), VersionId: aws.String(version)}, nil
 }
 
-func (s *isolatedBackupS3) CopyObject(_ context.Context, input *s3.CopyObjectInput, _ ...func(*s3.Options)) (*s3.CopyObjectOutput, error) {
+func (s *isolatedBackupS3) CopyObject(_ context.Context, input *s3.CopyObjectInput, configure ...func(*s3.Options)) (*s3.CopyObjectOutput, error) {
+	var options s3.Options
+	for _, apply := range configure {
+		apply(&options)
+	}
+	if options.Retryer == nil || options.Retryer.MaxAttempts() != 1 {
+		return nil, errors.New("copy must disable automatic retries")
+	}
 	source, err := url.Parse("/" + aws.ToString(input.CopySource))
 	if err != nil {
 		return nil, err
@@ -219,6 +228,9 @@ func (s *isolatedBackupS3) CopyObject(_ context.Context, input *s3.CopyObjectInp
 	const version = "protected-original"
 	s.state.add(target, version, data)
 	s.state.copies++
+	if s.state.loseCopyReply {
+		return nil, errors.New("lost copy reply")
+	}
 	return &s3.CopyObjectOutput{VersionId: aws.String(version)}, nil
 }
 
@@ -255,7 +267,7 @@ func TestProtectedBackupRejectsBadPromotionAndRestoresExactVersion(t *testing.T)
 	first := isolatedUpload(t, state, original)
 	second := isolatedUpload(t, state, "new unapproved data")
 	promotion := isolatedBackupAdapter(t, state, "promotion")
-	prior, err := promotion.PromoteBackup(t.Context(), first)
+	prior, err := promotion.PromoteBackup(t.Context(), first, acceptTestBackupIntent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +279,7 @@ func checkFailedBackupPromotion(t *testing.T, state *isolatedBackupState, promot
 	t.Helper()
 	badDigest := upload
 	badDigest.SHA256 = checksumOf("wrong data").Digest
-	bad, err := promotion.PromoteBackup(t.Context(), badDigest)
+	bad, err := promotion.PromoteBackup(t.Context(), badDigest, acceptTestBackupIntent)
 	if err == nil || err.Error() != "Wasabi object checksum does not match the backup manifest" {
 		t.Fatalf("unverified ingest returned %v", err)
 	}
@@ -275,7 +287,7 @@ func checkFailedBackupPromotion(t *testing.T, state *isolatedBackupState, promot
 		t.Fatalf("bad ingest was promoted: %+v, copies %d", bad, state.copies)
 	}
 	state.corruptCopy = true
-	bad, err = promotion.PromoteBackup(t.Context(), upload)
+	bad, err = promotion.PromoteBackup(t.Context(), upload, acceptTestBackupIntent)
 	if err == nil || err.Error() != "protected copy could not be verified at its exact version" || bad != (ProtectedBackupReceipt{}) {
 		t.Fatalf("corrupt copy returned %+v, %v", bad, err)
 	}
@@ -307,17 +319,57 @@ func TestProtectedBackupRequiresVersionedStorageAndExactUpload(t *testing.T) {
 		InstanceID: "instance-a", CaptureID: "capture-a", VersionID: "upload-first",
 		SizeBytes: 1, SHA256: checksumOf("a").Digest,
 	}
-	if _, err := promotion.PromoteBackup(t.Context(), upload); err == nil ||
+	if _, err := promotion.PromoteBackup(t.Context(), upload, acceptTestBackupIntent); err == nil ||
 		err.Error() != "backup promotion requires enabled Wasabi bucket versioning" {
 		t.Fatalf("suspended versioning refusal = %v", err)
 	}
 	state.versioning = types.BucketVersioningStatusEnabled
 	upload.VersionID = "null"
-	if _, err := promotion.PromoteBackup(t.Context(), upload); err == nil ||
+	if _, err := promotion.PromoteBackup(t.Context(), upload, acceptTestBackupIntent); err == nil ||
 		err.Error() != "backup promotion requires an exact ingest version, size, and SHA-256 within the configured copy limit" {
 		t.Fatalf("null version refusal = %v", err)
 	}
 	if state.copies != 0 {
 		t.Fatalf("unsafe promotion sent %d copies", state.copies)
 	}
+}
+
+func acceptTestBackupIntent(ProtectedBackupIntent) error { return nil }
+
+func TestProtectedBackupReconcilesLostReplyWithoutCopyingAgain(t *testing.T) {
+	state := &isolatedBackupState{
+		versioning: types.BucketVersioningStatusEnabled, loseCopyReply: true,
+		versions: make(map[[2]string][]byte), current: make(map[string]string),
+	}
+	upload := isolatedUpload(t, state, "good archive")
+	promotion := isolatedBackupAdapter(t, state, "promotion")
+	errDisk := errors.New("intent could not be persisted")
+	if _, err := promotion.PromoteBackup(t.Context(), upload, func(ProtectedBackupIntent) error { return errDisk }); !errors.Is(err, errDisk) || state.copies != 0 {
+		t.Fatalf("copy dispatched without durable intent: %v, copies %d", err, state.copies)
+	}
+	intent := recordLostBackupCopy(t, state, promotion, upload)
+	reopened := isolatedBackupAdapter(t, state, "promotion")
+	receipt, err := reopened.ReconcileProtectedBackup(t.Context(), intent)
+	if err != nil || receipt.ObjectID != intent.ObjectID || receipt.VersionID != "protected-original" {
+		t.Fatalf("reconciled receipt = %+v, %v", receipt, err)
+	}
+	if state.copies != 1 {
+		t.Fatalf("reconciliation repeated copy: %d copies", state.copies)
+	}
+}
+
+func recordLostBackupCopy(t *testing.T, state *isolatedBackupState, promotion *Adapter, upload BackupUpload) ProtectedBackupIntent {
+	t.Helper()
+	var intent ProtectedBackupIntent
+	receipt, err := promotion.PromoteBackup(t.Context(), upload, func(value ProtectedBackupIntent) error {
+		if state.copies != 0 {
+			t.Fatal("copy happened before intent persistence")
+		}
+		intent = value
+		return nil
+	})
+	if err == nil || err.Error() != "protected Wasabi copy failed" || receipt != (ProtectedBackupReceipt{}) {
+		t.Fatalf("ambiguous provider reply = %+v, %v", receipt, err)
+	}
+	return intent
 }
