@@ -51,7 +51,10 @@ matches the digest, then sends the ID as Vultr's `script_id` on VM creation.
 The provider API does not pin a content version, so do not change the saved
 script between verification and provider processing.
 
-The template carries forward the operator-provided bootstrap behavior. A
+The Wasabi path is a read-only bootstrap seed. The rendered guest script
+refuses in-place mirroring. Use [isolated Wasabi backup ingestion and recovery](WASABI_BACKUP_ISOLATION.md) for a supervised backup.
+
+A
 successful upload does not prove that a host booted successfully or that the
 game, restore, firewall, and backup services work together. Validate the
 rendered asset in an isolated disposable environment before using it for a

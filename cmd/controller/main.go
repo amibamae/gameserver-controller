@@ -42,6 +42,8 @@ func main() {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) != 0 {
 		switch args[0] {
+		case "wasabi-backup":
+			return runWasabiBackup(ctx, args[1:], stderr)
 		case "staging-attach":
 			return runStagingAttach(ctx, args[1:], stdout, stderr)
 		case "operation-status":
@@ -59,6 +61,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintln(stderr, "usage: controller serve --config PATH\n       controller version\n       controller doctor [--config PATH]")
 	fmt.Fprintln(stderr, "       controller operation-status --store PATH OPERATION_ID")
+	fmt.Fprintln(stderr, "       controller wasabi-backup promote|restore --help")
 	fmt.Fprintln(stderr, "       controller staging-attach --config PATH --server ID [--status | --confirm CONFIRMATION]")
 	return errors.New("unsupported command")
 }

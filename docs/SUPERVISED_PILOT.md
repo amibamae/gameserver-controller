@@ -193,7 +193,7 @@ A new VM needs the Wasabi credentials for its restore. The controller sends them
    ```
 
 3. Create a Vultr firewall group in the web panel with one inbound rule: TCP port 22 from the controller's IP address, `/32`. Add your game and voice ports as needed. Provisioning refuses a group that admits SSH from anywhere else.
-4. Store the VM's Wasabi key: a separate Wasabi access key for the VMs, limited by Wasabi policy to the backup bucket or prefix. Do not use the controller's own storage key.
+4. Store the VM's read-only Wasabi bootstrap seed key. Scope it by policy to the separate seed prefix. Keep per-instance ingest credentials and the controller's promotion and recovery keys separate from this handoff. See [Wasabi backup isolation](WASABI_BACKUP_ISOLATION.md).
 
    ```sh
    controller-setup credentials set --pilot --name gsc-pilot-vm-wasabi-access-key-id
