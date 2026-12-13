@@ -37,9 +37,24 @@ New bootstraps refuse the old `minecraft-sync.sh` mirror. For any existing VM th
 
 Use only a dedicated staging bucket and synthetic data. Check these cases using separate provider identities.
 
-- Confirm the backend PUT succeeds only under its instance. Try a neighboring ingest prefix, protected overwrite, delete and version delete, lifecycle and retention changes, and a protected copy. Confirm each is denied and the prior version is independently readable.
-- Upload a newer version at the same ingest key. Promote the earlier explicitly approved version. Use a wrong checksum and interrupt a second copy. Confirm no new receipt is accepted and the previous receipt still restores. Check that provider responses include and honor exact version IDs.
-- Remove the source VM from the exercise without deleting it. Restore from the protected receipt on the recovery host, with only the recovery credential. Confirm a write and an unversioned read are denied. Verify files and in-game markers in a fresh disposable world.
-- Check deployed versioning, expiration, provider retention, and any Object Lock policy. Confirm the account's effective policies, including inherited grants. Keep automatic VM deletion off through this rehearsal.
+- Verify the effective policies for all three staging identities, including inherited grants. Confirm the backend can PUT in its own ingest area and is denied neighboring ingest writes, protected overwrite or copy, delete and version delete, and lifecycle or retention changes. Check that versioning is enabled and protected versions are excluded from automatic expiration. Record the actual retention and any Object Lock settings.
+- Upload a newer version at the same ingest key. Promote the explicitly approved earlier version. Submit a wrong checksum and confirm the previous receipt still restores and no new receipt is issued.
+- In the planned interruption case, lose the reply after the provider may have accepted the copy. Rerun with the same intent and confirm only one copy was dispatched. A receipt requires an exact, verified destination version. If the copy cannot be verified, the previous known-good backup stays in use.
+- With the source VM unavailable, use only the independent recovery identity and the trusted receipt to read the exact protected version. Confirm that writes and unversioned reads are denied and verify the synthetic world's files and in-game markers. Keep automatic VM deletion off.
+
+### Tally download bytes in both paths
+
+Use the same synthetic archive for the normal and interrupted paths. For each path, record bytes actually downloaded from Wasabi by purpose. Use client transfer counters or the request IDs and `BytesSent` from existing authorized staging logs. Include partial responses and every retry. Count the initial attempt and resume together in the interrupted column. Keep metadata and error response bytes separate from archive and artifact payloads. Exclude upload bytes and the server-side copy itself from client download totals. Mark stages outside the rehearsal as unmeasured. [Wasabi log traffic accounting](https://docs.wasabi.com/docs/logs-using-the-bucket-logs-and-generating-a-report)
+
+| Download purpose | Normal path bytes | Interrupted path bytes |
+| --- | ---: | ---: |
+| Fresh wake seed or world restore from Wasabi | | |
+| Fresh wake release artifacts from Wasabi | | |
+| Controller verification of the exact ingest version | | |
+| Controller protected-copy readback or reconciliation | | |
+| Independent recovery drill | | |
+| Metadata and error responses | | |
+
+For the monthly Vultr estimate, multiply bytes per fresh wake by expected fresh wakes. Add promotion download bytes using separate expected counts for normal and interrupted promotions, and add independent restore bytes by drill frequency. Label any extrapolation from a different host or archive size. Leave wake traffic unestimated when the relevant bytes are unmeasured. Keep verification reads in both paths.
 
 The automated fixture validates these policy examples and the controller's exact-version checks. Live Wasabi policy enforcement and retention behavior remain unverified.
