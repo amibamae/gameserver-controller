@@ -4,7 +4,7 @@
 
 ## Current focus: product readiness and competitive usefulness
 
-**Priority set on 2026-11-27.** The primary product is a self-hosted, provider-independent controller for persistent game worlds on cost-aware, disposable infrastructure. Its value must be demonstrated by a working reference deployment, recoverable world data, measurable operational benefits and understandable code, rather than the number of schemas, adapters, tests or merged pull requests.
+**Priorities set on 2026-11-27; status updated on 2026-12-13.** The primary product is a self-hosted, provider-independent controller for persistent game worlds on cost-aware, disposable infrastructure. Its value must be demonstrated by a working reference deployment, recoverable world data, measurable operational benefits and understandable code, rather than the number of schemas, adapters, tests or merged pull requests.
 
 This section sets priorities across the existing phases; it does not replace their checklists, declare unfinished work complete, change protocol contracts or freeze other authorized development. The cloud reference deployment remains Go + bbolt + systemd, Vultr, Wasabi, Paper and Velocity. My [first Minecraft rehearsal](MINECRAFT_STAGING.md) uses existing Proxmox compute and Wasabi storage instead of billable cloud compute. Advanced reliability and portability work remains on the roadmap, with optional integrations and independent clients rather than mandatory infrastructure.
 
@@ -27,12 +27,14 @@ For future releases, build the same reviewed source for both targets, verify the
 
 ### P0: Finish and prove the reference lifecycle
 
+**Next proof:** Use scripted adapters with the normal running controller and Velocity to get from lobby demand to one fresh simulated Vultr VM, restore of the exact verified world backup, fresh Paper readiness plus Velocity registration and ping, and transfer of only the still-waiting live connections. Concurrent joins share one wake; lost create replies require reconciliation, not another VM. Vultr must not rely on paid standby VMs. Treat Proxmox start of an exact retained guest as a separate test, not as evidence of cloud wake. Keep the always-on lobby out of managed backend cleanup.
+
 - [ ] Connect the real hosting, storage, execution, game and integration adapters to the durable runtime and management operations for provision, start, stop, backup, restore and authorized destruction. Reuse existing implementations and in-progress work; distinguish runtime registration from actual workflow integration.
 - [ ] Ensure durably accepted operations cannot be stranded by queue saturation or worker failure. Reconcile waiting and ambiguous outcomes automatically with bounded backoff, resource locking, restart recovery and observable errors. Preserve authorized operator intervention.
 - [ ] Demonstrate the complete reference lifecycle on isolated resources: player joins the lobby; create the exact VM; secure bootstrap and pinned SSH handoff; restore the authoritative world; start Paper; establish fresh readiness and route players; recover a Paper crash on the same healthy VM; safely drain and stop; save and independently verify a fresh backup; destroy only the exact authorized staging VM; confirm provider absence; recreate and restore the latest world.
 - [ ] Verify world integrity, inventories and progress after restoration; bind backup proof to the correct world, environment, instance and data generation. Prevent stale-world overwrite, unsafe concurrent writers and destructive cleanup after failed or uncertain verification. Keep production destruction disabled and preserve configurable backup/rollback retention.
 - [ ] Exercise real failure paths in isolation: lost provider responses, duplicate requests, controller crashes around side effects, queue saturation, stale readiness, SSH and provider outages, corrupted or incomplete backups, disk exhaustion, players joining during shutdown and uncertain destruction. Test fakes must never be production adapters; use the existing [test harness rules](TEST_HARNESSES.md).
-- [ ] Run **more than 30,000 automated lifecycle test cycles** across pre- and post-Protocol 1.0.0. Before the freeze, exercise the supported manual and scripted lifecycle and failure paths; after it, continue regression runs and add the complete lobby-triggered, idle-retirement and next-wake path as those features land. Use existing CI and scripted adapters with a controllable clock for volume, then run a smaller number of private Minecraft bot rehearsals on disposable Proxmox guests and explicitly approved, capped Vultr + Wasabi staging.
+- [ ] Run **more than 30,000 automated lifecycle test cycles** across pre- and post-Protocol 1.0.0. Continue regression runs after the protocol release and add the complete lobby-triggered, idle-retirement and next-wake path as those features land. Use existing CI and scripted adapters with a controllable clock for volume, then run a smaller number of private Minecraft bot rehearsals on disposable Proxmox guests and explicitly approved, capped Vultr + Wasabi staging.
   - Have a bot join Velocity, verify transfer to the correct Paper world, and create a durable in-world marker. Cover leaving during provisioning and after transfer, remaining online past idle and billing cutoffs, concurrent joins, and returning just before deletion. Assert one VM, no delete while occupied or while demand is unknown, and that the next cold start restores the marker from the exact verified backup.
   - Inject controller restarts, lost Create/Delete replies, failed or corrupt backup readback, failed restore boot, and billing cutoff expiry. Check [the pre-delete restore check](CORE_DESIGN.md#boot-test-the-retirement-backup-before-deletion), the exact instance and generation, and preservation of the previous known-good backup. Expected safe holds count as passing fault scenarios, not successful player starts.
   - Count complete lifecycle cycles, not reconnects or assertions. Report modes (scripted, Proxmox, Vultr) and outcomes separately, with build, scenario, start latency and failure reason. The cumulative test target is not a protocol release gate, a 99.99% production claim, or evidence of 11-nines object or world durability. Wrongful deletion, duplicate VM creation or loss of the last known-good backup fails the affected path regardless of the count.
@@ -84,6 +86,8 @@ Each redundancy feature is independently selectable; no mandatory cloud provider
 
 ### Competitive review and scope discipline
 
+The next comparison should answer one concrete question: can a cloud-only operator keep the lobby online without paying for a standby backend, then prove the right world survives a cold start and safe retirement? Prioritize evidence for that journey over feature parity. Keep Proxmox and Windows portability optional and report their evidence separately.
+
 Maintain a source-backed feature-gap assessment as part of roadmap review. Useful references include [Impulse](https://github.com/Arson-Club/Impulse) and [lazymc](https://github.com/timvisee/lazymc) for wake-on-demand and player experience; [MineCloud](https://github.com/VeriorPies/MineCloud) and [exaroton](https://exaroton.com/) for on-demand hosting and delegated controls; [Pterodactyl](https://pterodactyl.io/) and [Pelican](https://pelican.dev/) for operator experience; [Agones](https://agones.dev/) for allocation and scaling; [LinuxGSM](https://linuxgsm.com/), [Restic](https://restic.net/) and [Temporal](https://temporal.io/) for reusable components and implementation patterns. Review other alternatives as relevant.
 
 For each proposed feature, establish the user problem, current GSC status, evidence of a gap, safety and licensing implications, maintenance cost and a simpler alternative. Choose native implementation, optional adapter/client, external tooling, deferral or rejection. Do not treat feature parity as a release gate or infer that a competitor lacks undocumented safety mechanisms.
@@ -128,7 +132,7 @@ Reserve substantial calendar slack for independent reviews, repeated failure and
 
 Review these ranges after the first successful staging restore, after each major milestone, and whenever availability or scope changes materially. Keep the current-focus priorities above aligned with the existing coordination workflow; unrelated authorized feature work may continue in parallel. Candidate competitive features are not all committed deliverables and must earn their place through evidence of user value and maintenance cost.
 
-The optional hosted subdomain service, other-language contributions, and advanced availability research beyond the existing Phase 7 scope are outside this schedule. Stable protocol 1.0 follows the implementation evidence gate below. Availability and durability objectives require separate measured evidence and must not be inferred from calendar progress.
+The optional hosted subdomain service, other-language contributions, and advanced availability research beyond the existing Phase 7 scope are outside this schedule. Protocol 1.0.0 is published; this schedule concerns the remaining deployment and product milestones. Availability and durability objectives require separate measured evidence and must not be inferred from calendar progress.
 
 ## Phase 0: Project foundation
 
@@ -141,7 +145,7 @@ The optional hosted subdomain service, other-language contributions, and advance
 
 ## Phase 1: Language-neutral protocol
 
-**Status: Exit criteria met for the current draft package.** The specification and Go validation suite are reviewed. The controller engine and fake-adapter harness belong to Phase 2; production adapters follow in Phase 3. Stable protocol 1.0 still needs implementation evidence.
+**Status: [Protocol 1.0.0 published](https://github.com/amibamae/gameserver-controller/releases/tag/protocol-v1.0.0).** The immutable release is the interoperability baseline. The reference controller's scripted evidence is not live deployment qualification.
 
 - [x] Set protocol-first, language-neutral, transport-independent principles.
 - [x] Separate adapter calls from the management API.
@@ -173,9 +177,9 @@ The optional hosted subdomain service, other-language contributions, and advance
 
 Other-language implementations are welcome, but they are not Phase 1 exit criteria or a release gate.
 
-- [ ] Release stable protocol 1.0 after implementation evidence.
+- [x] Release stable protocol 1.0.0 with implementation evidence from the normally started Go reference controller.
 
-**Exit criteria:** Reviewed protocol semantics and compatibility rules; remaining choices resolved or explicitly out of scope; schemas, examples, OpenAPI, and behavioral conformance validation pass in Go. Phase 1 does not require a controller engine or other-language implementations. Stable 1.0 remains subject to the implementation gate below.
+**Exit criteria:** Reviewed protocol semantics and compatibility rules; remaining choices resolved or explicitly out of scope; schemas, examples, OpenAPI, and behavioral conformance validation pass in Go. Phase 1 does not require a controller engine or other-language implementations. The published release and its evidence are described in the reference scope below.
 
 ## Phase 2: Go controller and fake-adapter harness
 
@@ -185,15 +189,15 @@ Other-language implementations are welcome, but they are not Phase 1 exit criter
 - [x] Persist initial logical-server records atomically with accepted `server.define` operations.
 - [x] Bundle protocol schemas and add a closed local schema registry.
 - [x] Add the in-process adapter registry and scripted fakes for all five categories.
-- [x] Validate the initial local v1 configuration without side effects; runtime loading and secret resolution remain future work.
-- [x] Add a bounded accessor for systemd credentials; runtime and provider-adapter integration remain future work.
+- [x] Validate the initial local v1 configuration without side effects; the normal controller now loads profiles and resolves configured credentials.
+- [x] Add a bounded accessor for systemd credentials; the runtime uses it for configured integrations.
 - [x] Persist immutable adapter-step inputs and schema-validated completed outputs with the exact capability identities.
 - [x] Implement generic durable adapter dispatch, outcome persistence, reconciliation hooks, bounded safe retry, and restart recovery.
 - [ ] Expand language-neutral behavior tests as contracts mature. In progress: the independent Rust consumer [`conformance-rs`](../conformance-rs/README.md) passes the full initial interoperability profile (17 fixtures, including RFC 8785 configure digests) plus the network-profile requirements, recomputes the package digests, and validates every schema and example. More fixtures follow as contracts mature.
 - [x] Implement the metadata-only `server.define` and fake-adapter `server.start` and graceful `server.stop` workflows over the durable engine. The normal controller also admits provision, graceful stop, and start for servers with an opted-in reference profile.
 - [x] Implement the generic durable `server.destroy` workflow with fake-adapter tests.
 - [x] Implement the Go `server.backup` workflow with bounded capture/storage streams, readback verification, game validation, and lifecycle recovery.
-- [x] Implement fake-adapter-tested Go workflow definitions for `server.provision` and `server.restore`; production resolvers, adapters, and runtime composition remain Phase 3 work.
+- [x] Implement fake-adapter-tested Go workflow definitions for `server.provision` and `server.restore`; the opted-in reference profile composes both through normal startup; live provider integration remains Phase 3 work.
 - [x] Add fake-adapter cases for workflow preconditions, definitive and ambiguous failures, timeout, bounded retry, accepted outcomes, and restart recovery.
 - [x] Test compatibility, errors, idempotency, timeouts, and recovery without production services.
 - [x] Establish build, test, dependency, and release practices that do not require AI.
@@ -202,7 +206,7 @@ Other-language implementations are welcome, but they are not Phase 1 exit criter
 
 ### Protocol 1.0.0 reference scope
 
-The release target is one normally started reference controller that executes
+The published reference profile is one normally started controller that exercises
 all seven standard operations (`server.define`, `server.provision`,
 `server.start`, `server.stop`, `server.backup`, `server.restore`, and
 `server.destroy`) with scripted adapters and durable state. Keep the
@@ -212,8 +216,7 @@ Live deployment readiness is separate from protocol release evidence.
 
 The 1.0.0 reference profile does not require operation cancellation (L74),
 operation event streaming (L59), or the `execution.unit.restart` capability
-(L64). Publish these limits in the profile statement and verify them at the
-release candidate. Keep the tested HTTP 501 `core.api.not_implemented`
+(L64). Keep these limits visible in the profile statement. Retain the tested HTTP 501 `core.api.not_implemented`
 responses for cancellation and events; use operation-status polling for
 progress. Do not advertise standalone restart in this profile. This does not
 defer controller crash recovery, remove same-VM recovery work, or turn missing
@@ -240,7 +243,7 @@ generalization a release prerequisite.
 - [x] Add an authenticated Go HTTP handler for operation inspection with exact server/environment scope checks and indistinguishable missing/inaccessible responses.
 - [x] Add a disabled-by-default HTTPS runtime for operation inspection with fixed-audience bearer authentication, TLS 1.2+, private-key permission checks, and bounded HTTP timeouts.
 - [ ] Complete [controller setup on an existing machine](CONTROLLER_SETUP.md) in Go. The CLI now installs a validated config, controller binary checked for Go build metadata and a runtime build identifier, hardened systemd unit, service account, and private state directories without changing service enablement or state; it checks stored provider credentials before any host change, records each mutating setup command in a local audit log, and rolls back every host change of a failed apply. End-to-end validation on a live host remains open.
-- [x] Implement scoped, expiring, revocable controller API keys and enforce authentication and exact authorization for the current management route before enabling its remote listener. Remaining API routes are still future work.
+- [x] Implement scoped, expiring, revocable controller API keys and enforce authentication and exact authorization for the implemented management routes before enabling remote access.
 - Preserve password-backed sessions and delegated controller access as the future panel's integration contract; panel implementation remains out of scope.
 - Implement the core and application services against the protocol.
 - Build a local CLI for inspection, config validation, plan/preview, and operation monitoring.
@@ -248,7 +251,7 @@ generalization a release prerequisite.
 - [x] Add explicitly confirmed Vultr VM creation through an atomic, source-controlled two-slot capacity policy: one production VM and one shared staging/testing VM. Unmanaged live production stays outside managed capacity.
 - Add production adoption through the same policy; the live production server may remain unmanaged.
 - Validate bootstrap execution and game readiness on fresh, isolated instances; include startup-script ID and digest in instance records.
-- [ ] Complete Wasabi's S3-compatible storage adapter integration. The Go `internal/wasabistorage` package implements bounded put/get/head, prefix-fenced list with bound continuation tokens, readback-verified copy, exact-version delete, and versioning and retention inspection, with profile and environment checks, systemd credential references, SHA-256 verification, and optional exact-version enforcement. Runtime/config registration, workflow authorization tests, and isolated Wasabi validation remain open; see [the adapter status](WASABI_STORAGE_ADAPTER.md).
+- [ ] Complete Wasabi's S3-compatible storage adapter integration. The Go `internal/wasabistorage` package implements bounded put/get/head, prefix-fenced list with bound continuation tokens, readback-verified copy, exact-version delete, and versioning and retention inspection, with profile and environment checks, systemd credential references, SHA-256 verification, and optional exact-version enforcement. Configured reference backup and restore now use the storage adapter boundary; completing the live Wasabi lifecycle and demonstrating isolated restore remain open. See [the adapter status](WASABI_STORAGE_ADAPTER.md).
 - [x] Keep each adapter implementation in its own file (`internal/controllerruntime/adapter_<name>.go`, registered from `init()`), and allow one adapter profile per file in `adapters.d/`, so adapters are added or removed by adding or removing files.
 - Implement the Minecraft Paper adapter.
 - Add dry runs, exact-target confirmation, approvals, durable operation tracking, and audit.
@@ -282,7 +285,7 @@ generalization a release prerequisite.
 - Add compatibility metadata and checksums.
 - Implement release listing, status, rollback preview, and rollback.
 - Record the bootstrap revision and configuration used for each instance; support a previously approved revision.
-- Apply retention without deleting artifacts an active deployment or rollback needs.
+- Retain the active release and the five previous known-good release bundles by default. Pin Paper and plugin versions and verify their artifact digests before loading them; preserve any additional bundle still needed by an active deployment or rollback. Store world backups separately. Bootstrap must not select executable JARs or plugins from a mutable world backup.
 - Test rollback with copied worlds and isolated instances.
 
 ## Phase 6: Staging and automated updates
@@ -291,9 +294,18 @@ generalization a release prerequisite.
 - Test bootstrap candidates on fresh, isolated instances from standard provider OS images.
 - Create staging deployments from timestamped copies of production backups.
 - Keep staging read-only against production backups.
-- Automatically validate compatible routine updates.
-- Require explicit approval for new Minecraft major versions and world migrations.
-- Keep staging available until an operator accepts or rejects a candidate.
+- For compatible routine updates, automatically test the pinned candidate in isolated staging using a copied world. Require Paper readiness, expected plugin loading, a join through Velocity, and backup/restore verification. Promote only on a pass and only if the operator opted in; otherwise keep the active release.
+- For major Minecraft releases, world migrations, or uncertain downgrade compatibility, prepare the candidate and keep staging available for operator play-testing. Automated checks can mark it ready for review, but promotion requires an operator action approving the exact candidate.
+- Before promotion, verify a pre-update world backup. Roll back the matching Paper and plugin bundle together. If the world format changed, restore that verified pre-update world rather than starting the old release against upgraded data.
+
+### Security follow-ups before unattended Minecraft operation
+
+- Use verified release artifacts for executables, and versioned, verified restore data for worlds. Replace in-place backup mirroring with upload, verification and promotion steps that preserve the prior known-good backup. Prove an independent restore before enabling automatic VM deletion.
+- Require current provider identity and stopped-runtime evidence immediately before each new destructive dispatch, including after a pause or controller restart. Retain exact-plan approval and exact-backup checks. If evidence is stale or unclear, stop; reconcile any already-dispatched action rather than repeating it.
+- Bind Velocity transfers to the exact live connection and current destination intent. Reject stale transfers after reconnect and remove player identity on disconnect; use only identity-free status if a short-lived disconnect record is needed.
+- Isolate recovery from the disposable backend. Its credentials may write only to a per-instance ingest location, never delete or replace the last known-good backup or alter retention. A separately authorized controller verifies the exact uploaded version and promotes it, while independent, read-only recovery credentials can restore an exact protected copy without the source VM. Verify restore in isolation; keep destructive automation off if proof is missing.
+- Verify the deployed ingress boundary on IPv4 and IPv6 before unattended use. Players can reach the intended public Velocity listeners but not Paper, the bridge API, or the controller management API directly. Keep management private. For off-host bridge access require mutual TLS and restrict the firewall to the authorized controller.
+- Treat adapter executables as trusted until explicitly isolated; scope filesystem, network and credentials by adapter. Review dependency advisories for Go, Java, Python, and CI actions, and scan Git history for exposed secrets before claiming broader deployment readiness. Keep results private and redacted; rotate or revoke exposed credentials rather than only removing them from source.
 
 ## Phase 7: Other providers, games, and contributors
 
@@ -303,6 +315,10 @@ generalization a release prerequisite.
 - Add another game after the game contract stabilizes.
 - Welcome adapter and tooling contributions in other languages; do not require them for release.
 - Review trust boundaries and compatibility for plugins and extensions.
+
+### Windows controller portability (optional, planned)
+
+Start with one non-blocking native Windows CI job to build and start the controller in console mode, launch scripted adapters and verify same-store restart recovery. Defer Windows service installation and Windows-hosted game execution; this is not a support claim or a Protocol 1.0.0 requirement.
 
 ## Controller resilience and self-maintenance (future)
 
@@ -368,10 +384,7 @@ The first end-to-end target is Vultr, Wasabi, Paper, and Velocity on Debian. Kee
 
 ## Current state and next work
 
-The Phase 1 package on main has met its exit criteria for protocol version `0.21.0-draft`. This untagged branch is development source, not an immutable interoperability snapshot. The pilot CLI can run the existing supervised backup and explicitly confirmed, capacity-backed Vultr VM creation under a source-controlled two-slot limit: one production VM and one shared staging/testing VM. A live production server may remain unmanaged and is excluded. The generic durable `server.destroy` workflow is implemented and fake-tested, but the pilot CLI has no destroy command and the workflow is not wired to a production hosting adapter. Explicit local capacity adoption now verifies exact Vultr metadata and commits ownership under the same capacity policy; logical-server attachment and production migration remain future work. The Go Vultr client can create, read, and update provider startup scripts, and the scrubbed Debian bootstrap template can be rendered and uploaded with the guarded Go command. Capacity-backed provisioning now requires an exact startup-script ID and SHA-256 digest, checks the provider's saved script before creation, and includes the ID in `script_id`. The provider API has no content-version pin, so a change after the check is still possible. The initial Go Wasabi package implements bounded put/get/head but has no runtime/config wiring or live Wasabi validation. The initial Go Velocity integration adapter (`internal/velocityproxy`) enforces the proxy backend, cohort, session-inspect, and player-transfer contract. It talks to the [Velocity bridge plugin](../plugins/velocity) over the versioned [proxy bridge API](PROXY_BRIDGE_API.md), registers backends at the instance's current Vultr IP or a managed hostname, and treats a backend as not routable when that address changes. Runtime/config wiring and live validation remain future work. The protocol now defines DNS record capabilities, and the initial Cloudflare DNS adapter (`internal/cloudflaredns`) implements them against a fake Cloudflare API; runtime wiring and live validation remain future work. Bootstrap execution, game readiness, end-to-end provision/backup/restore, complete Wasabi integration, and an isolated backup run remain future work. Running a supervised backup on an isolated test server and checking its artifacts/storage still needs an operator handoff.
-
-The schema package covers hosting, storage, execution, game, and integration operations, with typed results for all seven standard server operations. The protocol specification and compatibility rules have been reviewed. Go CI checks schemas, references, examples, OpenAPI 3.2.1 structure, and published conformance fixtures.
-
-Phase 2 now includes Go lifecycle/operation transition rules, a durable bbolt store, protocol-schema request validation, atomic acceptance with actor-scoped idempotency and per-server locks, an injected trusted-plan boundary that rejects client-supplied adapter steps, initial logical-server records committed atomically with `server.define`, rejection of later lifecycle operations when their logical server is missing, an atomic operation/server-state commit with durable transition evidence, metadata-only `server.define` and fake-adapter `server.start`, graceful `server.stop`, fake-tested generic durable `server.destroy`, `server.backup`, `server.provision`, and `server.restore` workflows, immutable step-input and completed-output snapshots, an embedded local schema registry, an in-process adapter registry with scripted fakes for all five categories, generic durable dispatch/reconciliation with restart recovery, fake workflow tests, side-effect-free validation for the initial local configuration, a bounded systemd credential accessor, durable controller API-key issuance/authentication primitives, and exact-scope HTTP authentication middleware. The management API runs over a disabled-by-default HTTPS runtime with TLS file checks and bounded server timeouts. It serves `POST /v1/servers` (define, with the `server.define` permission and server IDs unique across environments), `GET /v1/servers` (exact-scope filtering and HMAC-bound cursors), `GET /v1/servers/{server_id}`, `POST /v1/servers/{server_id}/operations`, `GET /v1/operations/{operation_id}` and `GET /v1/capabilities`; cancel and the event stream return 501. Submissions go through the acceptance service (schema validation, exact-scope authorization, the integrations section 6 network check, per-server locks and keyed idempotency from `controller.idempotency_keys`), and a bounded background runner executes accepted and recovered operations. The decision order is published as the `management.operations.submit-decision` conformance vector. `internal/controllerruntime` composes the schema registry, bbolt store, adapter registry (with configured Wasabi and `jsonrpc-stdio-v1` process adapters), credential resolver, and workflow engine for `controller serve`, and runs startup recovery. Servers with an opted-in reference profile can provision, stop gracefully, and start through this runtime. The automated slice uses scripted hosting, execution, and game adapters. The backup workflow now plans offline capture, bounded storage upload and readback, game-specific validation, and lifecycle recovery; its capture output remains protected by the sealed-capture recovery path. The restore workflow verifies immutable backup objects, exact target identity, overwrite approval, runtime state, and post-restore checks; the server remains stopped by default. End-to-end provider validation and isolated backup artifact checks remain future work. The `server.start`, `server.stop`, `server.destroy`, `server.provision`, and `server.restore` plans depend on injected trusted profile resolvers; proxy-drain profile resolution and approval-validated force stop remain future work. Credential-accessor integration, runtime use of the Go `jsonrpc-stdio-v1` process transport (implemented in `internal/adapterprocess`, without the local stream profile), and production adapters also remain future work across Phases 2 and 3. The pilot capacity policy is now consumed by the Vultr create and explicit local capacity-adoption paths. Adoption does not yet attach a logical server to the production lifecycle.
-
-Phase 1 means the reviewed specification package and Go validator/conformance suite are ready for implementation. Stable protocol 1.0 still requires the initial Go controller to pass the published behavioral suite. Other-language implementations are welcome, but they are not a release requirement.
+- **Released:** [Protocol 1.0.0](https://github.com/amibamae/gameserver-controller/releases/tag/protocol-v1.0.0) defines all seven standard operations. The normal Go reference controller exercises them with scripted adapters, durable bbolt state, restart recovery and exact-plan approvals for restore and destroy. The pilot CLI separately supports supervised backup, explicitly confirmed capacity-backed Vultr creation and scoped capacity adoption. None of these proves the production player journey.
+- **Merged, not live-verified:** [#660](https://github.com/amibamae/gameserver-controller/pull/660) adds supervised attachment of an existing Proxmox staging VM; [#661](https://github.com/amibamae/gameserver-controller/pull/661) reads its saved attachment evidence offline; [#662](https://github.com/amibamae/gameserver-controller/pull/662) adds read-only Paper and systemd observations. These do not power on a guest or demonstrate a completed [staging rehearsal](MINECRAFT_STAGING.md).
+- **Next implementation:** Prove the P0 lobby-to-restored-backend path with scripted adapters first. Standalone restore exists, but the shipped reference profile refuses provision-time restore and treats destroy as final; see [reference lifecycle configuration](CONFIGURATION.md). Add an opt-in staging path that resolves a trusted, same-world, exact-version backup before first start, without weakening the shipped profile or adding a public operation just for the prototype. Treat safe retirement and a second cold wake as separate acceptance evidence.
+- **Still gated:** Verify bootstrap and backup isolation, exact-instance destruction freshness, and connection-bound Velocity transfers. Run the isolated Proxmox and capped Vultr/Wasabi rehearsals before production automation. [Idle-shutdown PR #555](https://github.com/amibamae/gameserver-controller/pull/555) remains on hold; automatic production deletion stays off. Keep the existing scope discipline and planning ranges; don't count local commits, prototypes or scripted tests as deployed features.
