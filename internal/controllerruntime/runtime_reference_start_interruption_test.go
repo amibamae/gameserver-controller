@@ -2,6 +2,8 @@ package controllerruntime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -33,8 +35,8 @@ func TestReferenceControllerRestartReconcilesStartedUnit(t *testing.T) {
 	after.StartRunner(ctx, nil)
 	completed := waitReferenceOperation(t, ctx, after, started.OperationID)
 	ready := assertReferenceReady(t, after, completed)
-	if ready.DataGenerationID != generation {
-		t.Fatalf("start recovery changed the data generation: %q -> %q", generation, ready.DataGenerationID)
+	if want := startedGeneration(started.OperationID, generation); ready.DataGenerationID != want {
+		t.Fatalf("recovered server generation = %q, want %q assigned once after %q", ready.DataGenerationID, want, generation)
 	}
 	assertReferenceUpgradeIdentity(t, started, completed)
 	attempt := assertReferenceStepStatus(t, completed, "start-runtime", protocolstate.StepSucceeded)
@@ -43,6 +45,13 @@ func TestReferenceControllerRestartReconcilesStartedUnit(t *testing.T) {
 	}
 	assertReferenceRuntimeIncarnations(t, provisioned, completed)
 	assertReferenceStartReconciled(t, fixture.f.dir)
+}
+
+// startedGeneration is the generation lifecycle section 6 requires once a
+// stopped server starts again: a new one bound to the start operation.
+func startedGeneration(operationID, stopped string) string {
+	digest := sha256.Sum256([]byte("server.start\x00" + operationID + "\x00" + stopped))
+	return "generation-" + hex.EncodeToString(digest[:16])
 }
 
 func prepareStoppedServerForStartRecovery(t *testing.T, ctx context.Context, fixture ManagementReferenceFixture) (store.OperationRecord, string) {
