@@ -82,6 +82,15 @@ Proxmox inspection credential for the guest. See the
 [staging attachment procedure](MINECRAFT_STAGING.md#record-an-existing-staging-guest)
 for the preview and confirmation.
 
+Use `controller staging-attach --status --config PATH --server ID` to inspect
+the saved evidence while the VM is offline. The JSON reports `status: recorded`,
+the saved VM, unit, release, release-description SHA-256, and the original
+verification time. The command reads the existing staging database without a
+Proxmox credential, guest observer, or release manifest file. It refuses a
+database that contains records for another environment. If the staging
+controller holds the database open for writing, retry after it releases the
+lock. Run status by itself, with the same staging configuration and server ID.
+
 ### Reference backup profile
 
 The optional `servers[].lifecycle.reference.backup` block enables `server.backup` for that server, using exactly one trusted offline profile:
