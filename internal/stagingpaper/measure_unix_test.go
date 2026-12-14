@@ -5,6 +5,7 @@ package stagingpaper
 import (
 	"errors"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -20,8 +21,13 @@ func TestUnixOpenArtifactNeverFollowsFinalSymlink(t *testing.T) {
 		file.Close()
 		t.Fatal("opened a final symlink")
 	}
-	if !errors.Is(err, unix.ELOOP) {
-		t.Fatalf("got %v, want ELOOP", err)
+	want := unix.ELOOP
+	if runtime.GOOS == "freebsd" {
+		// FreeBSD distinguishes a final-component link from traversal loops.
+		want = unix.EMLINK
+	}
+	if !errors.Is(err, want) {
+		t.Fatalf("got %v, want %v", err, want)
 	}
 }
 
