@@ -1,0 +1,79 @@
+name: macOS and FreeBSD portability
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    paths:
+      - "**.go"
+      - "go.mod"
+      - "go.sum"
+      - "configs/**"
+      - "protocol/**"
+      - "scripts/bootstrap/**"
+      - ".github/workflows/portable-builds.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS native build and config smoke (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            machine: arm64
+            runner: macos-15
+          - arch: amd64
+            machine: x86_64
+            runner: macos-15-intel
+    env:
+      CGO_ENABLED: "0"
+      TARGET_ARCH: ${{ matrix.arch }}
+      TARGET_MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check native target and build
+        shell: bash
+        run: |
+          test "$(uname -m)" = "$TARGET_MACHINE"
+          test "$(go env GOOS)" = darwin
+          test "$(go env GOARCH)" = "$TARGET_ARCH"
+          test "$(go env GOHOSTARCH)" = "$TARGET_ARCH"
+          go build -trimpath ./cmd/controller ./cmd/config-check ./cmd/protocol-check
+      - name: Run portable configuration tests
+        run: go test -count=1 ./internal/config ./cmd/config-check
+
+  freebsd:
+    name: FreeBSD cross-build (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    env:
+      CGO_ENABLED: "0"
+      GOOS: freebsd
+      GOARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Compile FreeBSD binaries without executing them
+        shell: bash
+        run: |
+          test "$(go env GOHOSTOS)" = linux
+          go build -trimpath -o "$RUNNER_TEMP/gsc-freebsd-$GOARCH" ./cmd/controller
+          go build -trimpath ./cmd/config-check ./cmd/protocol-check
+          go version -m "$RUNNER_TEMP/gsc-freebsd-$GOARCH" | grep -F 'GOOS=freebsd'
+          go version -m "$RUNNER_TEMP/gsc-freebsd-$GOARCH" | grep -F "GOARCH=$GOARCH"
