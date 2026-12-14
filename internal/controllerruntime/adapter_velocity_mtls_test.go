@@ -203,12 +203,18 @@ func bridgeMTLSFixture(t *testing.T, host string, test bridgeMTLSCase) (*tls.Con
 	if test.untrustedServer {
 		serverCA = otherCA
 	}
-	return &tls.Config{
-		MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{identity},
-		ClientAuth: test.serverAuth, ClientCAs: clientRoots,
-	}, map[string][]byte{
-		velocityBridgeCertSecret: clientCert, velocityBridgeKeySecret: clientKey, velocityBridgeCASecret: serverCA.pem,
+	config := &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{identity},
+		ClientAuth:   test.serverAuth,
+		ClientCAs:    clientRoots,
 	}
+	files := map[string][]byte{
+		velocityBridgeCertSecret: clientCert,
+		velocityBridgeKeySecret:  clientKey,
+		velocityBridgeCASecret:   serverCA.pem,
+	}
+	return config, files
 }
 
 func newBridgeTestCA(t *testing.T, name string) bridgeTestCA {
