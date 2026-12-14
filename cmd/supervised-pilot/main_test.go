@@ -21,7 +21,6 @@ import (
 func installFakeSSH(t *testing.T, failPreflight, failStart bool, sameInvocation ...bool) (string, string) {
 	t.Helper()
 
-	bin := t.TempDir()
 	logPath := filepath.Join(t.TempDir(), "ssh.log")
 	home := isolateHome(t)
 	t.Setenv("SSH_LOG", logPath)
@@ -36,45 +35,7 @@ func installFakeSSH(t *testing.T, failPreflight, failStart bool, sameInvocation 
 	t.Setenv("POST_RESULT", "")
 	t.Setenv("POST_EXIT_CODE", "")
 	t.Setenv("SHOW_COUNT_FILE", logPath+".show-count")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	script := strings.Join([]string{
-		"#!/bin/sh",
-		"printf '%s\\n' \"$*\" >> \"$SSH_LOG\"",
-		"case \"$*\" in",
-		"  *\"systemctl show\"*)",
-		"    show_count=0",
-		"    if [ -f \"$SHOW_COUNT_FILE\" ]; then show_count=$(cat \"$SHOW_COUNT_FILE\"); fi",
-		"    show_count=$((show_count + 1))",
-		"    printf '%s' \"$show_count\" > \"$SHOW_COUNT_FILE\"",
-		"    invocation_id=$PRE_INVOCATION_ID",
-		"    if [ \"$show_count\" -gt 1 ]; then invocation_id=$POST_INVOCATION_ID; fi",
-		"    if [ \"$show_count\" -gt 1 ] && [ \"$SAME_INVOCATION\" = \"1\" ]; then invocation_id=$PRE_INVOCATION_ID; fi",
-		"    active_state=inactive",
-		"    sub_state=dead",
-		"    result=success",
-		"    exit_code=0",
-		"    if [ \"$show_count\" -gt 1 ]; then",
-		"      if [ -n \"$POST_ACTIVE_STATE\" ]; then active_state=$POST_ACTIVE_STATE; fi",
-		"      if [ -n \"$POST_SUB_STATE\" ]; then sub_state=$POST_SUB_STATE; fi",
-		"      if [ -n \"$POST_RESULT\" ]; then result=$POST_RESULT; fi",
-		"      if [ -n \"$POST_EXIT_CODE\" ]; then exit_code=$POST_EXIT_CODE; fi",
-		"    fi",
-		"    if [ \"$FAIL_PREFLIGHT\" = \"1\" ]; then",
-		"      printf 'ActiveState=failed\\nSubState=failed\\nResult=failed\\nExecMainStatus=1\\nInvocationID=%s\\n' \"$invocation_id\"",
-		"    else",
-		"      printf 'ActiveState=%s\\nSubState=%s\\nResult=%s\\nExecMainStatus=%s\\nInvocationID=%s\\n' \"$active_state\" \"$sub_state\" \"$result\" \"$exit_code\" \"$invocation_id\"",
-		"    fi",
-		"    ;;",
-		"  *\"systemctl start --wait minecraft-backup.service\"*)",
-		"    if [ \"$FAIL_START\" = \"1\" ]; then echo 'simulated remote error' >&2; exit 7; fi",
-		"    ;;",
-		"  *) echo 'unexpected SSH command' >&2; exit 64 ;;",
-		"esac",
-	}, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	installNativeFakeSSH(t)
 	return logPath, home
 }
 

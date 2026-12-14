@@ -53,10 +53,10 @@ func Render(settings Settings) ([]byte, error) {
 		"@@MINECRAFT_PORT@@":            strconv.Itoa(int(settings.MinecraftPort)),
 		"@@VOICE_CHAT_PORT@@":           strconv.Itoa(int(settings.VoiceChatPort)),
 		"@@WASABI_REMOTE_PATH@@":        settings.WasabiRemotePath,
-		"@@VICTORIALOGS_EXPORT_PY@@":    strings.TrimSuffix(string(shipper), "\n"),
-		"@@VICTORIALOGS_CONFIGURE_PY@@": strings.TrimSuffix(string(configurer), "\n"),
+		"@@VICTORIALOGS_EXPORT_PY@@":    strings.TrimSuffix(linuxAssetText(shipper), "\n"),
+		"@@VICTORIALOGS_CONFIGURE_PY@@": strings.TrimSuffix(linuxAssetText(configurer), "\n"),
 	}
-	result := string(template)
+	result := linuxAssetText(template)
 	for marker, value := range values {
 		result = strings.ReplaceAll(result, marker, value)
 	}
@@ -66,6 +66,11 @@ func Render(settings Settings) ([]byte, error) {
 		}
 	}
 	return []byte(result), nil
+}
+
+// linuxAssetText normalizes a CRLF checkout before composing Linux scripts.
+func linuxAssetText(asset []byte) string {
+	return strings.ReplaceAll(string(asset), "\r\n", "\n")
 }
 
 // Validate rejects values that could alter shell syntax or direct firewall
