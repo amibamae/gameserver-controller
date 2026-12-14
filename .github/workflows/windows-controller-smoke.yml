@@ -18,9 +18,22 @@ permissions:
 jobs:
   windows-controller:
     # Advisory: leave this job out of the required branch protection checks.
-    name: Windows controller build and scripted recovery
-    runs-on: windows-latest
-    timeout-minutes: 15
+    name: Windows controller build and scripted recovery (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: windows-latest
+            host: X64
+          - arch: arm64
+            runner: windows-11-arm
+            host: ARM64
+    env:
+      TARGET_ARCH: ${{ matrix.arch }}
+      TARGET_HOST: ${{ matrix.host }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -32,7 +45,9 @@ jobs:
       - name: Build the controller natively
         shell: pwsh
         run: |
-          if ((go env GOOS) -ne 'windows') { throw 'Expected the native Windows Go target' }
+          if ($env:RUNNER_ARCH -ne $env:TARGET_HOST -or (go env GOOS) -ne 'windows' -or (go env GOARCH) -ne $env:TARGET_ARCH -or (go env GOHOSTARCH) -ne $env:TARGET_ARCH) {
+            throw 'Expected the requested native Windows runner and Go toolchain'
+          }
           go build -o (Join-Path $env:RUNNER_TEMP 'gsc-controller-smoke.exe') ./cmd/controller
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check adapter validation and scripted restart recovery
@@ -50,3 +65,6 @@ jobs:
               throw "Expected an executed, passing test: $name"
             }
           }
+      - name: Run management package tests
+        shell: pwsh
+        run: go test -count=1 ./cmd/controller ./internal/managementapi
