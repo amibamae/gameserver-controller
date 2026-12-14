@@ -41,11 +41,10 @@ func New(root string) (*Files, error) {
 	if err != nil {
 		return nil, ErrInvalid
 	}
-	if err = os.MkdirAll(absolute, 0700); err != nil {
+	if err = mkdirCaptureRoot(absolute); err != nil {
 		return nil, ErrInvalid
 	}
-	info, err := os.Lstat(absolute)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+	if !privateDirectory(absolute) {
 		return nil, ErrInvalid
 	}
 	canonical, err := filepath.EvalSymlinks(absolute)
@@ -120,14 +119,6 @@ func (s *stage) Write(p []byte) (int, error) {
 		return n, ErrInvalid
 	}
 	return n, nil
-}
-func syncDir(path string) error {
-	dir, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
 }
 
 // Seal checks the receipt and adapter output against what was written, makes

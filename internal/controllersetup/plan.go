@@ -4,7 +4,7 @@ package controllersetup
 
 import (
 	"fmt"
-	"path/filepath"
+	"path"
 	"strings"
 
 	"github.com/amibamae/gameserver-controller/internal/config"
@@ -54,14 +54,14 @@ func BuildPlan(value config.Config, host Host, layout Layout) (Plan, error) {
 	if err := config.Validate(value); err != nil {
 		return Plan{}, fmt.Errorf("validate controller configuration")
 	}
-	for name, path := range map[string]string{
+	for name, destination := range map[string]string{
 		"config file":          layout.ConfigFile,
 		"service file":         layout.ServiceFile,
 		"controller binary":    layout.BinaryFile,
 		"state directory":      layout.StateDir,
 		"credential directory": layout.CredentialDir,
 	} {
-		if strings.TrimSpace(path) == "" || !filepath.IsAbs(path) || strings.ContainsRune(path, '\x00') {
+		if strings.TrimSpace(destination) == "" || !path.IsAbs(destination) || strings.ContainsRune(destination, '\x00') {
 			return Plan{}, fmt.Errorf("%s must be an absolute path", name)
 		}
 	}
@@ -100,23 +100,17 @@ func BuildPlan(value config.Config, host Host, layout Layout) (Plan, error) {
 }
 
 func resolveStateDatabase(stateDir, configuredPath string) (string, error) {
-	root, err := filepath.Abs(stateDir)
-	if err != nil {
-		return "", fmt.Errorf("resolve state directory")
+	// These are paths on the Debian target, not the operator's workstation.
+	root := path.Clean(stateDir)
+	database := path.Clean(configuredPath)
+	if !path.IsAbs(database) {
+		database = path.Join(root, database)
 	}
-	path := configuredPath
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(root, path)
-	}
-	path, err = filepath.Abs(path)
-	if err != nil {
-		return "", fmt.Errorf("resolve state database path")
-	}
-	relative, err := filepath.Rel(root, path)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	prefix := strings.TrimSuffix(root, "/") + "/"
+	if database != root && !strings.HasPrefix(database, prefix) {
 		return "", fmt.Errorf("controller state database must stay inside the private state directory")
 	}
-	return path, nil
+	return database, nil
 }
 
 func countCredentialRefs(value config.Config) int {

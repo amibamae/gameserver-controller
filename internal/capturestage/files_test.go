@@ -51,6 +51,17 @@ func TestSealSurvivesReopenAndVerifiesBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertReopenedCapture(t, reopened, scope, receipt)
+	if _, err = f.Open(context.Background(), scope); !errors.Is(err, captureinvoke.ErrStagingNeedsReconciliation) {
+		t.Fatal("sealed capture could be overwritten")
+	}
+	if err = s.Discard(); !errors.Is(err, captureinvoke.ErrStagingNeedsReconciliation) {
+		t.Fatal("published staging could be discarded")
+	}
+}
+
+func assertReopenedCapture(t *testing.T, reopened *Files, scope capturestream.Scope, receipt capturestream.Receipt) {
+	t.Helper()
 	file, got, err := reopened.OpenVerified(context.Background(), scope)
 	if err != nil {
 		t.Fatal(err)
@@ -65,15 +76,9 @@ func TestSealSurvivesReopenAndVerifiesBytes(t *testing.T) {
 	if err != nil || string(data) != "abc" || got != receipt || string(adapterOutput) != string(testOutput()) {
 		t.Fatalf("reopened bytes=%q receipt=%#v output=%s error=%v", data, got, adapterOutput, err)
 	}
-	info, _ := file.Stat()
-	if info.Mode().Perm() != 0400 {
+	info, err := file.Stat()
+	if err != nil || !sealedCaptureReadOnly(file, info) {
 		t.Fatal("data permissions are not private/read-only")
-	}
-	if _, err = f.Open(context.Background(), scope); !errors.Is(err, captureinvoke.ErrStagingNeedsReconciliation) {
-		t.Fatal("sealed capture could be overwritten")
-	}
-	if err = s.Discard(); !errors.Is(err, captureinvoke.ErrStagingNeedsReconciliation) {
-		t.Fatal("published staging could be discarded")
 	}
 }
 func TestCompetingSealsNeverReplacePublishedCapture(t *testing.T) {
@@ -176,9 +181,7 @@ func TestCorruptionAndSymlinksFailClosed(t *testing.T) {
 }
 func TestRootMustBePrivateAndNotSymlink(t *testing.T) {
 	root := t.TempDir()
-	if err := os.Chmod(root, 0755); err != nil {
-		t.Fatal(err)
-	}
+	markCapturePathPublic(t, root)
 	if _, err := New(root); err == nil {
 		t.Fatal("public staging root accepted")
 	}

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -155,6 +156,7 @@ type world struct {
 // presenting servedPinned while the swap script reports swapKey.
 func newWorld(t *testing.T, impostorFirst, impostorAfter bool) *world {
 	t.Helper()
+	requireLinuxSSHD(t)
 	if _, err := exec.LookPath("ssh"); err != nil {
 		missingSSHTool(t, "ssh is not installed")
 	}
@@ -219,6 +221,15 @@ func newWorld(t *testing.T, impostorFirst, impostorAfter bool) *world {
 		},
 	}
 	return w
+}
+
+func requireLinuxSSHD(t *testing.T) {
+	t.Helper()
+	// The private daemon fixture uses a POSIX login, forced shell commands,
+	// Linux sshd configuration and POSIX key-file permissions.
+	if runtime.GOOS != "linux" {
+		missingSSHTool(t, "the private sshd integration fixture requires Linux")
+	}
 }
 
 func reserveHandoffFixture(t *testing.T, repository *store.BoltStore, oneTimePublic ed25519.PublicKey) {

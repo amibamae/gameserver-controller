@@ -1,4 +1,4 @@
-name: Windows controller smoke
+name: Windows validation
 
 on:
   pull_request:
@@ -9,6 +9,8 @@ on:
       - "go.mod"
       - "go.sum"
       - "configs/**"
+      - "protocol/**"
+      - "scripts/bootstrap/**"
       - ".github/workflows/windows-controller-smoke.yml"
   workflow_dispatch:
 
@@ -18,9 +20,9 @@ permissions:
 jobs:
   windows-controller:
     # Advisory: leave this job out of the required branch protection checks.
-    name: Windows controller build and scripted recovery (${{ matrix.arch }})
+    name: Windows native full Go suite (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +67,11 @@ jobs:
               throw "Expected an executed, passing test: $name"
             }
           }
-      - name: Run management package tests
+      - name: Run the full Go test suite
         shell: pwsh
-        run: go test -count=1 ./cmd/controller ./internal/managementapi
+        run: |
+          $gitRoot = Split-Path (Split-Path (Get-Command git.exe).Source)
+          $bash = Join-Path $gitRoot 'bin/bash.exe'
+          if (-not (Test-Path -LiteralPath $bash)) { throw 'Git for Windows Bash is required for bootstrap tests' }
+          $env:PATH = "$(Join-Path $gitRoot 'bin');$(Join-Path $gitRoot 'usr/bin');$env:PATH"
+          go test -count=1 ./...

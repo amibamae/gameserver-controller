@@ -4,7 +4,9 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/amibamae/gameserver-controller/internal/config"
@@ -17,8 +19,11 @@ import (
 // credential directory for tests; production passes "/". It reads file
 // metadata only, never credential contents.
 func VerifyStoredCredentials(value config.Config, root, credentialDir string) error {
-	if !filepath.IsAbs(credentialDir) || filepath.Clean(credentialDir) != credentialDir {
+	if !path.IsAbs(credentialDir) || path.Clean(credentialDir) != credentialDir {
 		return errors.New("credential directory must be clean and absolute")
+	}
+	if runtime.GOOS != "linux" {
+		return errors.New("stored systemd credential verification requires Linux permissions")
 	}
 	directory := mapRootPath(root, credentialDir)
 	var missing []string

@@ -45,30 +45,50 @@ func run(args []string, stdout, stderr io.Writer) error {
 }
 
 func dispatch(args []string, stdout, stderr io.Writer) error {
-	if len(args) > 0 && args[0] == "apply" {
-		return runApplyCommand(args[1:], stdout, stderr, os.Geteuid() == 0, inspectHost(), "/", controllersetup.SystemInstallerHost{})
+	if len(args) == 0 {
+		return runWithHost(args, stdout, stderr, inspectHost())
 	}
-	if len(args) > 0 && args[0] == "keys" {
-		return runKeyCommand(args[1:], stdout, stderr, os.Geteuid() == 0, os.Geteuid())
+	switch args[0] {
+	case "apply", "keys", "approvals", "credentials", "ssh-key":
+		if runtime.GOOS != "linux" {
+			return errors.New("controller-setup mutations require a Linux host; plan remains available")
+		}
+		return dispatchSetupMutation(args, stdout, stderr)
+	default:
+		return runWithHost(args, stdout, stderr, inspectHost())
 	}
-	if len(args) > 0 && args[0] == "approvals" {
-		return runApprovalCommand(args[1:], stdout, stderr, os.Geteuid() == 0, os.Geteuid())
+}
+
+func dispatchSetupMutation(args []string, stdout, stderr io.Writer) error {
+	isRoot := os.Geteuid() == 0
+	switch args[0] {
+	case "apply":
+		return runApplyCommand(args[1:], stdout, stderr, isRoot, inspectHost(), "/", controllersetup.SystemInstallerHost{})
+	case "keys":
+		return runKeyCommand(args[1:], stdout, stderr, isRoot, os.Geteuid())
+	case "approvals":
+		return runApprovalCommand(args[1:], stdout, stderr, isRoot, os.Geteuid())
+	default:
+		return dispatchSystemdCredentials(args, stdout, stderr, isRoot)
 	}
-	if len(args) > 0 && args[0] == "credentials" {
-		host := inspectHost()
+}
+
+func dispatchSystemdCredentials(args []string, stdout, stderr io.Writer, isRoot bool) error {
+	host := inspectHost()
+	switch args[0] {
+	case "credentials":
 		if host.OSReleaseID != "debian" || !host.Systemd {
 			return errors.New("credential installation requires a Debian machine running systemd")
 		}
-		return runCredentialCommand(args[1:], stdout, stderr, os.Geteuid() == 0, askPassword, controllersetup.SystemdEncryptor{}, "/etc/credstore.encrypted")
-	}
-	if len(args) > 0 && args[0] == "ssh-key" {
-		host := inspectHost()
+		return runCredentialCommand(args[1:], stdout, stderr, isRoot, askPassword, controllersetup.SystemdEncryptor{}, "/etc/credstore.encrypted")
+	case "ssh-key":
 		if host.OSReleaseID != "debian" || !host.Systemd {
 			return errors.New("SSH key installation requires a Debian machine running systemd")
 		}
-		return runSSHKeyCommand(args[1:], stdout, stderr, os.Geteuid() == 0, controllersetup.SystemdEncryptor{}, "/etc/credstore.encrypted")
+		return runSSHKeyCommand(args[1:], stdout, stderr, isRoot, controllersetup.SystemdEncryptor{}, "/etc/credstore.encrypted")
+	default:
+		return errors.New("unknown systemd credential command")
 	}
-	return runWithHost(args, stdout, stderr, inspectHost())
 }
 
 // applyOptions are the validated apply flags.

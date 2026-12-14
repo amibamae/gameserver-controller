@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	targetpath "path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -69,47 +71,77 @@ func BuildInstallBundle(value config.Config, layout Layout, controllerBinary []b
 	if len(controllerBinary) == 0 {
 		return InstallBundle{}, errors.New("controller executable is empty")
 	}
-	for name, path := range map[string]string{
+	if err := validateBundleLayout(layout); err != nil {
+		return InstallBundle{}, err
+	}
+	return renderInstallBundle(value, layout, controllerBinary)
+}
+
+func validateBundleLayout(layout Layout) error {
+	if err := validateBundleTargetPaths(layout); err != nil {
+		return err
+	}
+	if err := validateBundleStatePaths(layout); err != nil {
+		return err
+	}
+	return validateInstallDestinations(layout)
+}
+
+func validateBundleTargetPaths(layout Layout) error {
+	for name, destination := range map[string]string{
 		"configuration": layout.ConfigFile,
 		"systemd unit":  layout.ServiceFile,
 		"controller":    layout.BinaryFile,
 		"state":         layout.StateDir,
 		"credentials":   layout.CredentialDir,
 	} {
-		if !filepath.IsAbs(path) || strings.ContainsRune(path, '\x00') || filepath.Clean(path) != path {
-			return InstallBundle{}, fmt.Errorf("%s destination must be a clean absolute path", name)
+		if !targetpath.IsAbs(destination) || strings.ContainsRune(destination, '\x00') || targetpath.Clean(destination) != destination {
+			return fmt.Errorf("%s destination must be a clean absolute path", name)
 		}
-		if !systemdSafePath(path) {
-			return InstallBundle{}, fmt.Errorf("%s destination contains unsupported characters", name)
+		if !systemdSafePath(destination) {
+			return fmt.Errorf("%s destination contains unsupported characters", name)
 		}
 	}
+	return nil
+}
+
+func validateBundleStatePaths(layout Layout) error {
 	if layout.StateDatabaseFile == "" {
-		return InstallBundle{}, errors.New("planned controller state database path is required")
+		return errors.New("planned controller state database path is required")
 	}
-	if !filepath.IsAbs(layout.StateDatabaseFile) || filepath.Clean(layout.StateDatabaseFile) != layout.StateDatabaseFile {
-		return InstallBundle{}, errors.New("state database destination must be a clean absolute path")
+	if !targetpath.IsAbs(layout.StateDatabaseFile) || targetpath.Clean(layout.StateDatabaseFile) != layout.StateDatabaseFile {
+		return errors.New("state database destination must be a clean absolute path")
 	}
 	if !pathWithin(layout.StateDir, layout.StateDatabaseFile) || layout.StateDatabaseFile == layout.StateDir {
-		return InstallBundle{}, errors.New("state database must stay inside the private state directory")
+		return errors.New("state database must stay inside the private state directory")
 	}
 	if pathsOverlap(layout.StateDir, layout.CredentialDir) {
-		return InstallBundle{}, errors.New("state and credential directories must not overlap")
+		return errors.New("state and credential directories must not overlap")
 	}
-	for _, filePath := range []string{layout.ConfigFile, layout.ServiceFile, layout.BinaryFile} {
+	return nil
+}
+
+func validateInstallDestinations(layout Layout) error {
+	files := []string{layout.ConfigFile, layout.ServiceFile, layout.BinaryFile}
+	for _, filePath := range files {
 		if pathWithin(layout.StateDir, filePath) || pathWithin(layout.CredentialDir, filePath) {
-			return InstallBundle{}, errors.New("installation files must stay outside state and credential directories")
+			return errors.New("installation files must stay outside state and credential directories")
 		}
 	}
 	if layout.ConfigFile == layout.StateDatabaseFile || layout.ServiceFile == layout.BinaryFile {
-		return InstallBundle{}, errors.New("installation destinations overlap")
+		return errors.New("installation destinations overlap")
 	}
-	seenPaths := make(map[string]struct{})
-	for _, path := range []string{layout.ConfigFile, layout.ServiceFile, layout.BinaryFile} {
-		if _, exists := seenPaths[path]; exists {
-			return InstallBundle{}, errors.New("installation file destinations must be unique")
+	seen := make(map[string]struct{}, len(files))
+	for _, filePath := range files {
+		if _, exists := seen[filePath]; exists {
+			return errors.New("installation file destinations must be unique")
 		}
-		seenPaths[path] = struct{}{}
+		seen[filePath] = struct{}{}
 	}
+	return nil
+}
+
+func renderInstallBundle(value config.Config, layout Layout, controllerBinary []byte) (InstallBundle, error) {
 
 	value.Controller.StateStore.Path = layout.StateDatabaseFile
 	// Adapter profiles loaded from adapters.d stay one file per adapter on the
@@ -117,7 +149,7 @@ func BuildInstallBundle(value config.Config, layout Layout, controllerBinary []b
 	main := value
 	main.Adapters = nil
 	var adapterFiles []InstallFile
-	adapterDir := filepath.Join(filepath.Dir(layout.ConfigFile), config.AdapterDirectoryName)
+	adapterDir := targetpath.Join(targetpath.Dir(layout.ConfigFile), config.AdapterDirectoryName)
 	for _, profile := range value.Adapters {
 		if profile.Source == "" {
 			main.Adapters = append(main.Adapters, profile)
@@ -127,7 +159,7 @@ func BuildInstallBundle(value config.Config, layout Layout, controllerBinary []b
 		if err != nil {
 			return InstallBundle{}, errors.New("render validated adapter profile")
 		}
-		adapterFiles = append(adapterFiles, InstallFile{Path: filepath.Join(adapterDir, profile.Source), Mode: 0o640, Owner: "root", Group: serviceAccount, Content: content})
+		adapterFiles = append(adapterFiles, InstallFile{Path: targetpath.Join(adapterDir, profile.Source), Mode: 0o640, Owner: "root", Group: serviceAccount, Content: content})
 	}
 	configBytes, err := yaml.Marshal(main)
 	if err != nil {
@@ -137,7 +169,7 @@ func BuildInstallBundle(value config.Config, layout Layout, controllerBinary []b
 	bundle := InstallBundle{
 		StateDir: layout.StateDir,
 		Directories: []InstallDirectory{
-			{Path: filepath.Dir(layout.ConfigFile), Mode: 0o750, Owner: "root", Group: serviceAccount},
+			{Path: targetpath.Dir(layout.ConfigFile), Mode: 0o750, Owner: "root", Group: serviceAccount},
 			{Path: layout.StateDir, Mode: 0o750, Owner: serviceAccount, Group: serviceAccount},
 		},
 		Files: append([]InstallFile{
@@ -167,7 +199,7 @@ func renderServiceUnit(value config.Config, layout Layout) string {
 	output.WriteString("ProtectKernelTunables=true\nProtectKernelModules=true\nProtectControlGroups=true\n")
 	output.WriteString("LockPersonality=true\nRestrictSUIDSGID=true\nReadWritePaths=" + layout.StateDir + "\n")
 	for _, name := range ConfiguredCredentialNames(value) {
-		output.WriteString("LoadCredentialEncrypted=" + name + ":" + filepath.Join(layout.CredentialDir, name) + "\n")
+		output.WriteString("LoadCredentialEncrypted=" + name + ":" + targetpath.Join(layout.CredentialDir, name) + "\n")
 	}
 	output.WriteString("\n[Install]\nWantedBy=multi-user.target\n")
 	return output.String()
@@ -225,7 +257,7 @@ func checkInstallerInputs(ctx context.Context, host Host, root string, bundle In
 	if err := ctx.Err(); err != nil {
 		return errors.New("installation was canceled")
 	}
-	if checkDebianSystemdHost(host) != nil {
+	if runtime.GOOS != "linux" || checkDebianSystemdHost(host) != nil {
 		return errors.New("installation requires a supported Debian/systemd host")
 	}
 	if checkInstallationRootAbsolute(root) != nil {
@@ -573,8 +605,7 @@ func systemdSafePath(path string) bool {
 }
 
 func pathWithin(parent, candidate string) bool {
-	relative, err := filepath.Rel(parent, candidate)
-	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+	return candidate == parent || strings.HasPrefix(candidate, strings.TrimSuffix(parent, "/")+"/")
 }
 
 func pathsOverlap(first, second string) bool {
