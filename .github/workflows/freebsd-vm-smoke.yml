@@ -1,0 +1,70 @@
+name: FreeBSD VM smoke
+
+on:
+  push:
+    branches: [dot/freebsd-vm-smoke]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  freebsd-vm:
+    name: FreeBSD 15.1 guest smoke (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            guest_arch: x86-64
+            runner: ubuntu-24.04
+          - arch: arm64
+            guest_arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build test binaries for the guest
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOOS: freebsd
+          GOARCH: ${{ matrix.arch }}
+        run: |
+          mkdir freebsd-smoke-bin
+          go test -c -trimpath -o freebsd-smoke-bin/controller-recovery.test ./internal/controllerruntime
+          go build -trimpath -o freebsd-smoke-bin/protocol-check ./cmd/protocol-check
+      # This experiment syncs only public source and generated binaries
+      # into the guest. No credentials or production services are involved.
+      - name: Boot the FreeBSD guest
+        uses: cross-platform-actions/action@30cde56b87a128507bebea9531205087890ee360 # v1.8.0
+        with:
+          operating_system: freebsd
+          architecture: ${{ matrix.guest_arch }}
+          version: "15.1"
+          sync_files: runner-to-vm
+      - name: Run protocol validation and scripted controller recovery inside FreeBSD
+        shell: cpa.sh {0}
+        run: |
+          set -eu
+          uname -a
+          test "$(uname -s)" = FreeBSD
+          case "${{ matrix.arch }}:$(uname -m)" in
+            amd64:amd64|arm64:arm64|arm64:aarch64) ;;
+            *) echo "Unexpected FreeBSD guest architecture"; exit 1 ;;
+          esac
+          ./freebsd-smoke-bin/protocol-check
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          if ! ./freebsd-smoke-bin/controller-recovery.test -test.run '^TestReferenceControllerRestartReconcilesCreatedVM$' -test.v >"$log" 2>&1; then
+            cat "$log"
+            exit 1
+          fi
+          cat "$log"
+          grep -q '^--- PASS: TestReferenceControllerRestartReconcilesCreatedVM ' "$log"
