@@ -1,0 +1,84 @@
+# Minecraft wake and transfer UX
+
+**Status:** Planned reference behavior for Velocity and the GSC controller.
+This is not a new Protocol 1.0.0 operation, a claim of live support, or
+permission to turn on automatic teardown.
+
+## How players choose a world
+
+- **Join by hostname.** Map an allowlisted hostname such as
+  `survival.example.com` to a configured world. If the assigned backend is
+  already verified ready, send the player there. Otherwise keep them in the
+  always-on lobby while the world wakes. A lobby-only hostname such as
+  `lobby.example.com` does not wake anything. Both names can point to the
+  same Velocity proxy. No lobby button is required.
+- **Switch with `/server <name>`.** Players can request a ready or offline
+  world from the lobby or another backend. A world can be command-only:
+  it won't wake from a hostname join, but an authorized `/server survival`
+  can wake it. Keep players where they are while they wait if that
+  connection can remain there. `/server lobby` returns them to the lobby
+  without waking a backend.
+- **Cancel with `/server cancel`.** Reserve `cancel` as a subcommand rather
+  than adding a global `/cancel`. It clears only the caller's pending
+  transfer. Choosing a different destination replaces the old intent;
+  disconnecting removes it. A reconnect needs a fresh request.
+
+Both entry points use the same configured world IDs, access rules, and
+wake coordination. Check access after login and before requesting compute.
+Hostnames select destinations; they do not grant permission. Server-list
+pings, unauthenticated connections, and unknown hostnames never wake a VM.
+A request for a world already waking joins that wake instead of starting
+a second one.
+
+## What players see
+
+Show short messages based on observed progress: **Starting server**,
+**Restoring world**, and **Checking world readiness**. Do not invent a
+countdown. Report the failure plainly if the restore or readiness check
+fails and leave the player in the lobby or on their current backend.
+Do not send them into an empty replacement world.
+
+Transfer only after the intended backup has been verified and restored,
+Paper has reported fresh readiness, and Velocity has registered and
+successfully pinged that exact backend. Immediately before transfer,
+check that the original live connection is still waiting for that world.
+Player identity stays in Velocity; GSC does not need usernames, UUIDs,
+or player IPs to wake a world. Discard routing intent at disconnect and
+keep player identifiers out of reliability reports.
+
+## When the last player cancels
+
+| State after a player drops their request | Expected behavior |
+| --- | --- |
+| Another player is still waiting after this cancellation | The shared wake continues. Waiters from hostname joins and commands count equally. |
+| No waiters, and GSC can confirm it has not dispatched a VM create | Cancel the pending wake so no VM is created. Serialize the decision with new demand and create dispatch so a late cancellation cannot undo a new player's request. |
+| Create dispatched, but the outcome is unknown | Reconcile that exact request. Do not issue a second create or infer that no VM exists. If absence is confirmed and nobody is waiting, do not retry. |
+| VM already created or discovered during reconciliation | Do not transfer the cancelled player. The VM follows normal idle-shutdown policy once enabled, with its own verified-backup and retirement safeguards. The player command never stops or deletes it directly. |
+
+For the Vultr reference path, each cold wake creates at most one fresh
+VM; there is no paid standby backend. Velocity owns the player intent.
+GSC owns provisioning, verification, and any later retirement. Apply the
+no-dispatch rule at the controller boundary; cancelling a transfer in
+Velocity does not cancel a provision already accepted by the controller.
+Keep the pre-dispatch cancellation case unverified until a test proves
+that reaching zero waiters prevents the provider call.
+
+## What to prove offline first
+
+Use the normal controller and Velocity with scripted hosting/storage, then
+follow the [Minecraft rehearsal guide](MINECRAFT_REHEARSAL.md) for an
+isolated Paper restore and an explicitly approved provider test.
+
+- A hostname join and a `/server` request for the same world share one
+  wake. Ready backends transfer immediately; pings, lobby-only joins,
+  and unauthorized or unknown destinations do not provision.
+- One player can cancel without affecting other waiters. The last waiter
+  cancelling before dispatch yields zero create calls. A new request
+  racing that cancellation either keeps the current wake or starts a new
+  one after the old intent is cleared, never two creates.
+- Cancellation after dispatch, a lost create reply, and controller restart
+  do not create a duplicate or authorize cleanup. An already-created
+  empty VM follows the normal idle policy, not the cancel command.
+- A wrong or corrupt backup, stale readiness, or a failed Velocity ping
+  never sends a player to the backend. Disconnect, reconnect, and a new
+  destination choice prevent a stale transfer.
