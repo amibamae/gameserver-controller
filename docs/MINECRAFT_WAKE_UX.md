@@ -58,12 +58,22 @@ Send short, private chat messages to each waiting player when the phase
 changes. Do not broadcast to the whole server or repeat on every poll.
 Use actual progress: **Starting server**,
 **Restoring world**, and **Checking world readiness**. When recent
-successful wakes for the same deployment profile provide a reliable
-estimate, include a rough time remaining, such as **Restoring Survival ·
-about 1–2 minutes**. Use local elapsed timings and show a range rather
-than a promise. With too few samples, stale timings, or a wake that has
-run past the range, show the current phase without an ETA. Do not invent
-a countdown. Report the failure plainly if the restore or readiness check
+successful wakes for the same deployment profile provide enough data,
+use their local average wake time as the expected baseline. Estimate the
+remaining time using the elapsed wake time and, when available, timings
+for the current phase. Show a rounded range, such as **Restoring Survival ·
+about 1–2 minutes**, rather than a promise. Do not include already-running
+joins, failed wakes, or cancelled wakes in that timing sample. With too
+few comparable samples or stale timings, show the phase without an ETA.
+
+Once the wake exceeds its usual time, send one private **Taking longer
+than usual** update and stop showing the old ETA. If the controller can
+identify the outstanding step, include it: **Taking longer than usual ·
+waiting for Vultr to respond** or **Taking longer than usual · waiting for
+the new VM to respond**. If the cause is unclear, report only the current
+verified phase or the generic delay. Send another update only if the
+phase or outcome changes; do not expose raw provider errors or logs.
+Report the failure plainly if the restore or readiness check
 fails and leave the player in the lobby or on their current backend.
 Do not send them into an empty replacement world.
 
@@ -114,8 +124,11 @@ isolated Paper restore and an explicitly approved provider test.
   rough ETA only with suitable timing data, and one wake shared with a
   simultaneous hostname join. Check that progress is private and that
   **Moving to Survival…** immediately precedes the ready transfer, with
-  no countdown. Cancelling or losing readiness before dispatch prevents
-  that transfer.
+  no countdown. With recorded timings and a controllable clock, verify
+  that passing the local baseline replaces the ETA with a single delay
+  message. Distinguish a pending provider reply from a known VM that
+  hasn't responded, and make no attribution when the evidence is unclear.
+  Cancelling or losing readiness before dispatch prevents that transfer.
 - One player can cancel without affecting other waiters. The last waiter
   cancelling before dispatch yields zero create calls. A new request
   racing that cancellation either keeps the current wake or starts a new
