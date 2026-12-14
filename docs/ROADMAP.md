@@ -52,17 +52,15 @@ before adding provider rehearsals. Use the
   useful player message, no fabricated ETA, and no wrong-world transfer.
 - [ ] **Java and Bedrock entry-route parity.** Test direct Java hostnames
   first, Java SRV separately, and Bedrock as distinct ingress paths, including
-  direct and console friend-list entry where supported. Include the intended
-  Geyser and Floodgate setup on the Paper backend: verify where a cold join
-  actually lands while that backend is offline, that the always-on entry
-  point stays reachable for both editions, and that world selection, wake,
-  cancellation, Floodgate identity forwarding, and transfer work end to end.
-  A plugin running only on a disposable offline backend cannot receive
-  ingress; keep any Bedrock entry point needed for wake on the always-on
-  side and verify the actual topology before declaring support. If an entry
-  route doesn't convey a reliable configured hostname, take the player to
-  the lobby and use the configured server command rather than guessing.
-  Use staging credentials and don't expose forwarding keys or backend ports.
+  direct and console friend-list entry where supported. Run Geyser and
+  Floodgate on the always-on Velocity proxy; Java and Bedrock players use
+  the same lobby and Paper game backends. While the backend is offline,
+  prove both editions can reach the lobby and share a single wake for the
+  same world. Verify Bedrock authentication and the transfer to the same
+  restored Paper world as Java. If a route doesn't convey a reliable
+  configured hostname, send the player to the lobby and use the configured
+  server command rather than guessing the destination. Use staging
+  credentials and don't expose forwarding keys or backend ports.
 
 - [ ] Connect the real hosting, storage, execution, game and integration adapters to the durable runtime and management operations for provision, start, stop, backup, restore and authorized destruction. Reuse existing implementations and in-progress work; distinguish runtime registration from actual workflow integration.
 - [ ] Ensure durably accepted operations cannot be stranded by queue saturation or worker failure. Reconcile waiting and ambiguous outcomes automatically with bounded backoff, resource locking, restart recovery and observable errors. Preserve authorized operator intervention.
