@@ -1,0 +1,48 @@
+name: macOS full runtime
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos-full-testing.yml'
+  schedule:
+    - cron: '37 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS native build and full Go suite (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            machine: arm64
+            runner: macos-15
+          - arch: amd64
+            machine: x86_64
+            runner: macos-15-intel
+    env:
+      CGO_ENABLED: "0"
+      TARGET_ARCH: ${{ matrix.arch }}
+      TARGET_MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check native target and build
+        shell: bash
+        run: |
+          test "$(uname -m)" = "$TARGET_MACHINE"
+          test "$(go env GOOS)" = darwin
+          test "$(go env GOARCH)" = "$TARGET_ARCH"
+          test "$(go env GOHOSTARCH)" = "$TARGET_ARCH"
+          go build ./...
+      - name: Run full native Go suite
+        run: go test -count=1 ./...
