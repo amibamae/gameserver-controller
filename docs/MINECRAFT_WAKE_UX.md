@@ -16,8 +16,9 @@ permission to turn on automatic teardown.
   world from the lobby or another backend. A world can be command-only:
   it won't wake from a hostname join, but an authorized `/gsc server survival`
   can wake it. On a proxy with the optional `/server` integration enabled,
-  `/server survival` does the same thing for that configured world. Keep players where they are while they wait if that
-  connection can remain there. `/gsc server lobby` returns them to the
+  `/server survival` does the same thing for that configured world. Keep
+  players where they are while they wait if that connection can remain
+  there. `/gsc server lobby` returns them to the
   lobby without waking a backend.
 - **Cancel with `/gsc cancel`.** It clears only the caller's pending
   transfer. Choosing a different destination replaces the old intent;
@@ -42,11 +43,25 @@ Do not silently replace an existing command or alias. If the alias would
 shadow a target or conflict with a plugin, leave it disabled and use
 `/gsc cancel`.
 
+On an opted-in proxy, intercept an authorized player's `/server <name>`
+for a configured GSC world before Velocity tries to look up a registered
+backend. This must work for a cold world that has no registration yet.
+If the backend is not verified ready, consume the command and start or
+join its wake instead of showing the stock unavailable message. Show the
+GSC progress to the requesting client. Leave bare `/server`, unmanaged
+destinations, and commands denied or handled by another plugin alone.
+A missing or stale registration never grants permission to route early.
+
 ## What players see
 
 Show short messages based on observed progress: **Starting server**,
-**Restoring world**, and **Checking world readiness**. Do not invent a
-countdown. Report the failure plainly if the restore or readiness check
+**Restoring world**, and **Checking world readiness**. When recent
+successful wakes for the same deployment profile provide a reliable
+estimate, include a rough time remaining, such as **Restoring Survival ·
+about 1–2 minutes**. Use local elapsed timings and show a range rather
+than a promise. With too few samples, stale timings, or a wake that has
+run past the range, show the current phase without an ETA. Do not invent
+a countdown. Report the failure plainly if the restore or readiness check
 fails and leave the player in the lobby or on their current backend.
 Do not send them into an empty replacement world.
 
@@ -86,6 +101,10 @@ isolated Paper restore and an explicitly approved provider test.
   and unauthorized or unknown destinations do not provision.
 - Native `/server` still works with GSC aliases off. When opted in, aliases
   route only the configured targets and refuse conflicting registrations.
+  Use a real Velocity client to request an unregistered cold world: it
+  receives GSC progress in place of the native unavailable response, a
+  rough ETA only with suitable timing data, and one wake shared with a
+  simultaneous hostname join.
 - One player can cancel without affecting other waiters. The last waiter
   cancelling before dispatch yields zero create calls. A new request
   racing that cancellation either keeps the current wake or starts a new
