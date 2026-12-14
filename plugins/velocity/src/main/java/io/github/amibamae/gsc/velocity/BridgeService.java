@@ -10,7 +10,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
+
 import java.util.regex.Pattern;
 
 /**
@@ -136,17 +136,22 @@ final class BridgeService {
     }
     String destination = body.get("destination_backend_id").getAsString();
     requireBackendId(destination);
-    Optional<UUID> player = sessions.connectedPlayer(sessionId);
-    if (player.isEmpty()) {
+    if (sessions.connectedPlayer(sessionId).isEmpty()) {
       return outcome("not_attempted", "session_not_connected");
     }
     if (!backends.routable(destination)) {
       return outcome("not_attempted", "destination_not_routable");
     }
-    ProxyOperations.TransferResult result = proxy.transfer(player.get(), destination, TRANSFER_TIMEOUT);
+    var pending = sessions.beginTransfer(sessionId, player -> proxy.beginTransfer(player, destination, null));
+    if (pending.isEmpty()) {
+      return outcome("not_attempted", "session_not_connected");
+    }
+    ProxyOperations.TransferResult result = ProxyOperations.awaitTransfer(pending.get(), TRANSFER_TIMEOUT);
     switch (result) {
       case TRANSFERRED:
         return outcome("transferred", null);
+      case NOT_CONNECTED:
+        return outcome("not_attempted", "session_not_connected");
       case FAILED:
         return outcome("failed", "connection_failed");
       default:

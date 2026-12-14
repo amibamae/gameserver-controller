@@ -3,6 +3,7 @@ package io.github.amibamae.gsc.velocity;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import com.velocitypowered.api.proxy.Player;
 import java.lang.reflect.Proxy;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -18,6 +19,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 
@@ -79,7 +81,7 @@ class PrivacyCanaryLogTest {
     }
 
     @Override
-    public TransferResult transfer(UUID player, String destinationBackendId, Duration timeout) {
+    public CompletableFuture<TransferResult> beginTransfer(Player player, String destinationBackendId, String sourceBackendId) {
       throw new IllegalStateException("could not move " + String.join(" ", CANARIES),
           new RuntimeException("cause for " + String.join(" ", CANARIES)));
     }
@@ -106,7 +108,7 @@ class PrivacyCanaryLogTest {
           "{\"instance_ref\":" + INSTANCE + ",\"address\":\"203.0.113.20:25565\"}");
       assertEquals(200, registered.statusCode(), registered.body());
 
-      UUID player = UUID.randomUUID();
+      Player player = TestPlayer.connection(UUID.randomUUID());
       String session = sessions.connect(player);
       sessions.connectedTo(player, "lobby", "lobby");
       HttpResponse<String> transfer = send(client, base, "POST", "/v1/sessions/" + session + "/transfer",
