@@ -10,6 +10,7 @@ import (
 	targetpath "path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -256,7 +257,7 @@ func checkInstallerInputs(ctx context.Context, host Host, root string, bundle In
 	if err := ctx.Err(); err != nil {
 		return errors.New("installation was canceled")
 	}
-	if checkDebianSystemdHost(host) != nil {
+	if runtime.GOOS != "linux" || checkDebianSystemdHost(host) != nil {
 		return errors.New("installation requires a supported Debian/systemd host")
 	}
 	if checkInstallationRootAbsolute(root) != nil {

@@ -106,6 +106,7 @@ func TestBuildInstallBundleRejectsFilesInsideWritableOrCredentialDirectories(t *
 }
 
 func TestApplyInstallBundleIsIdempotentAndDoesNotReplaceFiles(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	value := loadExampleConfig(t)
 	layout := buildTestPlan(t, value).Layout
 	bundle, err := BuildInstallBundle(value, layout, []byte("test-controller-binary"))
@@ -120,6 +121,12 @@ func TestApplyInstallBundleIsIdempotentAndDoesNotReplaceFiles(t *testing.T) {
 	if operations.ensureCalls != 1 || operations.reloadCalls != 1 {
 		t.Fatalf("host operation counts after install: %#v", operations)
 	}
+	assertInstalledBundleFiles(t, root, bundle)
+	assertInstallBundleReapply(t, root, bundle, operations)
+}
+
+func assertInstalledBundleFiles(t *testing.T, root string, bundle InstallBundle) {
+	t.Helper()
 	for _, file := range bundle.Files {
 		path := mapRootPath(root, file.Path)
 		content, err := os.ReadFile(path)
@@ -134,6 +141,10 @@ func TestApplyInstallBundleIsIdempotentAndDoesNotReplaceFiles(t *testing.T) {
 			t.Fatalf("installed mode at %s = %v, err=%v", file.Path, info.Mode().Perm(), err)
 		}
 	}
+}
+
+func assertInstallBundleReapply(t *testing.T, root string, bundle InstallBundle, operations *fakeInstallerHost) {
+	t.Helper()
 	if err := ApplyInstallBundle(context.Background(), root, Host{OSReleaseID: "debian", Systemd: true}, bundle, operations); err != nil {
 		t.Fatalf("idempotent apply: %v", err)
 	}
@@ -150,6 +161,7 @@ func TestApplyInstallBundleIsIdempotentAndDoesNotReplaceFiles(t *testing.T) {
 }
 
 func TestApplyInstallBundlePreflightsSymlinksAndRollsBackReloadFailure(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	value := loadExampleConfig(t)
 	layout := buildTestPlan(t, value).Layout
 	bundle, err := BuildInstallBundle(value, layout, []byte("test-controller-binary"))
@@ -205,6 +217,7 @@ func TestApplyInstallBundleRejectsUnsupportedHostAndCanceledContext(t *testing.T
 }
 
 func TestApplyInstallBundleRejectsUnsafeModesBeforeHostMutation(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	value := loadExampleConfig(t)
 	layout := buildTestPlan(t, value).Layout
 	bundle, err := BuildInstallBundle(value, layout, []byte("test-controller-binary"))

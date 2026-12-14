@@ -127,6 +127,7 @@ func (f *fakeApplyHost) DaemonReload(context.Context) error {
 }
 
 func TestApplyInstallsBuiltControllerWithoutStartingService(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	root := filepath.Join("..", "..")
 	binaryPath := filepath.Join(t.TempDir(), "controller")
 	build := exec.Command("go", "build", "-o", binaryPath, "./cmd/controller")
@@ -157,6 +158,14 @@ func TestApplyInstallsBuiltControllerWithoutStartingService(t *testing.T) {
 	if operations.ensureCalls != 1 || operations.reloadCalls != 1 || operations.chownCalls < 5 {
 		t.Fatalf("unexpected installer host operations: %#v", operations)
 	}
+	assertInstalledControllerFiles(t, installRoot)
+	if !strings.Contains(stdout.String(), "service was not enabled, started, or stopped") {
+		t.Fatalf("apply did not report inactive service state: %q", stdout.String())
+	}
+}
+
+func assertInstalledControllerFiles(t *testing.T, installRoot string) {
+	t.Helper()
 	for _, path := range []string{
 		"/usr/local/bin/controller",
 		"/etc/gameserver-controller/controller.yaml",
@@ -166,9 +175,6 @@ func TestApplyInstallsBuiltControllerWithoutStartingService(t *testing.T) {
 			t.Fatalf("installed file %s missing: %v", path, err)
 		}
 	}
-	if !strings.Contains(stdout.String(), "service was not enabled, started, or stopped") {
-		t.Fatalf("apply did not report inactive service state: %q", stdout.String())
-	}
 }
 
 func controllersetupRootPath(root, absolute string) string {
@@ -176,6 +182,7 @@ func controllersetupRootPath(root, absolute string) string {
 }
 
 func TestCredentialSetPromptsTwiceAndNeverPrintsSecret(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	configPath := filepath.Join("..", "..", "configs", "controller.example.yaml")
 	secret := []byte("synthetic-provider-secret")
 	confirm := []byte("synthetic-provider-secret")
@@ -209,6 +216,7 @@ func TestCredentialSetPromptsTwiceAndNeverPrintsSecret(t *testing.T) {
 }
 
 func TestCredentialGenerateStoresARandomIdempotencyKey(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	configPath := filepath.Join("..", "..", "configs", "controller.example.yaml")
 	noPrompt := func(context.Context, string) ([]byte, error) {
 		t.Fatal("generate must not prompt for a value")
@@ -226,6 +234,15 @@ func TestCredentialGenerateStoresARandomIdempotencyKey(t *testing.T) {
 	}
 	if strings.Contains(stdout.String()+stderr.String(), string(first.plaintext)) {
 		t.Fatal("generate printed the key")
+	}
+}
+
+func TestCredentialGenerateRejectsInvalidKeysAndNonAdministrators(t *testing.T) {
+	configPath := filepath.Join("..", "..", "configs", "controller.example.yaml")
+	var stdout, stderr bytes.Buffer
+	noPrompt := func(context.Context, string) ([]byte, error) {
+		t.Fatal("invalid generate must not prompt for a value")
+		return nil, nil
 	}
 	for name, args := range map[string][]string{
 		"not an idempotency key": {"generate", "--config", configPath, "--name", "example-vultr-api-token"},
@@ -293,6 +310,7 @@ func TestCredentialSetRejectsLiteralSecretArgument(t *testing.T) {
 }
 
 func TestSSHKeyGenerateStoresOnlyTheEncryptedPrivateKey(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	encryptor := &testEncryptor{}
 	directory := t.TempDir()
 	publicOut := filepath.Join(t.TempDir(), "gsc.pub")
@@ -328,6 +346,7 @@ func TestSSHKeyGenerateStoresOnlyTheEncryptedPrivateKey(t *testing.T) {
 }
 
 func TestSSHKeyImportChecksTheFile(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	_, private, _ := sshkey.Generate()
 	encoded, _ := sshkey.MarshalPrivateKey(private, "mine")
 	dir := t.TempDir()
@@ -356,6 +375,7 @@ func TestSSHKeyImportChecksTheFile(t *testing.T) {
 }
 
 func TestPilotCredentialSetUsesTheAllowList(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	value := []byte("synthetic-pilot-secret")
 	prompt := func(context.Context, string) ([]byte, error) { return append([]byte(nil), value...), nil }
 	encryptor := &testEncryptor{}
