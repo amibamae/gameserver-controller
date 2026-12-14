@@ -31,6 +31,9 @@ func TestRenderReplacesEveryDeploymentValue(t *testing.T) {
 	}
 	// Anything before the shebang, such as a UTF-8 byte-order mark, stops the
 	// script from running at all.
+	if bytes.Contains(script, []byte("\r\n")) {
+		t.Fatal("rendered Linux bootstrap must use LF line endings")
+	}
 	if !bytes.HasPrefix(script, []byte("#!/usr/bin/env bash\n")) {
 		t.Fatal("rendered asset must be a bash script")
 	}

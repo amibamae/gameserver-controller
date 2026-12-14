@@ -264,16 +264,17 @@ func TestBrokerR4WriterFileFailures(t *testing.T) {
 	})
 }
 
-// brokerR4WantRecordWriteErr pins the error writeStagedStreamRecord returns
-// when metaPath's directory does not exist. Only the random temporary-file
-// suffix varies between runs.
+// brokerR4WantRecordWriteErr checks the operation, temporary path, and native
+// not-found error without depending on the OS error message.
 func brokerR4WantRecordWriteErr(t *testing.T, err error, metaPath string) {
 	t.Helper()
-	prefix := "open " + filepath.Join(filepath.Dir(metaPath), ".stream-record-")
-	const suffix = ": no such file or directory"
-	if err == nil || !strings.HasPrefix(err.Error(), prefix) || !strings.HasSuffix(err.Error(), suffix) ||
-		!errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("error = %v, want %q<random>%q", err, prefix, suffix)
+	var pathErr *os.PathError
+	if !errors.As(err, &pathErr) || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("error = %v, want a missing-directory path error", err)
+	}
+	prefix := filepath.Join(filepath.Dir(metaPath), ".stream-record-")
+	if pathErr.Op != "open" || !strings.HasPrefix(pathErr.Path, prefix) || pathErr.Path == prefix {
+		t.Fatalf("error = %v, want open %q<random>", err, prefix)
 	}
 }
 

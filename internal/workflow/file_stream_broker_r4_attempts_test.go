@@ -21,7 +21,7 @@ func TestBrokerR4ClearPriorStepAttempts(t *testing.T) {
 	t.Run("bounds and names", func(t *testing.T) {
 		broker := brokerR3New(t, 16)
 		stepDir := brokerR4StepDir(broker)
-		for _, dir := range []string{"attempt-1", "attempt-2", "attempt-3", "attempt--1", "attempt-+2", "attempt-", "Attempt-1"} {
+		for _, dir := range []string{"attempt-1", "attempt-2", "attempt-3", "attempt--1", "attempt-+2", "attempt-"} {
 			brokerR3Write(t, filepath.Join(stepDir, dir, "old.part"), []byte("old"))
 		}
 		brokerR3WantResult(t, broker.clearPriorStepAttempts("op", "step", 3), "")
@@ -29,9 +29,19 @@ func TestBrokerR4ClearPriorStepAttempts(t *testing.T) {
 		for _, removed := range []string{"attempt-1", "attempt-2", "attempt-+2"} {
 			brokerR3Exists(t, filepath.Join(stepDir, removed), false)
 		}
-		for _, kept := range []string{"attempt-3", "attempt--1", "attempt-", "Attempt-1"} {
+		for _, kept := range []string{"attempt-3", "attempt--1", "attempt-"} {
 			brokerR3Exists(t, filepath.Join(stepDir, kept), true)
 		}
+	})
+	t.Run("noncanonical case is kept", func(t *testing.T) {
+		broker := brokerR3New(t, 16)
+		stepDir := brokerR4StepDir(broker)
+		// Do not create attempt-1 in this directory: a case-insensitive
+		// filesystem would reuse the same entry under the first spelling.
+		mixed := filepath.Join(stepDir, "Attempt-1", "old.part")
+		brokerR3Write(t, mixed, []byte("keep"))
+		brokerR3WantResult(t, broker.clearPriorStepAttempts("op", "step", 3), "")
+		brokerR3WantContent(t, mixed, "keep")
 	})
 	t.Run("first attempt clears nothing", func(t *testing.T) {
 		broker := brokerR3New(t, 16)
