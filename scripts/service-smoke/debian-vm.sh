@@ -54,7 +54,8 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then accel=( -accel kvm -cpu host ); else a
 "$qemu" "${machine[@]}" "${accel[@]}" -m 2048 -smp 2 -display none \
   -pidfile "$work/qemu.pid" -daemonize -serial "file:$work/guest-console" \
   -drive "if=virtio,format=qcow2,file=$work/guest.qcow2" -drive "if=virtio,format=raw,file=$work/seed.img" \
-  -nic user,model=virtio-net-pci,restrict=on,hostfwd=tcp:127.0.0.1:2222-:22
+  -netdev user,id=ci-net,restrict=on,hostfwd=tcp:127.0.0.1:2222-:22 \
+  -device virtio-net-pci,netdev=ci-net,romfile=
 printf '[127.0.0.1]:2222 %s\n' "$(cat "$work/guest-host.pub")" > "$work/known_hosts"
 opts=( -i "$work/user" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$work/known_hosts" )
 target=debian@127.0.0.1
@@ -73,7 +74,7 @@ wait_new_boot() {
   return 1
 }
 first="$(wait_new_boot '')"
-remote 'cloud-init status --wait && mkdir /home/debian/gsc-input'
+remote 'rc=0; cloud-init status --wait || rc=$?; if [ "$rc" -eq 2 ]; then cloud-init status --long || true; elif [ "$rc" -ne 0 ]; then exit "$rc"; fi; grep -qx gsc-service-smoke-ephemeral /etc/gsc-disposable-service-guest && mkdir /home/debian/gsc-input'
 scp -P 2222 "${opts[@]}" "$2/controller" "$2/controller-setup" "$2/service-fixture" \
   configs/controller.example.yaml scripts/service-smoke/debian-guest.sh "$target:/home/debian/gsc-input/"
 remote 'sudo bash /home/debian/gsc-input/debian-guest.sh before /home/debian/gsc-input'
