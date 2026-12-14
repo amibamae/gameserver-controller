@@ -54,7 +54,9 @@ A missing or stale registration never grants permission to route early.
 
 ## What players see
 
-Show short messages based on observed progress: **Starting server**,
+Send short, private chat messages to each waiting player when the phase
+changes. Do not broadcast to the whole server or repeat on every poll.
+Use actual progress: **Starting server**,
 **Restoring world**, and **Checking world readiness**. When recent
 successful wakes for the same deployment profile provide a reliable
 estimate, include a rough time remaining, such as **Restoring Survival ·
@@ -67,8 +69,16 @@ Do not send them into an empty replacement world.
 
 Transfer only after the intended backup has been verified and restored,
 Paper has reported fresh readiness, and Velocity has registered and
-successfully pinged that exact backend. Immediately before transfer,
-check that the original live connection is still waiting for that world.
+successfully pinged that exact backend. When a waiting player's move is
+scheduled, send a private **Moving to Survival in 5…** message and count
+in chat from 5 to 1, one second apart. This is a transfer countdown, not
+an estimate of when the VM will be ready. A ready-world switch with no
+pending wake can still transfer immediately.
+
+Invalidate the countdown if the player cancels, changes destinations,
+or disconnects, or if the backend loses readiness. At the end, recheck
+that the same live connection and intent are still current and that the
+same backend is still freshly verified before moving the player.
 Player identity stays in Velocity; GSC does not need usernames, UUIDs,
 or player IPs to wake a world. Discard routing intent at disconnect and
 keep player identifiers out of reliability reports.
@@ -104,7 +114,10 @@ isolated Paper restore and an explicitly approved provider test.
   Use a real Velocity client to request an unregistered cold world: it
   receives GSC progress in place of the native unavailable response, a
   rough ETA only with suitable timing data, and one wake shared with a
-  simultaneous hostname join.
+  simultaneous hostname join. With a controllable clock, prove both
+  players receive private phase updates, the scheduled move counts down
+  from 5, and cancelling during the countdown or losing backend
+  readiness prevents the transfer.
 - One player can cancel without affecting other waiters. The last waiter
   cancelling before dispatch yields zero create calls. A new request
   racing that cancellation either keeps the current wake or starts a new
