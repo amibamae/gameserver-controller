@@ -276,6 +276,7 @@ func TestSetupR3LoadControllerBinaryBuildChecks(t *testing.T) {
 }
 
 func TestSetupR3ApplyInstallOutcomes(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	binary := setupR3Build(t, "./cmd/controller", "linux")
 	example := setupR3ExampleConfig(t)
 	args := []string{"--config", example, "--binary", binary, "--confirm", "INSTALL-GAMESERVER-CONTROLLER"}
@@ -320,6 +321,7 @@ func TestSetupR3DefaultLayout(t *testing.T) {
 }
 
 func TestSetupR3InspectHostMatchesThisMachine(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	host := inspectHost()
 	_, err := os.Stat("/run/systemd/system")
 	if host.Systemd != (err == nil) {
@@ -340,6 +342,7 @@ func TestSetupR3InspectHostMatchesThisMachine(t *testing.T) {
 }
 
 func TestSetupR3RunDispatch(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	type result struct{ err, stdout, stderr string }
 	tests := []struct {
 		name string
@@ -415,6 +418,7 @@ func TestSetupR3MainExitBogus(t *testing.T) {
 }
 
 func TestSetupR3MainExitApply(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	code, stdout, stderr := setupR3RunMain(t, "apply")
 	if code != 1 || stdout != "" || stderr != "error: apply requires --config and --binary\n" {
 		t.Fatalf("apply: code=%d stdout=%q stderr=%q", code, stdout, stderr)
@@ -422,6 +426,7 @@ func TestSetupR3MainExitApply(t *testing.T) {
 }
 
 func TestSetupR3MainExitHelp(t *testing.T) {
+	requireLinuxSetupFilesystem(t)
 	code, stdout, stderr := setupR3RunMain(t, "apply", "-h")
 	if code != 0 || stdout != "" || stderr != setupR3ApplyUsage {
 		t.Fatalf("apply -h: code=%d stdout=%q stderr=%q", code, stdout, stderr)

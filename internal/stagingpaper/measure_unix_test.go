@@ -1,13 +1,16 @@
+//go:build linux || darwin || freebsd
+
 package stagingpaper
 
 import (
 	"errors"
 	"path/filepath"
-	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
-func TestLinuxOpenArtifactNeverFollowsFinalSymlink(t *testing.T) {
+func TestUnixOpenArtifactNeverFollowsFinalSymlink(t *testing.T) {
 	rootPath := t.TempDir()
 	writeArtifact(t, rootPath, "same-root.jar", "jar bytes")
 	linkArtifact(t, "same-root.jar", filepath.Join(rootPath, "paper.jar"))
@@ -17,14 +20,14 @@ func TestLinuxOpenArtifactNeverFollowsFinalSymlink(t *testing.T) {
 		file.Close()
 		t.Fatal("opened a final symlink")
 	}
-	if !errors.Is(err, syscall.ELOOP) {
+	if !errors.Is(err, unix.ELOOP) {
 		t.Fatalf("got %v, want ELOOP", err)
 	}
 }
 
-func TestLinuxObserverRejectsFIFO(t *testing.T) {
+func TestUnixObserverRejectsFIFO(t *testing.T) {
 	rootPath := t.TempDir()
-	if err := syscall.Mkfifo(filepath.Join(rootPath, "paper.jar"), 0o600); err != nil {
+	if err := unix.Mkfifo(filepath.Join(rootPath, "paper.jar"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, err := newFixtureObserver(t, fixtureConfig(rootPath)).Observe(t.Context())

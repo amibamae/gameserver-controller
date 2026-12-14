@@ -1,3 +1,5 @@
+//go:build !linux
+
 package main
 
 import (
@@ -8,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestNativeWindowsSetupRefusesLinuxMutations(t *testing.T) {
+func TestNonLinuxSetupRefusesLinuxMutations(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "missing")
 	for _, action := range []string{"apply", "keys", "approvals", "credentials", "ssh-key"} {

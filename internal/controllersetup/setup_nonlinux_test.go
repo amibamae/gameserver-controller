@@ -1,3 +1,5 @@
+//go:build !linux
+
 package controllersetup
 
 import (
@@ -6,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestWindowsRefusesDebianInstallBeforeHostMutation(t *testing.T) {
+func TestNonLinuxRefusesDebianInstallBeforeHostMutation(t *testing.T) {
 	value := loadExampleConfig(t)
 	layout := buildTestPlan(t, value).Layout
 	bundle, err := BuildInstallBundle(value, layout, []byte("synthetic controller"))
@@ -18,7 +20,7 @@ func TestWindowsRefusesDebianInstallBeforeHostMutation(t *testing.T) {
 	fakeDebian := Host{OSReleaseID: "debian", Systemd: true}
 	err = ApplyInstallBundle(context.Background(), root, fakeDebian, bundle, operations)
 	if err == nil || err.Error() != "installation requires a supported Debian/systemd host" {
-		t.Fatalf("apply on Windows = %v", err)
+		t.Fatalf("apply off Linux = %v", err)
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil || len(entries) != 0 {
@@ -29,9 +31,9 @@ func TestWindowsRefusesDebianInstallBeforeHostMutation(t *testing.T) {
 	}
 }
 
-func TestWindowsRefusesDebianCredentialStoreInspection(t *testing.T) {
+func TestNonLinuxRefusesDebianCredentialStoreInspection(t *testing.T) {
 	err := VerifyStoredCredentials(preflightConfig("example"), t.TempDir(), "/etc/credstore.encrypted")
 	if err == nil || err.Error() != "stored systemd credential verification requires Linux permissions" {
-		t.Fatalf("credential preflight on Windows = %v", err)
+		t.Fatalf("credential preflight off Linux = %v", err)
 	}
 }
