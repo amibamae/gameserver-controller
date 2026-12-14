@@ -56,9 +56,22 @@ A missing or stale registration never grants permission to route early.
 
 Send short, private chat messages to each waiting player when the phase
 changes. Do not broadcast to the whole server or repeat on every poll.
-Use actual progress: **Starting server**,
-**Restoring world**, and **Checking world readiness**. When recent
-successful wakes for the same deployment profile provide enough data,
+Use actual progress. Show a phase only when the controller can confirm
+it and skip phases that don't apply to the setup:
+
+- **Starting the server…** Provisioning or starting the backend.
+- **Setting up secure access…** Preparing an authenticated connection to
+  the new VM. Keep exact SSH or tunnel setup details in operator diagnostics;
+  never include keys or raw diagnostics in player chat.
+- **Downloading your world backup…** Add **from Wasabi** when that is the
+  configured source. Only show a percentage if both the transferred bytes
+  and total bytes are known.
+- **Restoring and verifying your world…** A completed download by itself
+  is not proof that the world is ready.
+- **Starting Minecraft…** Paper is loading the world. If Paper is ready
+  but Velocity still needs to verify the route, use **Checking the connection…**
+
+When recent successful wakes for the same deployment profile provide enough data,
 use their local average wake time as the expected baseline. Estimate the
 remaining time using the elapsed wake time and, when available, timings
 for the current phase. Show a rounded range, such as **Restoring Survival ·
@@ -70,7 +83,8 @@ Once the wake exceeds its usual time, send one private **Taking longer
 than usual** update and stop showing the old ETA. If the controller can
 identify the outstanding step, include it: **Taking longer than usual ·
 waiting for Vultr to respond** or **Taking longer than usual · waiting for
-the new VM to respond**. If the cause is unclear, report only the current
+the new VM to respond**, or **Taking longer than usual · setting up secure
+access**. If the cause is unclear, report only the current
 verified phase or the generic delay. Send another update only if the
 phase or outcome changes; do not expose raw provider errors or logs.
 Report the failure plainly if the restore or readiness check
@@ -128,6 +142,8 @@ isolated Paper restore and an explicitly approved provider test.
   that passing the local baseline replaces the ETA with a single delay
   message. Distinguish a pending provider reply from a known VM that
   hasn't responded, and make no attribution when the evidence is unclear.
+  Verify secure-access, download, restore, and Minecraft readiness messages
+  follow the observed phase and never contain keys or raw diagnostics.
   Cancelling or losing readiness before dispatch prevents that transfer.
 - One player can cancel without affecting other waiters. The last waiter
   cancelling before dispatch yields zero create calls. A new request
