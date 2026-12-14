@@ -130,3 +130,42 @@ func ManagementReferenceDestroyRequest(t *testing.T, backupID, approvalID string
 	t.Helper()
 	return referenceJSON(t, referenceDocument{"operation_type": "server.destroy", "parameters": referenceDestroyRequest(backupID, approvalID)})
 }
+
+// OpenManagementReferenceWithHeldCreate starts the same process fixture used
+// by the restart tests, with the hosting reply withheld after VM creation.
+func OpenManagementReferenceWithHeldCreate(t *testing.T) (ManagementReferenceFixture, *Runtime) {
+	t.Helper()
+	f := ManagementReferenceFixture{f: prepareReferenceFixture(t)}
+	controller := f.f.open(t, true)
+	cleanupReferenceController(t, controller)
+	t.Cleanup(func() {
+		if err := releaseReferenceProvider(f.f.dir); err != nil {
+			t.Error(err)
+		}
+	})
+	return f, controller
+}
+
+func (f ManagementReferenceFixture) AssertHeldCreate(t *testing.T, ctx context.Context, controller *Runtime, operationID string) string {
+	t.Helper()
+	key, err := pollReferenceMarker(ctx, filepath.Join(f.f.dir, referenceVMLedger))
+	if err != nil {
+		t.Fatalf("wait for scripted VM creation: %v", err)
+	}
+	current, err := controller.Store.GetOperation(operationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertReferenceInFlightCreate(t, current.Record)
+	assertReferenceLock(t, controller.Store, operationID)
+	assertReferenceUnknownCapacity(t, controller.Store, operationID, key)
+	assertReferenceCalls(t, f.f.dir, "execution", []string{})
+	assertReferenceCalls(t, f.f.dir, "game", []string{})
+	return key
+}
+
+func (f ManagementReferenceFixture) AssertReconciledCreate(t *testing.T, controller *Runtime, operation store.OperationRecord, key string) {
+	t.Helper()
+	assertReferenceReady(t, controller, operation)
+	assertReferenceCreateReconciled(t, controller, f.f.dir, operation, key)
+}
