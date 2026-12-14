@@ -257,7 +257,11 @@ func (w *ServerDestroyWorkflow) CheckPreconditions(ctx context.Context, operatio
 	if err != nil {
 		return err
 	}
-	backup, err := w.verifiedBackup(ctx, server, parameters)
+	resolveBackup := w.destructionBackup
+	if step.StepID == destroyVerifyInstanceStep {
+		resolveBackup = w.verifiedBackup
+	}
+	backup, err := resolveBackup(ctx, server, parameters)
 	if err != nil {
 		return err
 	}

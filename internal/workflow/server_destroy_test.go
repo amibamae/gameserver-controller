@@ -292,7 +292,7 @@ func instanceInspectionOutput(instanceRef json.RawMessage, state string, observe
 
 func seedKnownDestroyGeneration(operationStore *store.BoltStore, protocolVersion string) error {
 	operation := store.OperationRecord{
-		OperationID: "destroy-test-generation", OperationType: "server.backup", ProtocolVersion: protocolVersion,
+		OperationID: destroyTestBackupID, OperationType: "server.backup", ProtocolVersion: protocolVersion,
 		Target:  store.OperationTarget{ServerID: startTestServerID, EnvironmentID: startTestEnvID, InstanceRef: json.RawMessage(startTestInstance)},
 		ActorID: "operator-1", IdempotencyKey: "destroy-test-generation-key", RequestFingerprint: "sha256:" + strings.Repeat("e", 64),
 		RequestSnapshot: store.RequestSnapshot{OperationType: "server.backup", Parameters: json.RawMessage(`{}`)},

@@ -1,6 +1,8 @@
 package workflow
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"time"
@@ -28,14 +30,26 @@ func (w *ServerStartWorkflow) ProjectLifecycle(operation store.OperationRecord, 
 }
 
 // projectStartFromStopped moves a stopped server to starting once the start
-// step has left pending.
+// step has left pending. The engine commits this before it dispatches the
+// start, so the runtime only ever writes under the new data generation and
+// an earlier backup stops being current (protocol/lifecycle.md section 6).
+// The generation status is unchanged: the new epoch is established even when
+// the start fails, so a degraded server can still be backed up.
 func projectStartFromStopped(next store.LogicalServer, operation store.OperationRecord) (store.LogicalServer, bool, error) {
 	if operationStep(operation, startRuntimeStep).Status == protocolstate.StepPending {
 		return next, false, nil
 	}
 	next.LifecycleState = protocolstate.ServerStarting
 	next.DesiredState = "running"
+	next.DataGenerationID = startNextGenerationID(operation.OperationID, next.DataGenerationID)
 	return next, true, nil
+}
+
+// startNextGenerationID is the generation a server.start operation assigns
+// in place of previous.
+func startNextGenerationID(operationID, previous string) string {
+	digest := sha256.Sum256([]byte("server.start\x00" + operationID + "\x00" + previous))
+	return "generation-" + hex.EncodeToString(digest[:16])
 }
 
 // projectStartFromStarting fails a starting server when the operation failed

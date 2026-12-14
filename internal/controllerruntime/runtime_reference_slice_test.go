@@ -40,8 +40,8 @@ func TestReferenceControllerLifecycle(t *testing.T) {
 	assertReferenceResult(t, controller, stopped, protocolstate.ServerStopped)
 	started := runReferenceOperation(t, ctx, controller, "server.start", referenceDocument{"expected_instance_ref": referenceInstance()})
 	final := assertReferenceReady(t, controller, started)
-	if initial.DataGenerationID == "" || initial.DataGenerationID != final.DataGenerationID {
-		t.Fatalf("game data generation changed across stop/start: %q -> %q", initial.DataGenerationID, final.DataGenerationID)
+	if want := startedGeneration(started.OperationID, initial.DataGenerationID); initial.DataGenerationID == "" || final.DataGenerationID != want {
+		t.Fatalf("started server generation = %q, want %q after %q", final.DataGenerationID, want, initial.DataGenerationID)
 	}
 
 	assertReferenceRuntimeIncarnations(t, provisioned, started)

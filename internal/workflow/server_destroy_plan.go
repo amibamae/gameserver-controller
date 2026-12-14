@@ -63,7 +63,7 @@ func (w *ServerDestroyWorkflow) destroyPlanResolversConfigured() bool {
 }
 
 func (w *ServerDestroyWorkflow) authorizeDestroyPlan(ctx context.Context, operation store.OperationRecord, parameters serverDestroyParameters, server store.LogicalServer) error {
-	backup, err := w.verifiedBackup(ctx, server, parameters)
+	backup, err := w.destructionBackup(ctx, server, parameters)
 	if err != nil {
 		return err
 	}
