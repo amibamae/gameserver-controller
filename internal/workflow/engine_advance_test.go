@@ -634,6 +634,8 @@ func TestAdvanceRefactorReconcile(t *testing.T) {
 			env.fixture.definition.preconditionErr = context.Canceled
 			advanceRefactorShutdown(Resolution{State: ResolutionSafeToRetry}, nil)(env)
 		}, wantStatus: "running", wantErr: context.Canceled.Error()},
+		{name: "safe retry is not claimed after a shutdown", seed: unknown, setup: advanceRefactorShutdown(Resolution{State: ResolutionSafeToRetry}, nil),
+			wantStatus: "running", wantErr: context.Canceled.Error()},
 		{name: "invalid external reference", seed: unknown, setup: advanceRefactorResolve(Resolution{State: ResolutionPending, ExternalOperationRef: json.RawMessage(`{"x":1}`)}),
 			wantStatus: "needs_operator", wantWrites: invalidResult("Reconciliation returned an invalid or conflicting external operation reference.", advanceRefactorUnknownOn)},
 		{name: "conflicting external reference", seed: withRef, setup: advanceRefactorResolve(Resolution{State: ResolutionPending, ExternalOperationRef: json.RawMessage(advanceRefactorOtherRef)}),
