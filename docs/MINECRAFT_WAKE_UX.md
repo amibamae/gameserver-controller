@@ -12,14 +12,14 @@ permission to turn on automatic teardown.
   always-on lobby while the world wakes. A lobby-only hostname such as
   `lobby.example.com` does not wake anything. Both names can point to the
   same Velocity proxy. No lobby button is required.
-- **Switch with `/server <name>`.** Players can request a ready or offline
+- **Switch with `/gsc server <name>`.** Players can request a ready or offline
   world from the lobby or another backend. A world can be command-only:
-  it won't wake from a hostname join, but an authorized `/server survival`
-  can wake it. Keep players where they are while they wait if that
-  connection can remain there. `/server lobby` returns them to the lobby
-  without waking a backend.
-- **Cancel with `/server cancel`.** Reserve `cancel` as a subcommand rather
-  than adding a global `/cancel`. It clears only the caller's pending
+  it won't wake from a hostname join, but an authorized `/gsc server survival`
+  can wake it. On a proxy with the optional `/server` integration enabled,
+  `/server survival` does the same thing for that configured world. Keep players where they are while they wait if that
+  connection can remain there. `/gsc server lobby` returns them to the
+  lobby without waking a backend.
+- **Cancel with `/gsc cancel`.** It clears only the caller's pending
   transfer. Choosing a different destination replaces the old intent;
   disconnecting removes it. A reconnect needs a fresh request.
 
@@ -29,6 +29,18 @@ Hostnames select destinations; they do not grant permission. Server-list
 pings, unauthenticated connections, and unknown hostnames never wake a VM.
 A request for a world already waking joins that wake instead of starting
 a second one.
+
+## Command compatibility
+
+[Velocity already owns `/server`](https://docs.papermc.io/velocity/built-in-commands/).
+Leave it alone by default and use the GSC commands above. Do not register a
+global `/cancel`. If the proxy's existing command setup supports it, an
+operator may opt in to `/server <name>` for the configured GSC worlds and
+`/server cancel` as a shortcut. Preserve native listing and unrelated
+destinations, existing permissions, and other plugins' command ownership.
+Do not silently replace an existing command or alias. If the alias would
+shadow a target or conflict with a plugin, leave it disabled and use
+`/gsc cancel`.
 
 ## What players see
 
@@ -69,9 +81,11 @@ Use the normal controller and Velocity with scripted hosting/storage, then
 follow the [Minecraft rehearsal guide](MINECRAFT_REHEARSAL.md) for an
 isolated Paper restore and an explicitly approved provider test.
 
-- A hostname join and a `/server` request for the same world share one
+- A hostname join and a GSC switch command for the same world share one
   wake. Ready backends transfer immediately; pings, lobby-only joins,
   and unauthorized or unknown destinations do not provision.
+- Native `/server` still works with GSC aliases off. When opted in, aliases
+  route only the configured targets and refuse conflicting registrations.
 - One player can cancel without affecting other waiters. The last waiter
   cancelling before dispatch yields zero create calls. A new request
   racing that cancellation either keeps the current wake or starts a new
