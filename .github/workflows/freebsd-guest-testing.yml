@@ -34,12 +34,11 @@ jobs:
           go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... |
             sed '/^$/d' > .freebsd-runtime/packages
           test -s .freebsd-runtime/packages
-          test -z "$(sed 's,.*/,,' .freebsd-runtime/packages | sort | uniq -d)"
           echo "Compiling $(wc -l < .freebsd-runtime/packages) package test binaries"
-          go test -c -o .freebsd-runtime/bin/ ./...
-          test "$(wc -l < .freebsd-runtime/packages)" -eq "$(find .freebsd-runtime/bin -type f -name '*.test' | wc -l)"
           while IFS= read -r pkg; do
-            binary=".freebsd-runtime/bin/${pkg##*/}.test"
+            binary=".freebsd-runtime/bin/$pkg.test"
+            mkdir -p "$(dirname "$binary")"
+            go test -c -o "$binary" "$pkg"
             test -f "$binary" || { echo "Missing test binary: $pkg"; exit 1; }
             header="$(readelf -h "$binary")"
             grep -qF 'FreeBSD' <<< "$header" || { echo "Not FreeBSD: $pkg"; exit 1; }
@@ -81,7 +80,7 @@ jobs:
               *) printf 'Unexpected package: %s\n' "$pkg"; exit 1 ;;
             esac
             printf '\n=== %s ===\n' "$pkg"
-            if (cd "$src" && "$work/bin/${pkg##*/}.test" -test.count=1 -test.timeout=20m); then
+            if (cd "$src" && "$work/bin/$pkg.test" -test.count=1 -test.timeout=20m); then
               printf 'PASS %s\n' "$pkg"
             else
               printf 'FAIL %s\n' "$pkg"
