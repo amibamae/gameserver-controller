@@ -45,9 +45,10 @@ before adding provider rehearsals. Use the
   changes before transfer. Do not enable automatic production destruction.
 - [ ] **Lobby continuity and bounded retries.** Keep the lobby available if
   GSC is unavailable or the provider is down. With the normal controller and
-  a scripted provider, drive both a hostname join and a command-only wake
-  for the same cold world. Repeated requests share one durable operation;
-  an uncertain create is reconciled, not retried as a new create. Assert a
+  a scripted provider, drive a hostname join and a switch command into the
+  same cold world. Separately prove a command-only world never wakes on
+  join. Repeated requests share one durable operation; an uncertain create
+  is reconciled, not retried as a new create. Assert a
   useful player message, no fabricated ETA, and no wrong-world transfer.
 - [ ] **Java and Bedrock entry-route parity.** Test direct Java hostnames
   first, Java SRV separately, and Bedrock as distinct ingress paths, including
