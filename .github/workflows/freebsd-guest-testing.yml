@@ -1,0 +1,63 @@
+name: FreeBSD full guest validation
+
+on:
+  push:
+    branches: [dot/macos-freebsd-full-suite]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  freebsd:
+    name: FreeBSD 15.1 guest build and full Go suite (${{ matrix.arch }})
+    # The pinned action needs the x86-64 qemu-img; ARM64 uses an emulated guest.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            guest_arch: x86-64
+            go_sha256: 4e2a73c377535e76c5ec9cb6c0f8876c702df77c71bd92572cd23e3104269403
+          - arch: arm64
+            guest_arch: arm64
+            go_sha256: 4ac96a50e3430cd55e6b49e3b39d8e40db345566f14154d3348c509a82b8ee8e
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Boot a disposable FreeBSD guest
+        uses: cross-platform-actions/action@30cde56b87a128507bebea9531205087890ee360 # v1.8.0
+        with:
+          operating_system: freebsd
+          architecture: ${{ matrix.guest_arch }}
+          version: "15.1"
+          sync_files: runner-to-vm
+      - name: Build and run the full Go test suite inside FreeBSD
+        shell: cpa.sh {0}
+        run: |
+          set -eu
+          uname -a
+          test "$(uname -s)" = FreeBSD
+          arch=${{ matrix.arch }}
+          case "$arch:$(uname -m)" in
+            amd64:amd64|arm64:arm64|arm64:aarch64) ;;
+            *) echo "Unexpected FreeBSD guest architecture"; exit 1 ;;
+          esac
+          sudo env ASSUME_ALWAYS_YES=yes pkg install -y bash git
+          tools="$(mktemp -d)"
+          archive="$tools/go.tar.gz"
+          fetch -o "$archive" "https://go.dev/dl/go1.26.12.freebsd-$arch.tar.gz"
+          test "$(sha256 -q "$archive")" = ${{ matrix.go_sha256 }}
+          tar -xzf "$archive" -C "$tools"
+          export PATH="$tools/go/bin:$PATH"
+          export GOTOOLCHAIN=local CGO_ENABLED=0 GOMAXPROCS=2
+          test "$(go env GOHOSTOS)" = freebsd
+          test "$(go env GOOS)" = freebsd
+          test "$(go env GOHOSTARCH)" = "$arch"
+          test "$(go env GOARCH)" = "$arch"
+          go version
+          go build -p 2 ./...
+          go test -p 2 -count=1 ./...

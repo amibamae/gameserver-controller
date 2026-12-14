@@ -1,0 +1,44 @@
+name: macOS full Go validation
+
+on:
+  push:
+    branches: [dot/macos-freebsd-full-suite]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS native build and full Go suite (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-15
+    env:
+      TARGET_ARCH: ${{ matrix.arch }}
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Verify native macOS toolchain and build
+        shell: bash
+        run: |
+          set -eu
+          test "$(go env GOOS)" = darwin
+          test "$(go env GOARCH)" = "$TARGET_ARCH"
+          test "$(go env GOHOSTARCH)" = "$TARGET_ARCH"
+          go version
+          go build ./...
+      - name: Run the full Go test suite
+        run: go test -count=1 ./...
