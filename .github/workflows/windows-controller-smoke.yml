@@ -1,0 +1,53 @@
+name: Windows controller smoke
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - "**.go"
+      - "go.mod"
+      - "go.sum"
+      - "configs/**"
+      - ".github/workflows/windows-controller-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-controller:
+    # Advisory: leave this job out of the required branch protection checks.
+    name: Windows controller build and scripted recovery
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build the controller natively
+        shell: pwsh
+        run: |
+          if ((go env GOOS) -ne 'windows') { throw 'Expected the native Windows Go target' }
+          go build -o (Join-Path $env:RUNNER_TEMP 'gsc-controller-smoke.exe') ./cmd/controller
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check adapter validation and scripted restart recovery
+        # No live providers, HTTPS console startup, or Windows Service support.
+        shell: pwsh
+        run: |
+          $tests = @('TestProcessExecutableValidation', 'TestReferenceControllerRestartReconcilesCreatedVM')
+          $pattern = '^(' + ($tests -join '|') + ')$'
+          $log = go test -count=1 -v ./internal/controllerruntime -run $pattern
+          $result = $LASTEXITCODE
+          $log | Write-Output
+          if ($result -ne 0) { exit $result }
+          foreach ($name in $tests) {
+            if (-not ($log -match ('^--- PASS: ' + $name + '\s'))) {
+              throw "Expected an executed, passing test: $name"
+            }
+          }
