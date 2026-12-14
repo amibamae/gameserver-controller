@@ -2,11 +2,15 @@ package io.github.amibamae.gsc.velocity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.velocitypowered.api.proxy.Player;
+import com.velocitypowered.api.proxy.ProxyServer;
+import java.lang.reflect.Proxy;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -20,8 +24,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,8 +44,11 @@ class BridgeHttpServerTest {
     final Map<String, BackendAddress> servers = new HashMap<>();
     final Map<UUID, String> playerServer = new HashMap<>();
     final List<String> calls = new ArrayList<>();
+    final List<Player> transfers = new ArrayList<>();
+    Consumer<Player> beforeTransfer = player -> {};
     boolean healthy = true;
     TransferResult nextTransfer = TransferResult.TRANSFERRED;
+    Function<Player, CompletableFuture<TransferResult>> reply = player -> CompletableFuture.completedFuture(nextTransfer);
 
     @Override
     public void applyRegistration(String backendId, BackendAddress address) {
@@ -62,12 +73,14 @@ class BridgeHttpServerTest {
     }
 
     @Override
-    public TransferResult transfer(UUID player, String destinationBackendId, Duration timeout) {
+    public CompletableFuture<TransferResult> beginTransfer(Player player, String destinationBackendId, String sourceBackendId) {
       calls.add("transfer " + destinationBackendId);
+      transfers.add(player);
+      beforeTransfer.accept(player);
       if (nextTransfer == TransferResult.TRANSFERRED) {
-        playerServer.put(player, destinationBackendId);
+        playerServer.put(player.getUniqueId(), destinationBackendId);
       }
-      return nextTransfer;
+      return reply.apply(player);
     }
 
     @Override
@@ -176,7 +189,7 @@ class BridgeHttpServerTest {
   @Test
   void sessionsTransfersAndCohorts() throws Exception {
     register("paper-main", "203.0.113.20:25565");
-    UUID player = UUID.randomUUID();
+    Player player = TestPlayer.connection(UUID.randomUUID());
     String session = sessions.connect(player);
     sessions.setCohort(player, "waiting-paper-main");
     sessions.connectedTo(player, "lobby", "lobby");
@@ -185,7 +198,7 @@ class BridgeHttpServerTest {
     assertEquals("connected", view.body().get("state").getAsString());
     assertEquals("lobby", view.body().get("backend_id").getAsString());
     assertEquals("waiting-paper-main", view.body().get("waiting_cohort_id").getAsString());
-    assertFalse(view.body().toString().contains(player.toString()), "the player UUID must never be returned");
+    assertFalse(view.body().toString().contains(player.getUniqueId().toString()), "the player UUID must never be returned");
 
     Reply cohort = send("GET", "/v1/cohorts/waiting-paper-main", null);
     assertEquals(session, cohort.body().getAsJsonArray("session_ids").get(0).getAsString());
@@ -209,6 +222,50 @@ class BridgeHttpServerTest {
     assertEquals("disconnected", send("GET", "/v1/sessions/" + session, null).body().get("state").getAsString());
     assertEquals("not_attempted", send("POST", "/v1/sessions/" + session + "/transfer", transfer).body().get("outcome").getAsString());
     assertEquals(404, send("GET", "/v1/sessions/0123456789abcdef0123456789abcdef", null).status());
+  }
+
+  @Test
+  void aTransferCannotTargetTheReplacementConnection() throws Exception {
+    register("paper-main", "203.0.113.20:25565");
+    UUID account = UUID.randomUUID();
+    Player original = TestPlayer.connection(account);
+    Player replacement = TestPlayer.connection(account);
+    String session = sessions.connect(original);
+    sessions.connectedTo(original, "lobby", "lobby");
+    proxy.beforeTransfer = player -> {
+      sessions.connect(replacement);
+      sessions.connectedTo(replacement, "lobby", "lobby");
+      proxy.nextTransfer = ProxyOperations.TransferResult.NOT_CONNECTED;
+    };
+
+    String path = "/v1/sessions/" + session + "/transfer";
+    String transfer = "{\"destination_backend_id\":\"paper-main\"}";
+    Reply interrupted = send("POST", path, transfer);
+    assertEquals("not_attempted", interrupted.body().get("outcome").getAsString());
+    assertEquals("session_not_connected", interrupted.body().get("reason").getAsString());
+    assertEquals(1, proxy.transfers.size());
+    assertSame(original, proxy.transfers.get(0));
+
+    Reply stale = send("POST", path, transfer);
+    assertEquals("not_attempted", stale.body().get("outcome").getAsString());
+    assertEquals(1, proxy.transfers.size());
+  }
+
+  @Test
+  void velocityRefusesADisconnectedPlayerOrOneWhoLeftTheExpectedSource() {
+    ProxyServer server = (ProxyServer) Proxy.newProxyInstance(
+        ProxyServer.class.getClassLoader(), new Class<?>[] {ProxyServer.class}, (proxy, method, args) -> {
+          if (method.getName().equals("getServer")) {
+            return Optional.empty();
+          }
+          throw new AssertionError("unexpected Velocity call: " + method.getName());
+        });
+    VelocityProxyOperations operations = new VelocityProxyOperations(server);
+    UUID account = UUID.randomUUID();
+    assertEquals(ProxyOperations.TransferResult.NOT_CONNECTED,
+        operations.beginTransfer(TestPlayer.connection(account, false), "paper-main", "lobby").join());
+    assertEquals(ProxyOperations.TransferResult.NOT_ON_SOURCE,
+        operations.beginTransfer(TestPlayer.connection(account), "paper-main", "lobby").join());
   }
 
   @Test

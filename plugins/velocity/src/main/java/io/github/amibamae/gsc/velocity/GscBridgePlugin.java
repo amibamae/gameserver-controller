@@ -173,7 +173,7 @@ public final class GscBridgePlugin {
   @Subscribe
   public void onPostLogin(PostLoginEvent event) {
     if (sessions != null) {
-      sessions.connect(event.getPlayer().getUniqueId());
+      sessions.connect(event.getPlayer());
     }
   }
 
@@ -188,7 +188,7 @@ public final class GscBridgePlugin {
     decision.flatMap(choice -> proxy.getServer(choice.backendId()).map(server -> {
       event.setInitialServer(server);
       if (choice.waitingCohortId() != null) {
-        sessions.setCohort(player.getUniqueId(), choice.waitingCohortId());
+        sessions.setCohort(player, choice.waitingCohortId());
       }
       return server;
     }));
@@ -197,7 +197,7 @@ public final class GscBridgePlugin {
   @Subscribe
   public void onServerConnected(ServerConnectedEvent event) {
     if (sessions != null) {
-      sessions.connectedTo(event.getPlayer().getUniqueId(), event.getServer().getServerInfo().getName(), router.fallback());
+      sessions.connectedTo(event.getPlayer(), event.getServer().getServerInfo().getName(), router.fallback());
     }
   }
 
@@ -219,14 +219,14 @@ public final class GscBridgePlugin {
     Optional<RegisteredServer> fallback = proxy.getServer(decision.get().backendId());
     if (fallback.isPresent()) {
       event.setResult(KickedFromServerEvent.RedirectPlayer.create(fallback.get()));
-      sessions.setCohort(event.getPlayer().getUniqueId(), decision.get().waitingCohortId());
+      sessions.setCohort(event.getPlayer(), decision.get().waitingCohortId());
     }
   }
 
   @Subscribe
   public void onDisconnect(DisconnectEvent event) {
     if (sessions != null) {
-      sessions.disconnect(event.getPlayer().getUniqueId());
+      sessions.disconnect(event.getPlayer());
     }
   }
 
