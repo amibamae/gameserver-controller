@@ -26,6 +26,8 @@ func TestCheckCapacityMatchesReserveCapacity(t *testing.T) {
 		{"the same request again", held, 1, 1, nil},
 		{"the same operation for another server", conflicting, 2, 2, ErrCapacityConflict},
 		{"no operation", CapacityReservation{}, 2, 2, ErrInvalidRecord},
+		{"no total limit", capacityRequest("op-new", "server-new", "staging", "staging"), 0, 2, ErrInvalidRecord},
+		{"no group limit", capacityRequest("op-new", "server-new", "staging", "staging"), 2, 0, ErrInvalidRecord},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := store.CheckCapacity(tc.request, tc.total, tc.group); !errors.Is(err, tc.want) {

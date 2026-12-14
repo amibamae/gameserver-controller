@@ -332,6 +332,38 @@ func TestReferenceControllerRecoversALostWakeCreateWithoutASecondVM(t *testing.T
 	c.requireRestoredReady(t, woken)
 }
 
+// TestReferenceControllerRepeatsAnInterruptedLostWakeLookup also stops the
+// restarted controller while it looks for the lost VM. The next start repeats
+// the lookup and finishes the wake on the one VM.
+func TestReferenceControllerRepeatsAnInterruptedLostWakeLookup(t *testing.T) {
+	c := openColdReference(t)
+	const lookup = "hosting.instance.find_by_resource_key"
+	interrupted := c.interrupt(t, c.controller, "hosting.instance.create", c.wake(c.backup.OperationID))
+	for _, marker := range []string{referenceHeldApplied, referenceHeldReleased} {
+		if err := os.Remove(filepath.Join(c.f.dir, marker)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := referenceWriteJSON(filepath.Join(c.f.dir, referenceHoldReply), lookup); err != nil {
+		t.Fatal(err)
+	}
+	c.controller = c.start(t)
+	if _, err := pollReferenceMarker(c.ctx, filepath.Join(c.f.dir, referenceHeldApplied)); err != nil {
+		t.Fatalf("wait for the held lookup: %v", err)
+	}
+	if err := c.controller.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(c.f.dir, referenceHoldReply)); err != nil {
+		t.Fatal(err)
+	}
+
+	c.controller = c.start(t)
+	woken := waitReferenceOperation(t, c.ctx, c.controller, interrupted.OperationID)
+	c.requireNewCalls(t, map[string]int{"hosting.instance.create": 1, lookup: 2, "game.restore": 1, "execution.unit.start": 1})
+	c.requireRestoredReady(t, woken)
+}
+
 // TestReferenceControllerWakesAgainAfterAShutdownDuringTheReadback stops the
 // controller while the backup is being read. That wake ends without a VM or
 // a held lock, so the same backup can be named by a new request.

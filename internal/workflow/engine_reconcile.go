@@ -30,6 +30,11 @@ func (e *Engine) reconcile(ctx context.Context, current store.StoredOperation, s
 	reconcileContext, cancel := context.WithTimeout(ctx, e.stepTimeout)
 	resolution, err := definition.Reconcile(reconcileContext, current.Record, step)
 	cancel()
+	if ctx.Err() != nil && (err != nil || resolution.State == ResolutionNeedsOperator) {
+		// A lookup cut short proves nothing. The step stays outcome_unknown,
+		// so the next run repeats the lookup first.
+		return current, ctx.Err()
+	}
 	if err != nil {
 		return e.suspend(current, "core.reconciliation.unavailable", "The external outcome could not be reconciled automatically.")
 	}

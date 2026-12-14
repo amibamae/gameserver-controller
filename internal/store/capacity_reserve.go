@@ -11,11 +11,8 @@ import (
 // A reservation is durable before a caller can start a provider side effect.
 // Repeating the same operation with identical identity fields is idempotent.
 func (s *BoltStore) ReserveCapacity(reservation CapacityReservation, totalLimit, groupLimit int) (CapacityReservation, bool, error) {
-	if err := validateCapacityReservationRequest(reservation); err != nil {
+	if err := validateCapacityRequestLimits(reservation, totalLimit, groupLimit); err != nil {
 		return CapacityReservation{}, false, err
-	}
-	if totalLimit < 1 || groupLimit < 1 {
-		return CapacityReservation{}, false, fmt.Errorf("%w: invalid capacity limits", ErrInvalidRecord)
 	}
 	result, err := capacityTxValue(s.db.Update, func(tx *bolt.Tx) (reservedCapacity, error) {
 		reserved, created, err := reserveCapacityTx(tx, reservation, totalLimit, groupLimit)
@@ -38,13 +35,23 @@ type reservedCapacity struct {
 // request, or nil. It reserves nothing, so a caller must still reserve before
 // any provider side effect.
 func (s *BoltStore) CheckCapacity(reservation CapacityReservation, totalLimit, groupLimit int) error {
-	if err := validateCapacityReservationRequest(reservation); err != nil {
+	if err := validateCapacityRequestLimits(reservation, totalLimit, groupLimit); err != nil {
 		return err
 	}
 	return s.db.View(func(tx *bolt.Tx) error {
 		_, _, err := admitCapacityTx(tx.Bucket(capacityReservationsBucket), reservation, totalLimit, groupLimit)
 		return err
 	})
+}
+
+func validateCapacityRequestLimits(reservation CapacityReservation, totalLimit, groupLimit int) error {
+	if err := validateCapacityReservationRequest(reservation); err != nil {
+		return err
+	}
+	if totalLimit < 1 || groupLimit < 1 {
+		return fmt.Errorf("%w: invalid capacity limits", ErrInvalidRecord)
+	}
+	return nil
 }
 
 // admitCapacityTx returns the stored reservation for a repeated request, and

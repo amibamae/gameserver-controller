@@ -115,10 +115,11 @@ func (w *ServerProvisionWorkflow) checkProvisionCapacity(operation store.Operati
 	if !restorePlanUsesReadbacks(operation) {
 		return nil
 	}
-	if err := w.capacity.CheckCapacity(provisionCapacityRequest(operation, request, profile), profile.CapacityLimit, profile.CapacityGroupLimit); err != nil {
+	err := w.capacity.CheckCapacity(provisionCapacityRequest(operation, request, profile), profile.CapacityLimit, profile.CapacityGroupLimit)
+	if errors.Is(err, store.ErrCapacityReached) || errors.Is(err, store.ErrCapacityOccupied) || errors.Is(err, store.ErrCapacityConflict) {
 		return fmt.Errorf("%w: %w", errProvisionCapacityUnavailable, err)
 	}
-	return nil
+	return err
 }
 
 var errProvisionCapacityUnavailable = errors.New("no managed server capacity is available for the provider create")
@@ -180,8 +181,9 @@ func provisionBackupRefusal(operation store.OperationRecord, step store.Operatio
 		Error: protocolError(code, "safety_blocked", message, operation.OperationID, false, "inspect_operation", true)}, true
 }
 
-// provisionRestoreRejected reports whether the restore and its inspection
-// both confirm that this exact restore execution was rejected.
+// provisionRestoreRejected reports whether the inspection confirms that this
+// exact restore execution was rejected. The restore itself must have reported
+// the same, or an unknown outcome that the inspection settles.
 func provisionRestoreRejected(operation store.OperationRecord) bool {
 	restore, inspection := operationStep(operation, provisionRestoreStep), operationStep(operation, provisionRestoreInspectStep)
 	if restore.Status != protocolstate.StepSucceeded || inspection.Status != protocolstate.StepSucceeded {
@@ -197,7 +199,7 @@ func provisionRestoreRejected(operation store.OperationRecord) bool {
 	bound := equalJSON(stepField(inspection.Output, "backup_id"), stepField(source, "backup_id")) &&
 		equalJSON(stepField(inspection.Output, "target"), stepField(input, "target")) &&
 		equalJSON(stepField(inspection.Output, "target_data_generation_id"), stepField(input, "target_data_generation_id"))
-	return bound && stepFieldString(inspection.Output, "outcome") == "rejected"
+	return bound && stepFieldString(restore.Output, "outcome") != "restored" && stepFieldString(inspection.Output, "outcome") == "rejected"
 }
 
 func provisionBackupIncompatible(operation store.OperationRecord, step store.OperationStep) bool {

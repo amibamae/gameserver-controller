@@ -629,15 +629,19 @@ func TestServerProvisionR3ValidateCompletionTwice(t *testing.T) {
 	}
 }
 
+// provisionR3Restore sets the outcomes the restore and its inspection report.
+func provisionR3Restore(restore, inspection string) func(*testing.T, *store.OperationRecord) {
+	return func(t *testing.T, operation *store.OperationRecord) {
+		provisionR3Output(provisionRestoreStep, provisionR3Set("outcome", restore))(t, operation)
+		provisionR3Output(provisionRestoreInspectStep, provisionR3Set("outcome", inspection))(t, operation)
+	}
+}
+
 // TestProvisionNeverCreatesAUnitWithoutAVerifiedRestore pins the check before
 // the execution unit, and which failed restores end definitively.
 func TestProvisionNeverCreatesAUnitWithoutAVerifiedRestore(t *testing.T) {
 	const unverified = "execution unit creation requires verified completion of the requested backup restore"
-	rejected := func(t *testing.T, operation *store.OperationRecord) {
-		for _, stepID := range []string{provisionRestoreStep, provisionRestoreInspectStep} {
-			provisionR3Output(stepID, provisionR3Set("outcome", "rejected"))(t, operation)
-		}
-	}
+	rejected := provisionR3Restore("rejected", "rejected")
 	inspection := func(field string, value any) func(*testing.T, *store.OperationRecord) {
 		return func(t *testing.T, operation *store.OperationRecord) {
 			rejected(t, operation)
@@ -659,6 +663,9 @@ func TestProvisionNeverCreatesAUnitWithoutAVerifiedRestore(t *testing.T) {
 		{"restored", func(*testing.T, *store.OperationRecord) {}, "", ""},
 		{"rejected", rejected, unverified, "core.restore.rejected"},
 		{"unknown", inspection("outcome", "outcome_unknown"), unverified, ""},
+		{"unknown, then rejected by the inspection", provisionR3Restore("outcome_unknown", "rejected"), unverified, "core.restore.rejected"},
+		{"restored, but rejected by the inspection", provisionR3Restore("restored", "rejected"), unverified, ""},
+		{"rejected, but restored by the inspection", provisionR3Restore("rejected", "restored"), unverified, ""},
 		{"rejected for another execution", inspection("restore_execution_ref", map[string]any{"external_id": "other"}), unverified, ""},
 		{"rejected for another backup", both("backup_id", "backup-other"), unverified, ""},
 		{"rejected for another generation", both("target_data_generation_id", "gen-other"), unverified, ""},
