@@ -22,7 +22,8 @@ jobs:
             runner: ubuntu-24.04
           - arch: arm64
             guest_arch: arm64
-            runner: ubuntu-24.04-arm
+            # The pinned action bundles an x86-64 qemu-img. Run the ARM64 guest under QEMU on x86-64.
+            runner: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
