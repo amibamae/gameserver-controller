@@ -17,11 +17,6 @@ func backupSaveRejected(operation store.OperationRecord) bool {
 	return validObservedAt(stringValueMap(output, "observed_at"))
 }
 
-func backupRuntimeStopOutputSucceeded(operation store.OperationRecord) bool {
-	_, err := backupRuntimeStopOutput(operation)
-	return err == nil
-}
-
 func backupPreparationRejected(operation store.OperationRecord) bool {
 	step := operationStep(operation, backupPrepareStep)
 	input := decodeObject(effectiveStepInput(step))
