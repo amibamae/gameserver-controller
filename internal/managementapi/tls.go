@@ -8,22 +8,15 @@ import (
 )
 
 // LoadTLSConfig loads a server certificate for the management listener and
-// rejects private keys that are group-writable or accessible to other users.
+// rejects private keys that do not satisfy the host permission policy.
 // TLS 1.2 is the minimum supported protocol version.
 func LoadTLSConfig(certificateFile, privateKeyFile string) (*tls.Config, error) {
 	if err := validateTLSFilePaths(certificateFile, privateKeyFile); err != nil {
 		return nil, err
 	}
-	keyInfo, err := os.Stat(privateKeyFile)
+	certificate, err := loadManagementKeyPair(certificateFile, privateKeyFile)
 	if err != nil {
-		return nil, fmt.Errorf("inspect TLS private key: %w", err)
-	}
-	if keyInfo.Mode().Perm()&0o037 != 0 {
-		return nil, errors.New("TLS private key permissions must deny group write/execute and all other-user access")
-	}
-	certificate, err := tls.LoadX509KeyPair(certificateFile, privateKeyFile)
-	if err != nil {
-		return nil, errors.New("load management TLS certificate and private key")
+		return nil, err
 	}
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS12,
