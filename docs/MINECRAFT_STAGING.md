@@ -2,6 +2,8 @@
 
 **Status: planned.** This is my first live-infrastructure rehearsal, not a claim that the Proxmox adapter, backup rotation, or automatic outage recovery is implemented. It does not change the [Protocol 1.0 release gate](PROTOCOL_STABILIZATION.md) or replace Vultr as the cloud reference path.
 
+For a provider-neutral plan, start with [Rehearse Minecraft before production cutover](MINECRAFT_REHEARSAL.md).
+
 ## Scope and order
 
 1. Use the scripted-adapter controller suite for protocol evidence. It needs no provider account or live infrastructure.
