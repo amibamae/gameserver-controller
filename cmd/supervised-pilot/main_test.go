@@ -447,13 +447,12 @@ func TestBackupSuccessIsAuditedAndUsesOnlyBackupUnit(t *testing.T) {
 	if !strings.Contains(string(audit), "\"event\":\"started\"") || !strings.Contains(string(audit), "\"event\":\"service_succeeded\"") {
 		t.Fatalf("expected started and succeeded audit records, got %s", audit)
 	}
-	info, err := os.Stat(auditPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := info.Mode().Perm(); got != 0o600 {
-		t.Fatalf("audit file mode = %#o, want %#o", got, 0o600)
-	}
+	assertPrivateAuditFile(t, auditPath)
+	assertOnlyBackupUnitStarted(t, logPath)
+}
+
+func assertOnlyBackupUnitStarted(t *testing.T, logPath string) {
+	t.Helper()
 	commands, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
