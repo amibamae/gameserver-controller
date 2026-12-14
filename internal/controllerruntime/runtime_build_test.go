@@ -229,7 +229,16 @@ func TestRuntimeR6BuildStoreFailureStartsNoAdapter(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime, err := f.build(t, value, f.credentials)
-	runtimeR6AssertBuildError(t, runtime, err, "create operation store directory: mkdir "+blocker+": not a directory")
+	if runtime != nil {
+		t.Fatal("a failed build returned a runtime")
+	}
+	var pathErr *os.PathError
+	if !errors.As(err, &pathErr) || !strings.HasPrefix(err.Error(), "create operation store directory: ") {
+		t.Fatalf("Build error = %v, want a wrapped operation-store directory error", err)
+	}
+	if pathErr.Op != "mkdir" || pathErr.Path != blocker {
+		t.Fatalf("Build error = %v, want mkdir failure at %q", pathErr, blocker)
+	}
 	if exits := runtimeR6Exits(t, f); exits != "" {
 		t.Fatalf("processes ran before the store opened: %q", exits)
 	}
