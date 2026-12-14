@@ -1,5 +1,7 @@
 # Controller setup and management access
 
+For a fresh or replacement proxy/lobby VM, see [Rebuild an always-on GSC host](ALWAYS_ON_HOST_RECOVERY.md).
+
 **Status:** The Go CLI can preview and apply the initial local installation on
 an existing Debian/systemd machine. Apply installs a controller binary, a
 validated configuration, a hardened systemd unit, and private state
