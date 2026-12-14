@@ -24,6 +24,8 @@ const (
 `
 	referenceRestoredWorldFile = "restored-world.bin"
 	referenceRestoreOutputFile = "restore-output.json"
+	// referenceRejectRestoreFile makes the scripted game adapter reject restores.
+	referenceRejectRestoreFile = "restore-rejected"
 )
 
 // TestReferenceControllerRestoresWithAnExactApproval runs server.restore
@@ -187,6 +189,10 @@ func (p *referenceProvider) restoreWorld(ctx adapter.RequestContext, input refer
 		"restore_execution_ref": referenceDocument{"adapter_id": referenceGame, "environment_id": referenceEnvironment,
 			"resource_kind": "restore-execution", "external_id": "restore-reference-1"},
 		"validation_checks": referenceCheckResults(input, "pass", now)}
+	if _, err := os.Stat(filepath.Join(p.directory, referenceRejectRestoreFile)); err == nil {
+		output["outcome"] = "rejected"
+		output["validation_checks"] = referenceCheckResults(input, "fail", now)
+	}
 	return output, referenceWriteJSON(filepath.Join(p.directory, referenceRestoreOutputFile), output)
 }
 

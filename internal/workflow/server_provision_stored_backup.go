@@ -25,6 +25,7 @@ type storedProvisionBackupResolver struct {
 // a verified backup of this exact logical server and hold the data generation
 // the server was destroyed with. server.provision carries no approval, so it
 // never rolls a world back; an older backup needs an approved server.restore.
+// A backup this server cannot use is reported as ErrLifecycleConflict.
 func NewStoredProvisionBackupResolver(operations store.OperationStore, schemas schemaRuntime, objects ServerProvisionBackupObjects) (ServerProvisionBackupResolver, error) {
 	if operations == nil || schemas == nil || objects == nil {
 		return nil, errors.New("operation store, schema registry and provision backup object source are required")
@@ -37,11 +38,15 @@ func (r *storedProvisionBackupResolver) ResolveServerProvisionBackup(ctx context
 		return VerifiedProvisionBackup{}, errors.New("provision restore requires an exact backup ID and the server's storage profile")
 	}
 	record, err := r.loadVerifiedRecord(ctx, server, backupID)
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, errStoredBackupNotSelected) {
+		// A missing backup and another server's backup look the same to the caller.
+		return VerifiedProvisionBackup{}, lifecycleConflict(errStoredBackupNotSelected.Error())
+	}
 	if err != nil {
 		return VerifiedProvisionBackup{}, err
 	}
 	if !provisionBackupHoldsLastData(record, server) {
-		return VerifiedProvisionBackup{}, errors.New("the selected backup does not hold the destroyed server's last data generation")
+		return VerifiedProvisionBackup{}, lifecycleConflict("the selected backup does not hold the destroyed server's last data generation")
 	}
 	return VerifiedProvisionBackup{Result: append(json.RawMessage(nil), record.Result...), IntegrityVerified: true}, nil
 }

@@ -195,7 +195,7 @@ func TestReferenceControllerRefusesAWakeFromTheWrongBackup(t *testing.T) {
 	c.destroyFrom(t, second, "second-destroy")
 
 	for _, refused := range []struct{ name, backupID, want string }{
-		{"missing", "no-such-backup", "not found"},
+		{"missing", "no-such-backup", "selected operation is not a completed backup of this server and environment"},
 		{"not a backup", c.destroyed.LifecycleEvents[0].OperationID, "selected operation is not a completed backup of this server and environment"},
 		{"earlier generation", first, "the selected backup does not hold the destroyed server's last data generation"},
 	} {
@@ -362,4 +362,123 @@ func TestReferenceControllerSuspendsAWakeWhenTheOptionIsTurnedOff(t *testing.T) 
 	waitReferenceOperationState(t, c.ctx, c.controller, interrupted.OperationID, protocolstate.OperationNeedsOperator)
 	c.requireNewCalls(t, map[string]int{"hosting.instance.create": 1, "game.restore": 0, "execution.unit.start": 0})
 	assertReferenceLock(t, c.controller.Store, interrupted.OperationID)
+}
+
+// TestReferenceControllerNeverRestoresChangedStagedBytes changes the verified
+// staged world while the create reply is lost. The restarted controller finds
+// the one VM but neither restores the changed bytes nor starts Paper.
+func TestReferenceControllerNeverRestoresChangedStagedBytes(t *testing.T) {
+	c := openColdReference(t)
+	interrupted := c.interrupt(t, c.controller, "hosting.instance.create", c.wake(c.backup.OperationID))
+	changeStagedReferenceWorld(t, c)
+
+	c.controller = c.start(t)
+	stopped := waitReferenceOperationState(t, c.ctx, c.controller, interrupted.OperationID, protocolstate.OperationFailed)
+	if code := referenceErrorCode(t, stopped); code != "core.restore.readback_unusable" {
+		t.Errorf("wake stopped with %q, want core.restore.readback_unusable", code)
+	}
+	c.requireNewCalls(t, map[string]int{"hosting.instance.create": 1, "game.restore": 0, "execution.unit.create": 0, "execution.unit.start": 0})
+	requireReferenceServerState(t, c.controller, protocolstate.ServerFailed)
+	c.requireNoStagedWake(t)
+}
+
+// changeStagedReferenceWorld flips one byte of every staged file of the wake
+// that holds world bytes, keeping its size.
+func changeStagedReferenceWorld(t *testing.T, c *coldReference) {
+	t.Helper()
+	changed := 0
+	for _, name := range referenceStagedOperations(t, c.f.dir) {
+		if slices.Contains(c.staged, name) {
+			continue
+		}
+		err := filepath.WalkDir(filepath.Join(c.f.dir, "backup-staging", name), func(path string, entry os.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || len(data) == 0 || data[0] == '{' {
+				return err // the JSON transfer record is left intact
+			}
+			data[0] ^= 1
+			changed++
+			return os.WriteFile(path, data, 0o600)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if changed != 1 {
+		t.Fatalf("changed %d staged world files, want the one verified object", changed)
+	}
+}
+
+// TestReferenceControllerFailsAWakeWhoseRestoreIsRejected ends the wake when
+// the game adapter confirms that it rejected the world. Paper is never
+// created and the server does not stay locked.
+func TestReferenceControllerFailsAWakeWhoseRestoreIsRejected(t *testing.T) {
+	c := openColdReference(t)
+	if err := os.WriteFile(filepath.Join(c.f.dir, referenceRejectRestoreFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accepted, _, err := acceptKeyedReferenceOperation(t, c.ctx, c.controller, c.wake(c.backup.OperationID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := waitReferenceOperationState(t, c.ctx, c.controller, accepted.Record.OperationID, protocolstate.OperationFailed)
+	if code := referenceErrorCode(t, failed); code != "core.restore.rejected" {
+		t.Errorf("rejected restore stopped with %q, want core.restore.rejected", code)
+	}
+	c.requireNewCalls(t, map[string]int{"hosting.instance.create": 1, "game.restore": 1, "execution.unit.create": 0, "execution.unit.start": 0})
+	requireReferenceServerState(t, c.controller, protocolstate.ServerFailed)
+	c.requireNoStagedWake(t)
+}
+
+// TestReferenceControllerKeepsAServerWakeableWithoutCapacity refuses a wake
+// while other servers hold every slot. Nothing is created and the server
+// stays destroyed, so the next wake succeeds once a slot is free.
+func TestReferenceControllerKeepsAServerWakeableWithoutCapacity(t *testing.T) {
+	c := openColdReference(t)
+	occupied := occupyReferenceCapacity(t, c.controller)
+	accepted, _, err := acceptKeyedReferenceOperation(t, c.ctx, c.controller, c.wake(c.backup.OperationID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := waitReferenceOperationState(t, c.ctx, c.controller, accepted.Record.OperationID, protocolstate.OperationFailed)
+	if code := referenceErrorCode(t, failed); code != "core.capacity.unavailable" {
+		t.Errorf("wake without capacity stopped with %q, want core.capacity.unavailable", code)
+	}
+	c.requireNewCalls(t, map[string]int{"hosting.instance.create": 0, "game.restore": 0, "execution.unit.start": 0})
+	requireReferenceServerState(t, c.controller, protocolstate.ServerDestroyed)
+
+	for _, reservation := range occupied {
+		if err := c.controller.Store.ReleaseUnsentCapacityReservation(reservation.OperationID, reservation.ResourceKey); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again := c.wake(c.backup.OperationID)
+	again.key = "cold-wake-again"
+	woken := runKeyedReferenceOperation(t, c.ctx, c.controller, again)
+	c.requireNewCalls(t, map[string]int{"hosting.instance.create": 1, "game.restore": 1, "execution.unit.start": 1})
+	c.requireRestoredReady(t, woken)
+}
+
+// occupyReferenceCapacity reserves slots for other servers until none is
+// left in the reference capacity group.
+func occupyReferenceCapacity(t *testing.T, controller *Runtime) []store.CapacityReservation {
+	t.Helper()
+	known, err := controller.Store.ListCapacityReservations()
+	if err != nil || len(known) == 0 {
+		t.Fatalf("reference capacity = %v, %v", known, err)
+	}
+	var occupied []store.CapacityReservation
+	for _, name := range []string{"other-a", "other-b"} {
+		reservation := known[0]
+		request := store.CapacityReservation{ProviderAdapterID: reservation.ProviderAdapterID, OperationID: name, ServerID: name,
+			EnvironmentID: reservation.EnvironmentID, CapacityGroup: reservation.CapacityGroup, Provider: reservation.Provider, ResourceKey: "key-" + name}
+		if _, _, err := controller.Store.ReserveCapacity(request, 2, 2); err != nil {
+			t.Fatal(err)
+		}
+		occupied = append(occupied, request)
+	}
+	return occupied
 }

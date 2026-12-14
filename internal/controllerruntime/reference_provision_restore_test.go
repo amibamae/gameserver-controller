@@ -9,6 +9,7 @@ import (
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/config"
+	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
@@ -182,5 +183,35 @@ func TestReferenceProvisionRefusesUnstagedObjectReads(t *testing.T) {
 	_, err := refusedRestoreObjects{}.OpenServerProvisionBackupObject(context.Background(), store.LogicalServer{}, referenceStorage, nil)
 	if err == nil || err.Error() != "reference restore reads backup objects only through staged storage readback" {
 		t.Fatalf("unstaged object read = %v", err)
+	}
+}
+
+// TestDeploymentEvidenceAllowsSeveralBackupObjects keeps a server restored
+// from a multi-object backup usable for later operations, with the option on
+// or off, while its unit must still match.
+func TestDeploymentEvidenceAllowsSeveralBackupObjects(t *testing.T) {
+	for _, optedIn := range []bool{true, false} {
+		profile := provisionRestoreBoundProfile(t, optedIn)
+		var unit referenceResource
+		if err := json.Unmarshal(profile.provision.UnitRef, &unit); err != nil {
+			t.Fatal(err)
+		}
+		profile.unit = unit
+		instance := referenceInstance()
+		server := store.LogicalServer{ServerID: referenceServer, EnvironmentID: referenceEnvironment, InstanceRef: referenceJSON(t, instance)}
+		operation := provisionRestoreTestRecord(t, profile)
+		operation.Status = protocolstate.OperationSucceeded
+		operation.Target = store.OperationTarget{ServerID: referenceServer, EnvironmentID: referenceEnvironment}
+		operation.Result = referenceJSON(t, referenceDocument{"operation_data": referenceDocument{"instance_ref": instance,
+			"game":      referenceDocument{"adapter_id": referenceGame, "release_ref": referenceRelease},
+			"execution": referenceDocument{"adapter_id": profile.server.Adapters.Execution, "unit_ref": unit}}})
+		if err := profile.checkDeployment(server, operation); err != nil {
+			t.Fatalf("restored deployment with the option %v = %v", optedIn, err)
+		}
+		operation.Steps = slices.DeleteFunc(operation.Steps, func(step store.OperationStep) bool { return step.CapabilityName == "execution.unit.create" })
+		want := "recorded execution.unit.create input does not match the configured reference deployment"
+		if err := profile.checkDeployment(server, operation); err == nil || err.Error() != want {
+			t.Fatalf("deployment without its unit = %v, want %q", err, want)
+		}
 	}
 }

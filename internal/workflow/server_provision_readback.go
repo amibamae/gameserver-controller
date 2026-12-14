@@ -108,6 +108,21 @@ func (w *ServerProvisionWorkflow) checkProvisionStagedSources(ctx context.Contex
 	return nil
 }
 
+// checkProvisionCapacity refuses a staged restore while no capacity is free,
+// before the create is claimed. The server then stays destroyed instead of
+// failing without an instance. The create still reserves its slot.
+func (w *ServerProvisionWorkflow) checkProvisionCapacity(operation store.OperationRecord, request provisionRequest, profile ServerProvisionProfile) error {
+	if !restorePlanUsesReadbacks(operation) {
+		return nil
+	}
+	if err := w.capacity.CheckCapacity(provisionCapacityRequest(operation, request, profile), profile.CapacityLimit, profile.CapacityGroupLimit); err != nil {
+		return fmt.Errorf("%w: %w", errProvisionCapacityUnavailable, err)
+	}
+	return nil
+}
+
+var errProvisionCapacityUnavailable = errors.New("no managed server capacity is available for the provider create")
+
 // ValidateReadOnlyStepResult requires each storage read to report the exact
 // planned object, size and checksum.
 func (*ServerProvisionWorkflow) ValidateReadOnlyStepResult(step store.OperationStep, result adapter.InvokeResult) error {
@@ -138,19 +153,51 @@ func (w *ServerProvisionWorkflow) provisionReadbackReferences(ctx context.Contex
 }
 
 // provisionBackupRefusal is the definitive error for a restoring provision
-// that stopped with no write left uncertain: an incompatible backup, or
-// staged bytes that can no longer be used.
+// that stopped with no write left uncertain: an incompatible backup, a
+// restore the game adapter confirmed it rejected, no free capacity, or staged
+// bytes that can no longer be used.
 func provisionBackupRefusal(operation store.OperationRecord, step store.OperationStep, cause error) (Resolution, bool) {
 	if provisionBackupIncompatible(operation, step) {
 		return Resolution{State: ResolutionDefinitiveError, Error: protocolError("core.restore.incompatible", "safety_blocked",
 			"The selected backup did not pass every required compatibility check; no provider instance was created.", operation.OperationID, false, "inspect_operation", false)}, true
 	}
-	if !errors.Is(cause, errRestoreReadbackUnavailable) || step.Status != protocolstate.StepPending || step.Attempt != 0 {
+	if step.Status != protocolstate.StepPending || step.Attempt != 0 {
+		return Resolution{}, false
+	}
+	if step.StepID == provisionCreateUnitStep && provisionRestoreRejected(operation) {
+		return Resolution{State: ResolutionDefinitiveError, Error: protocolError("core.restore.rejected", "provider_failure",
+			"The exact restore execution was confirmed rejected.", operation.OperationID, false, "operator_review", false)}, true
+	}
+	if errors.Is(cause, errProvisionCapacityUnavailable) {
+		return Resolution{State: ResolutionDefinitiveError, Error: protocolError("core.capacity.unavailable", "conflict",
+			"The capacity limits or an existing reservation leave no room for this server; no provider instance was created.", operation.OperationID, false, "inspect_operation", false)}, true
+	}
+	if !errors.Is(cause, errRestoreReadbackUnavailable) {
 		return Resolution{}, false
 	}
 	code, message := restoreEvidenceRefusal(cause)
 	return Resolution{State: ResolutionDefinitiveError,
 		Error: protocolError(code, "safety_blocked", message, operation.OperationID, false, "inspect_operation", true)}, true
+}
+
+// provisionRestoreRejected reports whether the restore and its inspection
+// both confirm that this exact restore execution was rejected.
+func provisionRestoreRejected(operation store.OperationRecord) bool {
+	restore, inspection := operationStep(operation, provisionRestoreStep), operationStep(operation, provisionRestoreInspectStep)
+	if restore.Status != protocolstate.StepSucceeded || inspection.Status != protocolstate.StepSucceeded {
+		return false
+	}
+	for _, field := range []string{"backup_id", "environment_id", "source_data_generation_id", "target", "target_data_generation_id", "restore_execution_ref"} {
+		if value := stepField(restore.Output, field); len(value) == 0 || !equalJSON(value, stepField(inspection.Output, field)) {
+			return false
+		}
+	}
+	input := restore.ResolvedInput
+	source := stepField(stepField(input, "source_backup"), "operation_data")
+	bound := equalJSON(stepField(inspection.Output, "backup_id"), stepField(source, "backup_id")) &&
+		equalJSON(stepField(inspection.Output, "target"), stepField(input, "target")) &&
+		equalJSON(stepField(inspection.Output, "target_data_generation_id"), stepField(input, "target_data_generation_id"))
+	return bound && stepFieldString(inspection.Output, "outcome") == "rejected"
 }
 
 func provisionBackupIncompatible(operation store.OperationRecord, step store.OperationStep) bool {

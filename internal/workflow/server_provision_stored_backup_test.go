@@ -59,8 +59,17 @@ func TestStoredProvisionBackupResolverAcceptsOnlyTheLastVerifiedWorld(t *testing
 			}
 			verified, err := resolver.ResolveServerProvisionBackup(t.Context(), server, server.StorageProfile, "backup-1")
 			assertStoredRestoreBackupLookup(t, verified, err, record.Result, test.want)
+			if errors.Is(err, ErrLifecycleConflict) != (test.want != "") {
+				t.Fatalf("lookup error = %v, want a lifecycle conflict only for a refused backup", err)
+			}
 		})
 	}
+}
+
+type failingBackupOperations struct{ store.OperationStore }
+
+func (failingBackupOperations) GetOperation(string) (store.StoredOperation, error) {
+	return store.StoredOperation{}, errors.New("store unavailable")
 }
 
 func TestStoredProvisionBackupResolverRequiresExactSelection(t *testing.T) {
@@ -75,8 +84,16 @@ func TestStoredProvisionBackupResolverRequiresExactSelection(t *testing.T) {
 			t.Fatalf("selection %q = %v, want %q", selection, err, want)
 		}
 	}
-	if _, err := resolver.ResolveServerProvisionBackup(t.Context(), server, server.StorageProfile, "missing"); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("missing backup = %v, want not found", err)
+	if _, err := resolver.ResolveServerProvisionBackup(t.Context(), server, server.StorageProfile, "missing"); !errors.Is(err, ErrLifecycleConflict) ||
+		provisionErrText(err) != "selected operation is not a completed backup of this server and environment" {
+		t.Fatalf("missing backup = %v, want the same refusal as another server's backup", err)
+	}
+	unreadable, err := NewStoredProvisionBackupResolver(failingBackupOperations{}, workflowTestSchemas(t), &staticProvisionBackupResolver{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unreadable.ResolveServerProvisionBackup(t.Context(), server, server.StorageProfile, "backup-1"); provisionErrText(err) != "store unavailable" || errors.Is(err, ErrLifecycleConflict) {
+		t.Fatalf("unreadable store = %v, want the store failure and no refusal", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

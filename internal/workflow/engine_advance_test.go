@@ -530,6 +530,10 @@ func TestAdvanceRefactorChecksBeforeTheClaim(t *testing.T) {
 		{name: "context cancelled during preconditions", setup: func(env *advanceRefactorEnv) {
 			advanceRefactorReplace(env, advanceRefactorCancelDefinition{env.fixture.definition, env.cancel})
 		}, wantStatus: "running", wantErr: context.Canceled.Error(), wantWrites: []string{advanceRefactorRunning}},
+		{name: "precondition check cut short by a shutdown", setup: func(env *advanceRefactorEnv) {
+			env.fixture.definition.preconditionErr = context.Canceled
+			advanceRefactorReplace(env, advanceRefactorCancelDefinition{env.fixture.definition, env.cancel})
+		}, wantStatus: "running", wantErr: context.Canceled.Error(), wantWrites: []string{advanceRefactorRunning}},
 		{name: "operation deadline passed", seed: func(r *store.OperationRecord) {
 			past := time.Now().Add(-time.Hour).UTC()
 			r.Deadline = &past

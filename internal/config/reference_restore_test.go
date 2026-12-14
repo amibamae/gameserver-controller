@@ -54,6 +54,29 @@ func TestProvisionFromBackupIsAnExplicitTestEnvironmentOption(t *testing.T) {
 	}
 }
 
+// TestProvisionFromBackupNeedsALongArtifactLifetime refuses staged bytes that
+// could expire while the new instance starts, only when the option is on.
+func TestProvisionFromBackupNeedsALongArtifactLifetime(t *testing.T) {
+	const option = "          provision_from_backup: true\n"
+	const refused = "controller.backup_staging.artifact_lifetime must be at least 10m when a server sets lifecycle.reference.restore.provision_from_backup"
+	base := referenceBackupConfig(backupStagingYAML) + referenceRestoreYAML
+	for _, tc := range []struct {
+		name, lifetime, option string
+		refused                bool
+	}{
+		{"shortest allowed", "10m", option, false},
+		{"too short", "9m59s", option, true},
+		{"short with the option off", "9m59s", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse(strings.NewReader(strings.Replace(base, "artifact_lifetime: 1h", "artifact_lifetime: "+tc.lifetime, 1) + tc.option))
+			if got := err != nil && strings.Contains(err.Error(), refused); got != tc.refused || (err != nil) != tc.refused {
+				t.Fatalf("Parse error = %v, want refusal %v", err, tc.refused)
+			}
+		})
+	}
+}
+
 func TestValidateRejectsInvalidReferenceRestore(t *testing.T) {
 	const label = "lifecycle.reference.restore"
 	withBackup := referenceBackupConfig(backupStagingYAML) + referenceRestoreYAML

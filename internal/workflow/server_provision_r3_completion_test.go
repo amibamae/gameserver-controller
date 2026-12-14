@@ -628,3 +628,65 @@ func TestServerProvisionR3ValidateCompletionTwice(t *testing.T) {
 		t.Fatalf("capacity calls = %v, want %v", *c.calls, want)
 	}
 }
+
+// TestProvisionNeverCreatesAUnitWithoutAVerifiedRestore pins the check before
+// the execution unit, and which failed restores end definitively.
+func TestProvisionNeverCreatesAUnitWithoutAVerifiedRestore(t *testing.T) {
+	const unverified = "execution unit creation requires verified completion of the requested backup restore"
+	rejected := func(t *testing.T, operation *store.OperationRecord) {
+		for _, stepID := range []string{provisionRestoreStep, provisionRestoreInspectStep} {
+			provisionR3Output(stepID, provisionR3Set("outcome", "rejected"))(t, operation)
+		}
+	}
+	inspection := func(field string, value any) func(*testing.T, *store.OperationRecord) {
+		return func(t *testing.T, operation *store.OperationRecord) {
+			rejected(t, operation)
+			provisionR3Output(provisionRestoreInspectStep, provisionR3Set(field, value))(t, operation)
+		}
+	}
+	both := func(field string, value any) func(*testing.T, *store.OperationRecord) {
+		return func(t *testing.T, operation *store.OperationRecord) {
+			inspection(field, value)(t, operation)
+			provisionR3Output(provisionRestoreStep, provisionR3Set(field, value))(t, operation)
+		}
+	}
+	for _, tc := range []struct {
+		name     string
+		change   func(*testing.T, *store.OperationRecord)
+		want     string
+		wantCode string
+	}{
+		{"restored", func(*testing.T, *store.OperationRecord) {}, "", ""},
+		{"rejected", rejected, unverified, "core.restore.rejected"},
+		{"unknown", inspection("outcome", "outcome_unknown"), unverified, ""},
+		{"rejected for another execution", inspection("restore_execution_ref", map[string]any{"external_id": "other"}), unverified, ""},
+		{"rejected for another backup", both("backup_id", "backup-other"), unverified, ""},
+		{"rejected for another generation", both("target_data_generation_id", "gen-other"), unverified, ""},
+		{"rejected for another target", both("target", map[string]any{"server_id": "other"}), unverified, ""},
+		{"rejected without inspection", func(t *testing.T, operation *store.OperationRecord) {
+			rejected(t, operation)
+			operation.Steps[provisionR3StepIndex(t, *operation, provisionRestoreInspectStep)].Status = protocolstate.StepPending
+		}, unverified, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := provisionR3Complete(t, true)
+			tc.change(t, &c.operation)
+			unit := &c.operation.Steps[provisionR3StepIndex(t, c.operation, provisionCreateUnitStep)]
+			unit.Status, unit.Attempt, unit.Output = protocolstate.StepPending, 0, nil
+			err := c.f.workflow.CheckPreconditions(t.Context(), c.operation, *unit)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("precondition = %v, want %q", err, tc.want)
+			}
+			resolution, err := c.f.workflow.HandlePreconditionFailure(t.Context(), c.operation, *unit, err)
+			if err != nil || stepFieldString(resolution.Error, "code") != tc.wantCode {
+				t.Fatalf("resolution = %v %s, %v; want code %q", resolution.State, resolution.Error, err, tc.wantCode)
+			}
+		})
+	}
+}

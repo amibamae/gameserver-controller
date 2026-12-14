@@ -27,9 +27,7 @@ func TestManagementWakesADestroyedServerFromItsBackup(t *testing.T) {
 	}
 
 	wrong := referenceSubmission{"server.provision", "wake-wrong-backup", runtime.ManagementReferenceWakeRequest(t, "unknown-backup")}
-	if response := h.send(t, wrong); response.Code < http.StatusBadRequest || response.Header().Get("Location") != "" {
-		t.Fatalf("wake from an unknown backup = HTTP %d %s, want a refusal", response.Code, response.Body)
-	}
+	assertReferenceProblem(t, h.send(t, wrong), http.StatusConflict, "core.operation.conflict")
 	assertNoReferenceAcceptance(t, h.controller)
 
 	wake := referenceSubmission{"server.provision", "wake-1", runtime.ManagementReferenceWakeRequest(t, backupID)}

@@ -81,6 +81,7 @@ type VerifiedProvisionBackup struct {
 // ProvisionCapacityStore is implemented by the durable store. Capacity is
 // reserved and create is claimed immediately before the provider side effect.
 type ProvisionCapacityStore interface {
+	CheckCapacity(store.CapacityReservation, int, int) error
 	ReserveCapacity(store.CapacityReservation, int, int) (store.CapacityReservation, bool, error)
 	MarkCapacityCreateSent(string) (store.CapacityReservation, error)
 	ObserveCapacity(string, store.CapacityProviderObservation) (store.CapacityReservation, error)
@@ -239,9 +240,7 @@ func (w *ServerProvisionWorkflow) BeforeAdapterDispatch(ctx context.Context, ope
 	if input.ResourceKey != provisionResourceKey(operation.OperationID, operation.RequestFingerprint) {
 		return errors.New("provider create resource key does not match the accepted operation")
 	}
-	reservation := store.CapacityReservation{ProviderAdapterID: request.HostingAdapter, OperationID: operation.OperationID,
-		ServerID: operation.Target.ServerID, EnvironmentID: operation.Target.EnvironmentID, CapacityGroup: profile.CapacityGroup,
-		Provider: profile.Provider, ResourceKey: input.ResourceKey}
+	reservation := provisionCapacityRequest(operation, request, profile)
 	if _, _, err := w.capacity.ReserveCapacity(reservation, profile.CapacityLimit, profile.CapacityGroupLimit); err != nil {
 		return fmt.Errorf("reserve managed server capacity before provider create: %w", err)
 	}
@@ -249,6 +248,13 @@ func (w *ServerProvisionWorkflow) BeforeAdapterDispatch(ctx context.Context, ope
 		return fmt.Errorf("claim one-time provider create dispatch: %w", err)
 	}
 	return nil
+}
+
+// provisionCapacityRequest is the one capacity slot this provision may hold.
+func provisionCapacityRequest(operation store.OperationRecord, request provisionRequest, profile ServerProvisionProfile) store.CapacityReservation {
+	return store.CapacityReservation{ProviderAdapterID: request.HostingAdapter, OperationID: operation.OperationID,
+		ServerID: operation.Target.ServerID, EnvironmentID: operation.Target.EnvironmentID, CapacityGroup: profile.CapacityGroup,
+		Provider: profile.Provider, ResourceKey: provisionResourceKey(operation.OperationID, operation.RequestFingerprint)}
 }
 
 // SecretReferencesForStep sends operation-scoped references only to the

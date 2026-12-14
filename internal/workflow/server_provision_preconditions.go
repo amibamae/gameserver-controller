@@ -67,8 +67,10 @@ func (w *ServerProvisionWorkflow) provisionPreconditionState(ctx context.Context
 // checkProvisionCreate allows the provider create only once, for a server
 // with no instance yet, and after a compatible backup when restoring.
 func (w *ServerProvisionWorkflow) checkProvisionCreate(ctx context.Context, operation store.OperationRecord, server store.LogicalServer, request provisionRequest, step store.OperationStep) error {
+	var profile ServerProvisionProfile
 	if request.RestoreBackup != "" {
-		profile, err := w.profiles.ResolveServerProvision(ctx, server, operation.RequestSnapshot.Parameters)
+		var err error
+		profile, err = w.profiles.ResolveServerProvision(ctx, server, operation.RequestSnapshot.Parameters)
 		if err != nil || !provisionCompatibilitySucceeded(operation, w.schemas, profile) {
 			return errors.New("provider create requires a complete compatible-backup result")
 		}
@@ -77,7 +79,10 @@ func (w *ServerProvisionWorkflow) checkProvisionCreate(ctx context.Context, oper
 	if !initial || len(server.InstanceRef) != 0 || step.Attempt != 0 {
 		return errors.New("provider create requires an unprovisioned logical server")
 	}
-	return w.checkProvisionStagedSources(ctx, operation)
+	if err := w.checkProvisionStagedSources(ctx, operation); err != nil {
+		return err
+	}
+	return w.checkProvisionCapacity(operation, request, profile)
 }
 
 // provisionInstanceRef is the server's instance, or the one the provider

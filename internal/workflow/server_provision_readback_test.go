@@ -333,6 +333,8 @@ func TestProvisionBackupRefusals(t *testing.T) {
 		{"unusable bytes before the restore", provisionRestoreStep, 0, true, unusable, "core.restore.readback_unusable"},
 		{"unusable bytes after a dispatched restore", provisionRestoreStep, 1, true, unusable, ""},
 		{"another failure", provisionRestoreStep, 0, true, errors.New("other"), ""},
+		{"no capacity before the create", provisionCreateStep, 0, true, errProvisionCapacityUnavailable, "core.capacity.unavailable"},
+		{"no capacity after a dispatched create", provisionCreateStep, 1, true, errProvisionCapacityUnavailable, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			operation := p.operation
