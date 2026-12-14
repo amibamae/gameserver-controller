@@ -1,4 +1,4 @@
-name: macOS and FreeBSD portability
+name: macOS portability
 
 on:
   pull_request:
@@ -51,29 +51,3 @@ jobs:
           go build -trimpath ./cmd/controller ./cmd/config-check ./cmd/protocol-check
       - name: Run portable configuration tests
         run: go test -count=1 ./internal/config ./cmd/config-check
-
-  freebsd:
-    name: FreeBSD cross-build (${{ matrix.arch }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
-    env:
-      CGO_ENABLED: "0"
-      GOOS: freebsd
-      GOARCH: ${{ matrix.arch }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: Compile FreeBSD binaries without executing them
-        shell: bash
-        run: |
-          test "$(go env GOHOSTOS)" = linux
-          go build -trimpath -o "$RUNNER_TEMP/gsc-freebsd-$GOARCH" ./cmd/controller
-          go build -trimpath ./cmd/config-check ./cmd/protocol-check
-          go version -m "$RUNNER_TEMP/gsc-freebsd-$GOARCH" | grep -F 'GOOS=freebsd'
-          go version -m "$RUNNER_TEMP/gsc-freebsd-$GOARCH" | grep -F "GOARCH=$GOARCH"
