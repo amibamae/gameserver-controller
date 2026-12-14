@@ -108,6 +108,15 @@ class BridgeConfigRulesTest {
   }
 
   @Test
+  void nonLoopbackBindsRequireMutualTlsInBothFamilies() {
+    for (String host : List.of("192.0.2.1", "2001:db8::1")) {
+      String toml = "[bridge]\nbind = \"" + host + "\"\n" + VALID_BRIDGE
+          + "[routing]\n[security]\nenforce-loopback-bind = false\n[tls]\nenabled = false\n";
+      assertEquals("non-loopback bridge requires mutual TLS", rejection(toml));
+    }
+  }
+
+  @Test
   void securityDefaultsKeepTheLocksOn() {
     // enforce-fallback is off by default: the controller registers the
     // fallback backend at runtime through the bridge API.

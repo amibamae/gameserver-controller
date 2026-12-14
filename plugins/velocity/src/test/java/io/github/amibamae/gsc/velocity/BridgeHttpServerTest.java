@@ -236,20 +236,13 @@ class BridgeHttpServerTest {
   }
 
   @Test
-  void allowsNonLoopbackBindWhenDisabled() throws Exception {
-    // With the lock disabled the 0.0.0.0 address the previous test rejects is
-    // accepted; the server must start and report the address it bound.
+  void refusesNonLoopbackPlaintextEvenWithLoopbackGuardDisabled() {
     BridgeService service = new BridgeService("p", backends, sessions, proxy, clock, () -> {});
     BridgeHttpServer other = new BridgeHttpServer(service, TOKEN.getBytes(StandardCharsets.UTF_8), false, NOPLogger.NOP_LOGGER);
-    try {
-      InetSocketAddress bound = other.start(new InetSocketAddress("0.0.0.0", 0));
-      // The OS may report the bound address as the IPv6 wildcard (::) instead
-      // of 0.0.0.0; both are "bind to all interfaces", so assert the intent:
-      // the server bound somewhere that is NOT a loopback address.
-      assertFalse(bound.getAddress().isLoopbackAddress());
-      assertTrue(bound.getAddress().isAnyLocalAddress());
-    } finally {
-      other.stop();
+    for (String host : List.of("192.0.2.1", "2001:db8::1")) {
+      IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+          () -> other.start(new InetSocketAddress(host, 0)));
+      assertEquals("non-loopback bridge requires mutual TLS", failure.getMessage());
     }
   }
 }
