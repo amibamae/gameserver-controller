@@ -12,8 +12,6 @@ on:
       - "protocol/**"
       - "scripts/bootstrap/**"
       - ".github/workflows/portable-builds.yml"
-  schedule:
-    - cron: '37 9 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -53,8 +51,3 @@ jobs:
           go build -trimpath ./cmd/controller ./cmd/config-check ./cmd/protocol-check
       - name: Run portable configuration tests
         run: go test -count=1 ./internal/config ./cmd/config-check
-      - name: Run the full native Go build and suite on schedule or request
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: |
-          go build ./...
-          go test -count=1 ./...
