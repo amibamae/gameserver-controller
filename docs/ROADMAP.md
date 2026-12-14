@@ -29,6 +29,39 @@ For future releases, build the same reviewed source for both targets, verify the
 
 **Next proof:** Use scripted adapters with the normal running controller and Velocity to get from lobby demand to one fresh simulated Vultr VM, restore of the exact verified world backup, fresh Paper readiness plus Velocity registration and ping, and transfer of only the still-waiting live connections. Concurrent joins share one wake; lost create replies require reconciliation, not another VM. Vultr must not rely on paid standby VMs. Treat Proxmox start of an exact retained guest as a separate test, not as evidence of cloud wake. Keep the always-on lobby out of managed backend cleanup.
 
+**Player lifecycle acceptance tests:** Run the first complete wake offline
+before adding provider rehearsals. Use the
+[Minecraft wake UX cases](MINECRAFT_WAKE_UX.md) and report these separately:
+
+- [ ] **Join during idle retirement.** Exercise a join before shutdown commits
+  and after it has passed the safe stop point. Keep the verified backend
+  available if retirement can be cancelled safely; otherwise hold the new
+  request in the lobby until the previous backend is reconciled. Never
+  transfer to a draining backend or create overlapping world writers.
+- [ ] **Wake again after retirement.** Place a durable in-world marker and
+  change inventory, save, and independently restore-check the exact backup.
+  Retire only the authorized staging VM and confirm it is gone. On the next
+  wake, prove one fresh VM loads that verified version and preserves both
+  changes before transfer. Do not enable automatic production destruction.
+- [ ] **Lobby continuity and bounded retries.** Keep the lobby available if
+  GSC is unavailable or the provider is down. With the normal controller and
+  a scripted provider, drive a hostname join and a switch command into the
+  same cold world. Separately prove a command-only world never wakes on
+  join. Repeated requests share one durable operation; an uncertain create
+  is reconciled, not retried as a new create. Assert a
+  useful player message, no fabricated ETA, and no wrong-world transfer.
+- [ ] **Java and Bedrock entry-route parity.** Test direct Java hostnames
+  first, Java SRV separately, and Bedrock as distinct ingress paths, including
+  direct and console friend-list entry where supported. Run Geyser and
+  Floodgate on the always-on Velocity proxy; Java and Bedrock players use
+  the same lobby and Paper game backends. While the backend is offline,
+  prove both editions can reach the lobby and share a single wake for the
+  same world. Verify Bedrock authentication and the transfer to the same
+  restored Paper world as Java. If a route doesn't convey a reliable
+  configured hostname, send the player to the lobby and use the configured
+  server command rather than guessing the destination. Use staging
+  credentials and don't expose forwarding keys or backend ports.
+
 - [ ] Connect the real hosting, storage, execution, game and integration adapters to the durable runtime and management operations for provision, start, stop, backup, restore and authorized destruction. Reuse existing implementations and in-progress work; distinguish runtime registration from actual workflow integration.
 - [ ] Ensure durably accepted operations cannot be stranded by queue saturation or worker failure. Reconcile waiting and ambiguous outcomes automatically with bounded backoff, resource locking, restart recovery and observable errors. Preserve authorized operator intervention.
 - [ ] Demonstrate the complete reference lifecycle on isolated resources: player joins the lobby; create the exact VM; secure bootstrap and pinned SSH handoff; restore the authoritative world; start Paper; establish fresh readiness and route players; recover a Paper crash on the same healthy VM; safely drain and stop; save and independently verify a fresh backup; destroy only the exact authorized staging VM; confirm provider absence; recreate and restore the latest world.
