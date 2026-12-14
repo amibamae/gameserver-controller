@@ -102,12 +102,26 @@ func storedRestoreBackupRecord(id, version string, server store.LogicalServer) s
 
 func seedStoredRestoreBackup(t *testing.T, operations *store.BoltStore, version string, result json.RawMessage) {
 	t.Helper()
+	seedStoredBackup(t, operations, storedBackupSeed{id: "backup-1", version: version, result: result, proof: 27})
+}
+
+type storedBackupSeed struct {
+	id, version string
+	result      json.RawMessage
+	proof       byte
+}
+
+// seedStoredBackup stores a completed backup of the stopped test server and
+// its stopped -> backing_up -> stopped history, as the backup workflow does.
+func seedStoredBackup(t *testing.T, operations *store.BoltStore, seed storedBackupSeed) {
+	t.Helper()
 	server, err := operations.GetLogicalServer(startTestEnvID, startTestServerID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := storedRestoreBackupRecord("backup-1", version, server.Record)
-	accepted, _, err := operations.AcceptOperation(record, testProof(27), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)})
+	record := storedRestoreBackupRecord(seed.id, seed.version, server.Record)
+	record.IdempotencyKey = "seed-" + seed.id
+	accepted, _, err := operations.AcceptOperation(record, testProof(seed.proof), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,12 +130,14 @@ func seedStoredRestoreBackup(t *testing.T, operations *store.BoltStore, version 
 		t.Fatal(err)
 	}
 	accepted.Record.Status = protocolstate.OperationRunning
-	running, err := operations.UpdateOperation(accepted.Revision, accepted.Record)
+	server.Record.LifecycleState = protocolstate.ServerBackingUp
+	running, backingUp, err := operations.UpdateOperationAndLogicalServer(accepted.Revision, accepted.Record, server.Revision, server.Record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	running.Record.Status, running.Record.Result = protocolstate.OperationSucceeded, result
-	if _, err := operations.UpdateOperation(running.Revision, running.Record); err != nil {
+	running.Record.Status, running.Record.Result = protocolstate.OperationSucceeded, seed.result
+	backingUp.Record.LifecycleState = protocolstate.ServerStopped
+	if _, _, err := operations.UpdateOperationAndLogicalServer(running.Revision, running.Record, backingUp.Revision, backingUp.Record); err != nil {
 		t.Fatal(err)
 	}
 }

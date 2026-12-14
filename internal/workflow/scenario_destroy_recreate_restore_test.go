@@ -36,7 +36,7 @@ import (
 // tests separately exercise a backup produced by ServerBackupWorkflow.
 
 const (
-	scenarioBackupID        = "backup-scenario-offline-001"
+	scenarioBackupID        = destroyTestBackupID
 	scenarioStorageProfile  = "test-storage" // the storage_profile seedStoppedStartTestServer defines
 	scenarioObjectData      = "scenario-world-bytes"
 	scenarioDestroyOp       = "scenario-destroy"
@@ -61,7 +61,7 @@ func newScenarioBackup(t *testing.T) *scenarioBackup {
 	created := time.Now().UTC().Format(time.RFC3339Nano)
 	manifest := mustMarshal(t, map[string]any{"manifest_version": "1", "backup_id": scenarioBackupID, "server_id": startTestServerID,
 		"environment_id": startTestEnvID, "data_generation_id": destroyTestGeneration, "created_at": created,
-		"source_operation_id": "destroy-test-generation", "game": map[string]any{"adapter_id": "game.paper", "name": "Paper", "version": "1.21.4"},
+		"source_operation_id": scenarioBackupID, "game": map[string]any{"adapter_id": "game.paper", "name": "Paper", "version": "1.21.4"},
 		"consistency": map[string]any{"mode": "offline", "evidence": "runtime stopped"},
 		"objects": []any{map[string]any{"object_ref": objectRef, "size_bytes": len(scenarioObjectData),
 			"checksum_algorithm": "sha256", "checksum": hex.EncodeToString(digest[:])}}})

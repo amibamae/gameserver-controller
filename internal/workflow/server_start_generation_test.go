@@ -21,11 +21,11 @@ const staleDestroyBackupError = "resolve verified backup for server.destroy: sto
 // authorize destruction (protocol/lifecycle.md section 6).
 func TestServerStartMakesTheEarlierBackupStaleForDestroy(t *testing.T) {
 	fixture := newRestartGenerationFixture(t)
-	if err := fixture.planDestroy(t); err != nil {
+	if err := fixture.planDestroy(t, "backup-1"); err != nil {
 		t.Fatalf("destroy plan before the start = %v, want the current backup accepted", err)
 	}
 
-	atDispatch := fixture.startAgain(t)
+	atDispatch := fixture.startAgain(t, fixture.base.workflow)
 	if atDispatch.LifecycleState != protocolstate.ServerStarting || atDispatch.DataGenerationStatus != "known" {
 		t.Fatalf("server at start dispatch = %s with %s generation, want starting/known", atDispatch.LifecycleState, atDispatch.DataGenerationStatus)
 	}
@@ -40,9 +40,46 @@ func TestServerStartMakesTheEarlierBackupStaleForDestroy(t *testing.T) {
 	if stopped := fixture.server(t); stopped.LifecycleState != protocolstate.ServerStopped || stopped.DataGenerationID != atDispatch.DataGenerationID {
 		t.Fatalf("stopped server = %s with generation %q, want stopped with %q", stopped.LifecycleState, stopped.DataGenerationID, atDispatch.DataGenerationID)
 	}
-	if err := fixture.planDestroy(t); err == nil || err.Error() != staleDestroyBackupError {
+	if err := fixture.planDestroy(t, "backup-1"); err == nil || err.Error() != staleDestroyBackupError {
 		t.Fatalf("destroy plan with the backup from before the start = %v, want %s", err, staleDestroyBackupError)
 	}
+}
+
+// The controller released with Protocol 1.0.0 kept the generation on start,
+// so the earlier backup and a fresh one carry the same ID. The server's
+// history must still tell them apart, because an upgrade does not rewrite
+// stored servers.
+func TestDestroyRefusesBackupFromBeforeAStartThatKeptTheGeneration(t *testing.T) {
+	fixture := newRestartGenerationFixture(t)
+	fixture.startAgain(t, generationKeepingStart{fixture.base.workflow})
+	fixture.stopAgain(t)
+	stopped := fixture.server(t)
+	if stopped.LifecycleState != protocolstate.ServerStopped || stopped.DataGenerationID != destroyTestGeneration || stopped.DataGenerationStatus != "known" {
+		t.Fatalf("restarted server = %s with %q (%s), want the old code's unchanged known generation", stopped.LifecycleState, stopped.DataGenerationID, stopped.DataGenerationStatus)
+	}
+	const want = restartedSinceBackupError
+	if err := fixture.planDestroy(t, "backup-1"); err == nil || err.Error() != want {
+		t.Fatalf("destroy plan with the backup from before the start = %v, want %s", err, want)
+	}
+
+	fresh := strings.ReplaceAll(string(completedDestroyBackupResult(stopped)), "backup-1", "backup-2")
+	seedStoredBackup(t, fixture.base.store, storedBackupSeed{id: "backup-2", version: fixture.base.schemas.ProtocolVersion(), result: json.RawMessage(fresh), proof: 63})
+	if err := fixture.planDestroy(t, "backup-2"); err != nil {
+		t.Fatalf("destroy plan with a backup from after the start = %v, want it accepted", err)
+	}
+	if err := fixture.planDestroy(t, "backup-1"); err == nil || err.Error() != want {
+		t.Fatalf("destroy plan with the earlier backup after a fresh one = %v, want %s", err, want)
+	}
+}
+
+// generationKeepingStart is server.start in the controller released with
+// Protocol 1.0.0: it commits the same states but leaves the data generation unchanged.
+type generationKeepingStart struct{ *ServerStartWorkflow }
+
+func (w generationKeepingStart) ProjectLifecycle(operation store.OperationRecord, current store.StoredLogicalServer) (store.LogicalServer, bool, error) {
+	next, changed, err := w.ServerStartWorkflow.ProjectLifecycle(operation, current)
+	next.DataGenerationID = current.Record.DataGenerationID
+	return next, changed, err
 }
 
 // The new generation is assigned once, when the start is dispatched. A failed
@@ -153,22 +190,26 @@ func (f restartGenerationFixture) server(t *testing.T) store.LogicalServer {
 	return server.Record
 }
 
-func (f restartGenerationFixture) planDestroy(t *testing.T) error {
+func (f restartGenerationFixture) planDestroy(t *testing.T, backupID string) error {
 	t.Helper()
-	parameters := json.RawMessage(fmt.Sprintf(`{"expected_instance_ref":%s,"backup_profile":%q,"verified_backup_id":"backup-1","approval_id":%q}`,
-		startTestInstance, destroyTestProfile, destroyTestApproval))
-	_, err := f.destroy.BuildPlan(t.Context(), store.OperationRecord{
+	_, err := f.destroy.BuildPlan(t.Context(), f.destroyOperation(backupID))
+	return err
+}
+
+func (f restartGenerationFixture) destroyOperation(backupID string) store.OperationRecord {
+	parameters := json.RawMessage(fmt.Sprintf(`{"expected_instance_ref":%s,"backup_profile":%q,"verified_backup_id":%q,"approval_id":%q}`,
+		startTestInstance, destroyTestProfile, backupID, destroyTestApproval))
+	return store.OperationRecord{
 		OperationID: "destroy-again", OperationType: "server.destroy", ProtocolVersion: f.base.schemas.ProtocolVersion(),
 		Target:  store.OperationTarget{ServerID: startTestServerID, EnvironmentID: startTestEnvID, InstanceRef: json.RawMessage(startTestInstance)},
 		ActorID: "operator-1", IdempotencyKey: "destroy-again-key", RequestFingerprint: "sha256:" + strings.Repeat("a", 64),
 		RequestSnapshot: store.RequestSnapshot{OperationType: "server.destroy", Parameters: parameters},
-	})
-	return err
+	}
 }
 
 // startAgain runs a second server.start to success and returns the server as
 // stored at the moment the execution adapter received the start.
-func (f restartGenerationFixture) startAgain(t *testing.T) store.LogicalServer {
+func (f restartGenerationFixture) startAgain(t *testing.T, definition Definition) store.LogicalServer {
 	t.Helper()
 	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	f.script(t, f.base.hosting, "hosting.instance.inspect", fmt.Sprintf(`{"instance_ref":%s,"state":"active","observed_at":%q}`, startTestInstance, observedAt))
@@ -180,7 +221,7 @@ func (f restartGenerationFixture) startAgain(t *testing.T) store.LogicalServer {
 	operation.Steps = nil
 	f.accept(t, &operation, "start-again", f.base.workflow, 61)
 	var atDispatch *store.LogicalServer
-	engine := f.startEngine(t, func() {
+	engine := f.startEngine(t, definition, func() {
 		server := f.server(t)
 		atDispatch = &server
 	})
@@ -244,7 +285,7 @@ func (f restartGenerationFixture) accept(t *testing.T, operation *store.Operatio
 
 // startEngine runs server.start over the fixture's adapters and calls
 // onStart when the execution adapter receives the runtime start.
-func (f restartGenerationFixture) startEngine(t *testing.T, onStart func()) *Engine {
+func (f restartGenerationFixture) startEngine(t *testing.T, definition Definition, onStart func()) *Engine {
 	t.Helper()
 	registry, err := adapter.NewRegistry(f.base.schemas)
 	if err != nil {
@@ -256,7 +297,7 @@ func (f restartGenerationFixture) startEngine(t *testing.T, onStart func()) *Eng
 		}
 	}
 	definitions := NewDefinitions()
-	if err := definitions.Register("server.start", f.base.workflow); err != nil {
+	if err := definitions.Register("server.start", definition); err != nil {
 		t.Fatal(err)
 	}
 	engine, err := NewEngine(f.base.store, registry, f.base.schemas, definitions, &testResumeAuthorizer{}, time.Minute, 3)
