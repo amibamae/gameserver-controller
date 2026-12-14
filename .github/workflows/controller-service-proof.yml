@@ -1,8 +1,12 @@
 name: Disposable Debian controller service proof
 
 on:
-  push:
-    branches: [dot/controller-service-proof]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/controller-service-proof.yml'
+      - 'scripts/service-smoke/debian-*.sh'
+      - 'cmd/controller/service_smoke_test.go'
   workflow_dispatch:
 
 permissions:
