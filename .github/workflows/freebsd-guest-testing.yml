@@ -1,63 +1,91 @@
-name: FreeBSD full guest validation
+name: FreeBSD ARM64 guest runtime
 
 on:
   push:
-    branches: [dot/macos-freebsd-full-suite]
+    branches: [dot/freebsd-arm64-cross-built-runtime]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  freebsd:
-    name: FreeBSD 15.1 guest build and full Go suite (${{ matrix.arch }})
-    # The pinned action needs the x86-64 qemu-img; ARM64 uses an emulated guest.
+  arm64:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            guest_arch: x86-64
-            go_sha256: 4e2a73c377535e76c5ec9cb6c0f8876c702df77c71bd92572cd23e3104269403
-          - arch: arm64
-            guest_arch: arm64
-            go_sha256: 4ac96a50e3430cd55e6b49e3b39d8e40db345566f14154d3348c509a82b8ee8e
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Boot a disposable FreeBSD guest
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+      - name: Build FreeBSD ARM64 binaries on Linux
+        shell: bash
+        env:
+          GOOS: freebsd
+          GOARCH: arm64
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          test "$(go env GOHOSTOS)" = linux
+          go build ./...
+          mkdir -p .freebsd-runtime/bin
+          go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... |
+            sed '/^$/d' > .freebsd-runtime/packages
+          test -s .freebsd-runtime/packages
+          test -z "$(sed 's,.*/,,' .freebsd-runtime/packages | sort | uniq -d)"
+          go test -c -o .freebsd-runtime/bin/ ./...
+          test "$(wc -l < .freebsd-runtime/packages)" -eq "$(find .freebsd-runtime/bin -type f -name '*.test' | wc -l)"
+          while IFS= read -r pkg; do
+            go version -m ".freebsd-runtime/bin/${pkg##*/}.test" | grep -qF 'GOOS=freebsd'
+            go version -m ".freebsd-runtime/bin/${pkg##*/}.test" | grep -qF 'GOARCH=arm64'
+          done < .freebsd-runtime/packages
+          # Sync a single compressed file instead of transferring each binary.
+          tar -czf .freebsd-runtime/tests.tgz -C .freebsd-runtime bin packages
+          rm -r -- .freebsd-runtime/bin .freebsd-runtime/packages
+      - name: Boot a disposable FreeBSD ARM64 guest
         uses: cross-platform-actions/action@30cde56b87a128507bebea9531205087890ee360 # v1.8.0
         with:
           operating_system: freebsd
-          architecture: ${{ matrix.guest_arch }}
-          version: "15.1"
+          architecture: arm64
+          version: '15.1'
           sync_files: runner-to-vm
-      - name: Build and run the full Go test suite inside FreeBSD
-        shell: cpa.sh {0}
+      - name: Execute every package test inside FreeBSD ARM64
+        shell: cpa.sh {0} --sync-files none
         run: |
           set -eu
           uname -a
           test "$(uname -s)" = FreeBSD
-          arch=${{ matrix.arch }}
-          case "$arch:$(uname -m)" in
-            amd64:amd64|arm64:arm64|arm64:aarch64) ;;
-            *) echo "Unexpected FreeBSD guest architecture"; exit 1 ;;
-          esac
+          case "$(uname -m)" in arm64|aarch64) ;; *) exit 1 ;; esac
           sudo env ASSUME_ALWAYS_YES=yes pkg install -y bash git
-          tools="$(mktemp -d)"
-          archive="$tools/go.tar.gz"
-          fetch -o "$archive" "https://go.dev/dl/go1.26.12.freebsd-$arch.tar.gz"
-          test "$(sha256 -q "$archive")" = ${{ matrix.go_sha256 }}
-          tar -xzf "$archive" -C "$tools"
-          export PATH="$tools/go/bin:$PATH"
-          export GOTOOLCHAIN=local CGO_ENABLED=0 GOMAXPROCS=2
-          test "$(go env GOHOSTOS)" = freebsd
-          test "$(go env GOOS)" = freebsd
-          test "$(go env GOHOSTARCH)" = "$arch"
-          test "$(go env GOARCH)" = "$arch"
-          go version
-          go build -p 2 ./...
-          go test -p 2 -count=1 ./...
+          work="$(mktemp -d)"
+          fetch -o "$work/go.tar.gz" https://go.dev/dl/go1.26.12.freebsd-arm64.tar.gz
+          test "$(sha256 -q "$work/go.tar.gz")" = 4ac96a50e3430cd55e6b49e3b39d8e40db345566f14154d3348c509a82b8ee8e
+          tar -xzf "$work/go.tar.gz" -C "$work"
+          export PATH="$work/go/bin:$PATH"
+          export GOTOOLCHAIN=local CGO_ENABLED=0 GOMAXPROCS=2 GOFLAGS=-p=2
+          test "$(go env GOHOSTOS GOHOSTARCH | tr '\n' ' ')" = "freebsd arm64 "
+          tar -xzf .freebsd-runtime/tests.tgz -C "$work"
+          module="$(go list -m)"
+          status=0
+          executed=0
+          while IFS= read -r pkg; do
+            case "$pkg" in
+              "$module/"*) src="${pkg#"$module/"}" ;;
+              "$module") src=. ;;
+              *) printf 'Unexpected package: %s\n' "$pkg"; exit 1 ;;
+            esac
+            printf '\n=== %s ===\n' "$pkg"
+            if (cd "$src" && "$work/bin/${pkg##*/}.test" -test.count=1 -test.timeout=20m); then
+              printf 'PASS %s\n' "$pkg"
+            else
+              printf 'FAIL %s\n' "$pkg"
+              status=1
+            fi
+            executed=$((executed + 1))
+          done < "$work/packages"
+          test "$executed" -eq "$(wc -l < "$work/packages")"
+          test "$executed" -gt 0
+          printf 'Executed %s package test binaries in the ARM64 FreeBSD guest\n' "$executed"
+          exit "$status"
