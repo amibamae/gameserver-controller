@@ -35,7 +35,11 @@ func (w *ServerProvisionWorkflow) BuildPlan(ctx context.Context, operation store
 	if err := w.verifyProvisionReadinessSet(plan); err != nil {
 		return nil, err
 	}
-	return provisionPlanSteps(requirements, capabilities, provisionStepInputs(plan))
+	steps, err := provisionPlanSteps(requirements, capabilities, provisionStepInputs(plan))
+	if err != nil {
+		return nil, err
+	}
+	return w.insertProvisionReadbacks(plan, steps)
 }
 
 // provisionPlan is what BuildPlan resolves before pinning capabilities and

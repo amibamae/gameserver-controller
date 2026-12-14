@@ -7,6 +7,10 @@ package config
 type ReferenceRestore struct {
 	CompatibilityCheckIDs []string `yaml:"compatibility_check_ids"`
 	RestoreCheckIDs       []string `yaml:"restore_check_ids"`
+	// ProvisionFromBackup lets server.provision restore a destroyed server's
+	// last verified backup onto a fresh host. It is off by default and allowed
+	// only in a staging or testing environment.
+	ProvisionFromBackup bool `yaml:"provision_from_backup,omitempty"`
 }
 
 func validateReferenceRestore(problems *[]string, label string, profile *ReferenceLifecycle) {
@@ -16,6 +20,16 @@ func validateReferenceRestore(problems *[]string, label string, profile *Referen
 	requireConfig(problems, profile.Backup != nil, label+".restore requires backup")
 	validateReferenceCheckIDs(problems, label+".restore.compatibility_check_ids", profile.Restore.CompatibilityCheckIDs)
 	validateReferenceCheckIDs(problems, label+".restore.restore_check_ids", profile.Restore.RestoreCheckIDs)
+}
+
+// validateProvisionFromBackup keeps provision-time restore out of production.
+func validateProvisionFromBackup(problems *[]string, label string, server ServerProfile, environment Environment) {
+	reference := server.Lifecycle.Reference
+	if reference == nil || reference.Restore == nil || !reference.Restore.ProvisionFromBackup {
+		return
+	}
+	requireConfig(problems, environment.Classification == "staging" || environment.Classification == "testing",
+		label+".lifecycle.reference.restore.provision_from_backup requires a staging or testing environment")
 }
 
 func validateReferenceCheckIDs(problems *[]string, label string, ids []string) {

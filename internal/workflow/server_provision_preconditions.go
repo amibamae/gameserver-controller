@@ -14,6 +14,9 @@ func (w *ServerProvisionWorkflow) CheckPreconditions(ctx context.Context, operat
 	if err != nil {
 		return err
 	}
+	if isRestoreReadback(step) {
+		return w.checkProvisionReadback(ctx, operation, server, request, step)
+	}
 	switch step.StepID {
 	case provisionCompatibilityStep:
 		if request.RestoreBackup == "" {
@@ -74,7 +77,7 @@ func (w *ServerProvisionWorkflow) checkProvisionCreate(ctx context.Context, oper
 	if !initial || len(server.InstanceRef) != 0 || step.Attempt != 0 {
 		return errors.New("provider create requires an unprovisioned logical server")
 	}
-	return nil
+	return w.checkProvisionStagedSources(ctx, operation)
 }
 
 // provisionInstanceRef is the server's instance, or the one the provider
@@ -153,7 +156,10 @@ var provisionPrerequisites = map[string]func(provisionPrerequisiteCheck) error{
 		profile, err := c.workflow.profiles.ResolveServerProvision(c.ctx, c.server, c.operation.RequestSnapshot.Parameters)
 		ok := err == nil && c.installVerified(profile) &&
 			provisionCompatibilitySucceeded(c.operation, c.workflow.schemas, profile)
-		return requirePrerequisite(ok, "backup restore requires verified installation and a compatible exact backup")
+		if !ok {
+			return errors.New("backup restore requires verified installation and a compatible exact backup")
+		}
+		return c.workflow.checkProvisionStagedSources(c.ctx, c.operation)
 	},
 	provisionRestoreInspectStep: func(c provisionPrerequisiteCheck) error {
 		return requirePrerequisite(c.succeeded(provisionRestoreStep), "restore inspection requires the recorded restore call")

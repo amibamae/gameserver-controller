@@ -155,10 +155,18 @@ func (p *referenceProvider) checkCompatibility(_ adapter.RequestContext, input r
 		"check_results": referenceCheckResults(input, "compatible", now)}, nil
 }
 
-// restoreWorld requires a stopped unit and the exact backed-up bytes, then
+// requireNoRunningUnit accepts a fresh VM that has no unit yet.
+func (p *referenceProvider) requireNoRunningUnit() error {
+	if !referenceFileExists(p.directory, filepath.Base(p.unitPath())) {
+		return nil
+	}
+	return p.requireStoppedUnit()
+}
+
+// restoreWorld refuses a running unit, requires the exact backed-up bytes, then
 // records the restored world and the output restore.inspect reports.
 func (p *referenceProvider) restoreWorld(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
-	if err := p.requireStoppedUnit(); err != nil {
+	if err := p.requireNoRunningUnit(); err != nil {
 		return nil, err
 	}
 	data, err := readReferenceStream(ctx)

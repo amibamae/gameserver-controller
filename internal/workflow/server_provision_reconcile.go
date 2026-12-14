@@ -13,6 +13,10 @@ func (w *ServerProvisionWorkflow) Reconcile(ctx context.Context, operation store
 	if ctx == nil || operation.OperationType != "server.provision" {
 		return Resolution{State: ResolutionNeedsOperator}, nil
 	}
+	if isRestoreReadback(step) {
+		// Reading the same immutable object again changes nothing.
+		return Resolution{State: ResolutionSafeToRetry}, nil
+	}
 	switch step.StepID {
 	case provisionCreateStep:
 		return w.reconcileCreate(ctx, operation, step)

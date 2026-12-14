@@ -71,10 +71,17 @@ func (b *FileServerBackupTransferBroker) OpenRestoreReadback(ctx context.Context
 }
 
 func restoreReadbackStep(operation store.OperationRecord, step store.OperationStep, expected ServerBackupStreamExpectation, status protocolstate.StepStatus) bool {
-	if operation.OperationType != "server.restore" || operation.OperationID == "" || step.CapabilityName != "storage.object.get" {
+	if !restoresBackupObjects(operation.OperationType) || operation.OperationID == "" || step.CapabilityName != "storage.object.get" {
 		return false
 	}
 	return streamAttempt(step, status) && verifiableExpectation(expected) && isSHA256(expected.SHA256) && expected.DataSetID == step.StepID
+}
+
+// restoresBackupObjects reports whether an operation type may stage the
+// objects of an existing backup: a restore, or a provision from a selected
+// backup.
+func restoresBackupObjects(operationType string) bool {
+	return operationType == "server.restore" || operationType == "server.provision"
 }
 
 func restoreReadbackResultMatches(input, output json.RawMessage, expected ServerBackupStreamExpectation) bool {

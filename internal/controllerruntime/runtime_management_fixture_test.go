@@ -100,8 +100,20 @@ func (f ManagementReferenceFixture) RemoveCompletedOperation(t *testing.T, id st
 // The streamed backup and restore transfers need Linux.
 func (f ManagementReferenceFixture) OpenFullLifecycle(t *testing.T) (*Runtime, string) {
 	t.Helper()
+	return f.openWithRestore(t, referenceRestoreYAML)
+}
+
+// OpenWakeable is OpenFullLifecycle for a server that has opted in to
+// restoring its own verified backup while server.provision replaces it.
+func (f ManagementReferenceFixture) OpenWakeable(t *testing.T) (*Runtime, string) {
+	t.Helper()
+	return f.openWithRestore(t, referenceProvisionRestoreYAML)
+}
+
+func (f ManagementReferenceFixture) openWithRestore(t *testing.T, restoreYAML string) (*Runtime, string) {
+	t.Helper()
 	requireReferenceLocalStreams(t)
-	text := f.f.backupConfigText(t, privateReferenceStreamRoot(t)) + referenceRestoreYAML + referenceAllowDestroyYAML
+	text := f.f.backupConfigText(t, privateReferenceStreamRoot(t)) + restoreYAML + referenceAllowDestroyYAML
 	return f.f.openConfig(t, text), text
 }
 
@@ -129,6 +141,21 @@ func ManagementReferenceRestoreRequest(t *testing.T, backupID, approvalID string
 func ManagementReferenceDestroyRequest(t *testing.T, backupID, approvalID string) json.RawMessage {
 	t.Helper()
 	return referenceJSON(t, referenceDocument{"operation_type": "server.destroy", "parameters": referenceDestroyRequest(backupID, approvalID)})
+}
+
+// ManagementReferenceWakeRequest provisions a fresh VM for the destroyed
+// reference server and restores exactly this backup onto it.
+func ManagementReferenceWakeRequest(t *testing.T, backupID string) json.RawMessage {
+	t.Helper()
+	parameters := referenceProvisionRequest()
+	parameters["restore_backup_id"] = backupID
+	return referenceJSON(t, referenceDocument{"operation_type": "server.provision", "parameters": parameters})
+}
+
+// AssertRestoredWorld checks the exact bytes the game adapter restored.
+func (f ManagementReferenceFixture) AssertRestoredWorld(t *testing.T) {
+	t.Helper()
+	assertReferenceRestoredBytes(t, f.f.dir)
 }
 
 // OpenManagementReferenceWithHeldCreate starts the same process fixture used

@@ -145,7 +145,7 @@ A relative `path` resolves against the configuration file's directory. Built-in 
 - A request names `expected_instance_ref`, `verified_backup_id`, `backup_profile` and `approval_id`. `backup_profile` is the server's storage adapter ID. The backup must be a completed offline `server.backup` of the current instance and data generation, and the server must not have been started since that backup, even by a start that failed. With `wasabi.require_version_ids`, every backup object must carry a version ID.
 - `approval_id` names an approval granted locally with `controller-setup approvals grant` for this exact plan: the server, its current instance and data generation, the backup and its storage profile. Planning refuses a request without a matching approval before any adapter call. The controller checks the approval again immediately before the provider call and binds it to the operation, so no other operation can use it.
 - The server must be stopped or failed. Submit and replay need the `server.destroy` scope for the logical server ID and its environment.
-- Destroy is final for a reference profile in 1.0.0. The workflow re-provisions a destroyed server only when that provision restores a verified backup, and a reference profile does not offer provision-time restore. So the controller refuses `server.provision` for a destroyed reference server, with or without `restore_backup_id`, before any adapter call. Keep the verified backup: it is the server's data after destroy.
+- Destroy is final for a reference profile in 1.0.0 unless a staging or testing server opts in to [provisioning from a backup](#provision-a-destroyed-server-from-its-backup). The workflow re-provisions a destroyed server only when that provision restores a verified backup. Without the option, the controller refuses `server.provision` for a destroyed reference server, with or without `restore_backup_id`, before any adapter call. Keep the verified backup: it is the server's data after destroy.
 
 ### Reference restore
 
@@ -166,6 +166,26 @@ A relative `path` resolves against the configuration file's directory. Built-in 
 - The controller reads each backup object back with `storage.object.get` into private staging, using only the read-scoped storage references, and streams it to `game.restore`. With `wasabi.require_version_ids`, every backup object must carry a version ID.
 - The profile never claims the target data is empty, so every request sets `replace_existing_data: true` and names an `approval_id`. The approval is granted locally with `controller-setup approvals grant` for this exact plan: the server, its current instance and data generation, and the backup. Planning refuses a request without a matching approval before any adapter call. The controller checks the approval again immediately before `game.restore` and binds it to the operation, so no other operation can use it. If the approval was revoked or expired after planning, the operation moves to `needs_operator` with `core.safety.precondition_unmet` before any write.
 - The server must be stopped or failed. `start_after_restore: true` starts the unit and runs the provision readiness checks afterwards. Submit and replay need the `server.restore` scope for the logical server ID and its environment.
+
+### Provision a destroyed server from its backup
+
+A staging or testing server can opt in to replacing its destroyed instance with a fresh one that holds its last backup. The option is off by default, and configuration validation refuses it in a production environment:
+
+```yaml
+        restore:
+          compatibility_check_ids: [paper.world-format]
+          restore_check_ids: [paper.level-dat]
+          provision_from_backup: true
+```
+
+- Send `server.provision` with `restore_backup_id`, the operation ID of the `server.backup` to restore. The controller never picks a backup itself, and a destroyed server cannot be provisioned without one. Submit and replay need only the `server.provision` scope. No approval is used.
+- The backup must be a completed, verified `server.backup` of this exact server and environment, hold the data generation the server had when it was destroyed, and have no later start. This request therefore cannot roll a world back; an older backup needs an approved `server.restore`.
+- Before the provider create, the controller checks compatibility and reads every backup object, by its exact version when it has one, into private staging. It verifies the recorded size and SHA-256. If a read or check is refused, the operation fails, the server stays `destroyed`, no capacity is reserved, and a new request can try again.
+- The server then moves through `provisioning`, `preparing`, `restoring`, `starting` and `validating` to `ready`. The game's unit is started only after `game.restore` reports every configured check passed. The restored world gets a new data generation ID.
+- A lost provider create reply is reconciled by the same resource key as any other provision. It is never sent twice.
+- `controller.backup_staging.artifact_lifetime` must be longer than the whole time from reading the backup to restoring it, including the instance boot and bootstrap. If the staged bytes expire first, the operation fails with `core.restore.readback_unusable` after the instance exists.
+- If the operation fails after the instance was created, the server is `failed`, and the instance and its capacity stay. The controller neither deletes the instance nor provisions another one.
+- Turning the option off while such an operation is unfinished suspends that operation.
 
 ### Signed release manifest
 

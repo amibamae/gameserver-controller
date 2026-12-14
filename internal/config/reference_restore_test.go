@@ -22,6 +22,38 @@ func TestParseReferenceRestore(t *testing.T) {
 	}
 }
 
+func TestProvisionFromBackupIsAnExplicitTestEnvironmentOption(t *testing.T) {
+	const option = "          provision_from_backup: true\n"
+	const refused = "lifecycle.reference.restore.provision_from_backup requires a staging or testing environment"
+	withRestore := referenceBackupConfig(backupStagingYAML) + referenceRestoreYAML
+	for _, tc := range []struct {
+		name, classification, option, want string
+		enabled                            bool
+	}{
+		{"off by default", "staging", "", "", false},
+		{"staging", "staging", option, "", true},
+		{"testing", "testing", option, "", true},
+		{"production", "production", option, refused, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := strings.Replace(withRestore, "classification: staging", "classification: "+tc.classification, 1) + tc.option
+			parsed, err := Parse(strings.NewReader(input))
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("Parse error = %v, want %q", err, tc.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := parsed.Servers[1].Lifecycle.Reference.Restore.ProvisionFromBackup; got != tc.enabled {
+				t.Fatalf("provision_from_backup = %v, want %v", got, tc.enabled)
+			}
+		})
+	}
+}
+
 func TestValidateRejectsInvalidReferenceRestore(t *testing.T) {
 	const label = "lifecycle.reference.restore"
 	withBackup := referenceBackupConfig(backupStagingYAML) + referenceRestoreYAML
