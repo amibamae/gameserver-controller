@@ -343,12 +343,51 @@ velocity:
 
 The same strict rules apply as for the main file: unknown fields are rejected, and an adapter ID may appear only once across all files. For safety, each file must be a regular file (not a symlink), at most 1 MiB, and not writable by group or others. File names must use lower-case letters, digits, dots, dashes, or underscores. Other files in the directory, such as editor backups, are ignored. `controller-setup install` installs each of these profiles as its own file in the installed `adapters.d` directory.
 
+### Velocity bridge mutual TLS
+
+The loopback HTTP example above applies when the bridge also runs locally
+with TLS explicitly disabled. Keep the plugin's loopback guard enabled for
+that setup. For HTTPS with mutual TLS, supply these three systemd credentials
+in the Velocity profile alongside `bridge_token`:
+
+```yaml
+# Additional entries under secret_refs in the Velocity profile
+bridge_client_cert:
+  secret_ref: systemd-credential://velocity-bridge-client-cert
+  purpose: Controller client certificate chain in PEM
+bridge_client_key:
+  secret_ref: systemd-credential://velocity-bridge-client-key
+  purpose: Matching controller private key in PEM
+bridge_server_ca:
+  secret_ref: systemd-credential://velocity-bridge-server-ca
+  purpose: CA bundle for the Velocity bridge server certificate in PEM
+```
+
+For a bridge on another host, these credentials and an HTTPS `bridge_url`
+are required. Use the bridge's private address, for example
+`https://bridge.staging.example:25580` or `https://[2001:db8::20]:25580`.
+The server certificate must cover the URL's DNS name or IP address. The
+controller verifies the bridge against `bridge_server_ca` and sends the
+bearer token only after the peer requests its client certificate. The
+bridge requires a certificate chain for TLS client authentication signed by
+the CA configured in its `tls.controller-ca-file`. Scope that CA, the controller
+identity, and the bearer token to the intended environment. The bridge still
+requires the bearer token.
+
+On the proxy, set `bridge.bind` to the approved private interface address
+and disable `security.enforce-loopback-bind` only for off-host use. The
+plugin requires TLS on that bind. Restrict both IPv4 and IPv6 ingress to the
+authorized controller and exclude the bridge from public Velocity ingress.
+Keep the client private key in the controller's systemd credential store.
+Restart the affected controller or proxy after rotating its loaded TLS
+material. See the [bridge transport requirements](PROXY_BRIDGE_API.md#transport-and-authentication).
+
 ### Adapter implementations
 
 An adapter profile may set `implementation` to tell the controller runtime to start it. Without `implementation`, the profile is declared for cross-reference checks only and the runtime does not start it. Each implementation's settings go in a block named after it (`wasabi:`, `velocity:`, and so on), and a profile may not carry another implementation's block.
 
 - `implementation: wasabi` builds the built-in Wasabi storage adapter (category `storage` only). The `wasabi:` block holds non-secret settings, and `secret_refs` must define exactly `access_key_id` and `secret_access_key`. A server that uses this adapter must be in the same environment as `wasabi.environment_id`. See [the Wasabi adapter](WASABI_STORAGE_ADAPTER.md) for the meaning of each field.
-- `implementation: velocity` builds the built-in Velocity proxy adapter (category `integration`). The `velocity:` block names the `environment_id`, the `bridge_url` of the [proxy bridge](PROXY_BRIDGE_API.md) (`https`, or plain `http` only to a loopback address), the `proxy_instance_id` the bridge must report, and an optional request `timeout` (at most 2m). `secret_refs` must define exactly `bridge_token`. At startup the controller checks the bridge's identity: a different instance or API version stops startup; an unreachable bridge does not, but every proxy call is refused until the check passes. Backends come from the network profiles of the servers routed through this proxy. An `instance_ip` backend looks its IP up from Vultr using the `api_token` secret ref of the server's hosting profile; without one, the lookup fails and that backend cannot be registered.
+- `implementation: velocity` builds the built-in Velocity proxy adapter (category `integration`). The `velocity:` block names the `environment_id`, the `bridge_url` of the [proxy bridge](PROXY_BRIDGE_API.md), the `proxy_instance_id` the bridge must report, and an optional request `timeout` (at most 2m). Every profile needs `bridge_token`. Off-host bridges also need the [mutual TLS credentials](#velocity-bridge-mutual-tls). At startup the controller checks the bridge's identity: a different instance or API version stops startup; an unreachable bridge does not, but every proxy call is refused until the check passes. Backends come from the network profiles of the servers routed through this proxy. An `instance_ip` backend looks its IP up from Vultr using the `api_token` secret ref of the server's hosting profile; without one, the lookup fails and that backend cannot be registered.
 - `implementation: cloudflare` builds the built-in Cloudflare DNS adapter (category `integration`) for one zone. The `cloudflare:` block names the `environment_id`, the 32-character `zone_id`, and the `zone_name`. `secret_refs` must define exactly `api_token` (a token scoped to DNS edit for that zone). The records it may change are derived from network profiles: each hostname backend's name (`backend_address`), and each `direct_dns` join name (`direct_join` and `fallback`, with `fallback_records`). A Cloudflare profile that no network profile uses is rejected.
 - `implementation: vultr` builds the built-in read-only Vultr hosting adapter (category `hosting`). The `vultr:` block names the `environment_id`, and `secret_refs` must define exactly `api_token`. A Vultr profile serves one environment, so servers in different environments need separate hosting profiles. It implements only `hosting.instance.inspect` and `hosting.instance.find_by_resource_key`; it cannot create or change instances. See [the Vultr adapter status](VULTR_ADAPTER_PROGRESS.md).
 - `implementation: webhook`, `smtp`, and `ntfy` build operator notifiers (category `integration`). See "Proxy monitoring and notifications" below.

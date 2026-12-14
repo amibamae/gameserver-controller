@@ -2,7 +2,7 @@
 
 A Velocity plugin that lets the gameserver controller manage backend
 servers and move players. It serves the
-[proxy bridge API](../../docs/PROXY_BRIDGE_API.md) on a loopback port, which
+[proxy bridge API](../../docs/PROXY_BRIDGE_API.md) on a loopback port by default, which
 the controller's Velocity integration adapter (`internal/velocityproxy`)
 calls. Other tools can use the same API.
 
@@ -63,6 +63,8 @@ health check passes.
    list the controller-managed backends in `routing.join-backends`, and set
    `routing.fallback` to a server from `velocity.toml`. Restart the proxy.
 
-The bridge refuses to start if the token file is readable by other users,
-if `bind` is not a loopback address, or if the fallback is not a
-`velocity.toml` server.
+The default security settings require an owner-only token file and a loopback
+bind. Off-host access requires a private bind, explicit opt-in to that bind,
+mutual TLS, and a firewall restricted to the authorized controller. The
+bearer token is still required. See the
+[controller mutual TLS configuration](../../docs/CONFIGURATION.md#velocity-bridge-mutual-tls).

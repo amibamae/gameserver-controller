@@ -57,6 +57,7 @@ final class BridgeHttpServer {
     if (enforceLoopback && (address.getAddress() == null || !address.getAddress().isLoopbackAddress())) {
       throw new IllegalArgumentException("bridge must bind to a loopback address");
     }
+    BridgeConfig.requireOffHostTls(address.getAddress(), tlsContext != null);
     server = createServer(address);
     executor = Executors.newFixedThreadPool(4, runnable -> {
       Thread thread = new Thread(runnable, "gsc-bridge-http");

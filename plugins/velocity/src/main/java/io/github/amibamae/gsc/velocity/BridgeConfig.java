@@ -70,9 +70,18 @@ record BridgeConfig(
     long interval = bounded(routing, "auto-move-interval-seconds", 5L, 1, 300, "routing.auto-move-interval-seconds must be between 1 and 300");
     AutoMover.Settings autoMove = new AutoMover.Settings(routing.getBoolean("auto-move", true), (int) batch,
         Duration.ofSeconds(interval), AutoMover.Settings.DEFAULT.retryAfter());
+    Tls tls = parseTls(toml);
+    requireOffHostTls(bind, tls.enabled());
     return new BridgeConfig(bind, (int) port, Path.of(tokenFile), instance, join, forced, fallback,
         routing.getBoolean("fallback-on-kick", true), Duration.ofSeconds(health), autoMove,
-        enforceTokenPermissions, enforceLoopbackBind, enforceFallback, parseTls(toml));
+        enforceTokenPermissions, enforceLoopbackBind, enforceFallback, tls);
+  }
+
+  /** Disabling the loopback guard never permits plaintext on a non-loopback bind. */
+  static void requireOffHostTls(InetAddress address, boolean tlsEnabled) {
+    if (!tlsEnabled && (address == null || !address.isLoopbackAddress())) {
+      throw new IllegalArgumentException("non-loopback bridge requires mutual TLS");
+    }
   }
 
   /**
