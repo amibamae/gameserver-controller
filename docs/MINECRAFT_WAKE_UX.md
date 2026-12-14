@@ -87,6 +87,22 @@ the new VM to respond**, or **Taking longer than usual · setting up secure
 access**. If the cause is unclear, report only the current
 verified phase or the generic delay. Send another update only if the
 phase or outcome changes; do not expose raw provider errors or logs.
+Use these extra messages only when there is a real wait, rather than
+adding a chat line to every wake:
+
+- **Waiting for a server slot…** The wake is actually queued behind a
+  capacity limit and hasn't requested a VM. If admission was rejected
+  and there's no queue, say it could not start instead of claiming it is queued.
+- **Preparing Minecraft and plugins…** The VM is up and bootstrap is still
+  installing or verifying the pinned software. Use **Minecraft is still
+  loading the world…** once Paper has started but isn't ready, and
+  **Checking the connection…** if Paper is ready and the proxy check is pending.
+- **Checking whether the server was created…** A dispatched create has an
+  uncertain outcome. GSC is reconciling the original request without
+  sending another create. If it needs operator intervention, remove the
+  ETA and say **This world needs an operator’s help. You can keep playing
+  here.** This isn't an instruction to retry or to clean up a VM.
+
 Report the failure plainly if the restore or readiness check
 fails and leave the player in the lobby or on their current backend.
 Do not send them into an empty replacement world.
@@ -144,6 +160,9 @@ isolated Paper restore and an explicitly approved provider test.
   hasn't responded, and make no attribution when the evidence is unclear.
   Verify secure-access, download, restore, and Minecraft readiness messages
   follow the observed phase and never contain keys or raw diagnostics.
+  Distinguish queued capacity from refused admission, software preparation
+  from a Paper readiness wait, and reconciliation from a wait that requires
+  an operator. Operator intervention clears the ETA.
   Cancelling or losing readiness before dispatch prevents that transfer.
 - One player can cancel without affecting other waiters. The last waiter
   cancelling before dispatch yields zero create calls. A new request
