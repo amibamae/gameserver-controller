@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -69,15 +70,26 @@ func processConfig(profile config.AdapterProfile, options Options) adapterproces
 	}
 }
 
+func isProcessExecutable(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		// Windows does not expose Unix execute bits. Require the configured
+		// native executable's exact filename rather than resolving a script.
+		return strings.EqualFold(filepath.Ext(path), ".exe")
+	}
+	return info.Mode().Perm()&0o111 != 0
+}
+
 func init() {
 	registerAdapter(config.Implementation{
 		Name:        "process",
 		NewSettings: func() config.ImplementationSettings { return &ProcessSettings{} },
 	}, adapterBuilder{
 		check: func(b adapterBuild) error {
-			path := processConfig(b.profile, b.options).Path
-			info, err := os.Stat(path)
-			if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			if !isProcessExecutable(processConfig(b.profile, b.options).Path) {
 				return errors.New("process.path is not an executable file")
 			}
 			return nil
