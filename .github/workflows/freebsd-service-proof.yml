@@ -1,0 +1,60 @@
+name: Disposable FreeBSD controller service proof
+
+on:
+  push:
+    branches: [dot/freebsd-service-proof]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rc:
+    name: FreeBSD 15.1 rc.d reboot and durable state (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, guest_arch: x86-64}
+          - {arch: arm64, guest_arch: arm64}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build FreeBSD controller and service fixture on Linux
+        env:
+          GOOS: freebsd
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p .freebsd-service-fixture
+          go build -o .freebsd-service-fixture/controller ./cmd/controller
+          go test -c -o .freebsd-service-fixture/service-fixture ./cmd/controller
+          cp configs/controller.example.yaml .freebsd-service-fixture/
+          go version -m .freebsd-service-fixture/controller | grep -F "GOARCH=$GOARCH"
+      - name: Boot a disposable FreeBSD guest
+        uses: cross-platform-actions/action@30cde56b87a128507bebea9531205087890ee360 # v1.8.0
+        with:
+          operating_system: freebsd
+          architecture: ${{ matrix.guest_arch }}
+          version: '15.1'
+          sync_files: runner-to-vm
+      - name: Install an isolated rc.d service and seed a synthetic operation
+        shell: cpa.sh {0} --sync-files none
+        run: |
+          set -eu
+          test "$(uname -s)" = FreeBSD
+          case "${{ matrix.arch }}:$(uname -m)" in amd64:amd64|arm64:arm64|arm64:aarch64) ;; *) exit 1 ;; esac
+          printf '%s\n' gsc-freebsd-ci | sudo tee /etc/gsc-freebsd-disposable-guest >/dev/null
+          sudo /bin/sh scripts/service-smoke/freebsd-guest.sh before "$PWD/.freebsd-service-fixture"
+      - name: Reboot only the disposable FreeBSD guest
+        run: cpa.sh --reboot
+      - name: Verify automatic startup and original persisted state, then stop cleanly
+        shell: cpa.sh {0} --sync-files none
+        run: sudo /bin/sh scripts/service-smoke/freebsd-guest.sh after
