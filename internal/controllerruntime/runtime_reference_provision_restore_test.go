@@ -117,10 +117,18 @@ func (c *coldReference) requireRestoredReady(t *testing.T, woken store.Operation
 }
 
 // requireNoStagedWake checks that a finished wake left no world bytes in
-// controller staging. A backup's own artifacts stay until they expire.
+// controller staging. A backup's own artifacts stay until they expire. The
+// engine removes a wake's staging just after it commits the terminal state,
+// so the check waits up to five seconds for that removal.
 func (c *coldReference) requireNoStagedWake(t *testing.T) {
 	t.Helper()
-	if staged := referenceStagedOperations(t, c.f.dir); !slices.Equal(staged, c.staged) {
+	deadline := time.Now().Add(5 * time.Second)
+	staged := referenceStagedOperations(t, c.f.dir)
+	for !slices.Equal(staged, c.staged) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		staged = referenceStagedOperations(t, c.f.dir)
+	}
+	if !slices.Equal(staged, c.staged) {
 		t.Errorf("controller staging holds operations %v after the wake, want %v", staged, c.staged)
 	}
 }
