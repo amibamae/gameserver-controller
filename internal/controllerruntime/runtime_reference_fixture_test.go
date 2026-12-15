@@ -51,6 +51,13 @@ const (
 	referenceInstallReplyFile = "install-reply.json"
 )
 
+// referenceChildRace stops a -race build of a scripted adapter child from
+// sleeping for the race runtime's default 1s before it exits. The controller
+// closes its adapters one at a time, so that sleep alone cost about 3s per
+// controller shutdown. Races in the child are still reported when detected;
+// the parent test binary keeps its own GORACE settings.
+const referenceChildRace = "GORACE=atexit_sleep_ms=0"
+
 type referenceDocument = map[string]any
 
 type referenceFixtureCapability struct {
@@ -585,7 +592,7 @@ func startReferenceProviderTransport(t *testing.T, ctx context.Context, fixture 
 	}
 	process, err := adapterprocess.Start(ctx, schemas, adapterprocess.Config{
 		Path: fixture.executable, Args: []string{"-test.run=^TestHelperReferenceAdapter$"},
-		Env:          []string{referenceAdapterEnv + "=" + referenceHosting, referenceDirectoryEnv + "=" + fixture.dir},
+		Env:          []string{referenceAdapterEnv + "=" + referenceHosting, referenceDirectoryEnv + "=" + fixture.dir, referenceChildRace},
 		ControllerID: "test.controller", ControllerVersion: "test-build",
 	})
 	if err != nil {
