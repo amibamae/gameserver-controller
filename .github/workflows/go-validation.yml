@@ -86,13 +86,8 @@ jobs:
         run: go build ./...
       - name: Test optional Python observability helpers
         run: python3 -m unittest discover -s scripts/observability -p 'test_*.py'
-      - name: TEMPORARY measure controllerruntime under race
-        run: bash .github/diag/race-timing.sh
       - name: Check for race conditions
-        # controllerruntime starts a full controller per streamed test and takes
-        # 8-10 minutes under -race on hosted runners, so the default 10m alarm
-        # would fire without a hang. Every test still runs.
-        run: go test -race -count=1 -timeout 20m ./...
+        run: go test -race -count=1 ./...
       - name: Vet packages
         run: go vet ./...
       - name: Validate example configuration
@@ -145,13 +140,8 @@ jobs:
         run: go test -count=1 ./...
       - name: Build packages
         run: go build ./...
-      - name: TEMPORARY measure controllerruntime under race
-        run: bash .github/diag/race-timing.sh
       - name: Check for race conditions
-        # controllerruntime starts a full controller per streamed test and takes
-        # 8-10 minutes under -race on hosted runners, so the default 10m alarm
-        # would fire without a hang. Every test still runs.
-        run: go test -race -count=1 -timeout 20m ./...
+        run: go test -race -count=1 ./...
       - name: Vet packages
         run: go vet ./...
       - name: Validate example configuration
