@@ -87,7 +87,10 @@ jobs:
       - name: Test optional Python observability helpers
         run: python3 -m unittest discover -s scripts/observability -p 'test_*.py'
       - name: Check for race conditions
-        run: go test -race -count=1 ./...
+        # controllerruntime starts a full controller per streamed test and takes
+        # 8-10 minutes under -race on hosted runners, so the default 10m alarm
+        # would fire without a hang. Every test still runs.
+        run: go test -race -count=1 -timeout 20m ./...
       - name: Vet packages
         run: go vet ./...
       - name: Validate example configuration
@@ -141,7 +144,10 @@ jobs:
       - name: Build packages
         run: go build ./...
       - name: Check for race conditions
-        run: go test -race -count=1 ./...
+        # controllerruntime starts a full controller per streamed test and takes
+        # 8-10 minutes under -race on hosted runners, so the default 10m alarm
+        # would fire without a hang. Every test still runs.
+        run: go test -race -count=1 -timeout 20m ./...
       - name: Vet packages
         run: go vet ./...
       - name: Validate example configuration
