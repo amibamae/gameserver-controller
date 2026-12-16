@@ -47,7 +47,8 @@ type rehearsalManifest struct {
 		Mode string `json:"mode"`
 	} `json:"consistency"`
 	Objects []struct {
-		Ref backupmanifest.ObjectReference `json:"object_ref"`
+		Ref       backupmanifest.ObjectReference `json:"object_ref"`
+		SizeBytes int64                          `json:"size_bytes"`
 	} `json:"objects"`
 }
 
@@ -59,6 +60,10 @@ func checkRehearsal(value config.Config, path, backupID, generation, digest stri
 	if err := checkRehearsalTarget(value, server); err != nil {
 		return err
 	}
+	maxObjectBytes, err := rehearsalStorageLimit(value.Adapters, server)
+	if err != nil {
+		return err
+	}
 	backup, err := readPinnedBackup(path, digest)
 	if err != nil {
 		return err
@@ -66,7 +71,25 @@ func checkRehearsal(value config.Config, path, backupID, generation, digest stri
 	if !backup.completeOffline() {
 		return errors.New("rehearsal requires a complete offline backup ending in stopped")
 	}
-	return backup.checkSelection(server, backupID, generation)
+	if err := backup.checkSelection(server, backupID, generation); err != nil {
+		return err
+	}
+	return backup.Data.Manifest.checkReadbackBudget(maxObjectBytes, value.Controller.BackupStaging.MaxStagingBytes)
+}
+
+// Readbacks run in manifest order. Completed objects occupy their actual size,
+// but each new stream needs a reservation of at least one byte, even if empty.
+func (m rehearsalManifest) checkReadbackBudget(maxObjectBytes, remaining int64) error {
+	for _, object := range m.Objects {
+		if object.SizeBytes > maxObjectBytes {
+			return errors.New("backup object exceeds Wasabi max_object_bytes")
+		}
+		if max(object.SizeBytes, 1) > remaining {
+			return errors.New("backup readbacks exceed max_staging_bytes")
+		}
+		remaining -= object.SizeBytes
+	}
+	return nil
 }
 
 func (backup rehearsalBackup) completeOffline() bool {
@@ -102,10 +125,7 @@ func checkRehearsalTarget(value config.Config, server config.ServerProfile) erro
 	if ref == nil || ref.Provider != "vultr" || ref.Backup == nil || ref.Restore == nil {
 		return errors.New("rehearsal requires a Vultr reference profile with backup and restore")
 	}
-	if err := checkRehearsalLimits(ref, server.Lifecycle.IdleShutdown, value.Controller.BackupStaging); err != nil {
-		return err
-	}
-	return checkRehearsalStorage(value.Adapters, server)
+	return checkRehearsalLimits(ref, server.Lifecycle.IdleShutdown, value.Controller.BackupStaging)
 }
 
 func checkRehearsalLimits(ref *config.ReferenceLifecycle, idle string, staging config.BackupStaging) error {
@@ -122,17 +142,17 @@ func checkRehearsalLimits(ref *config.ReferenceLifecycle, idle string, staging c
 	return nil
 }
 
-func checkRehearsalStorage(adapters []config.AdapterProfile, server config.ServerProfile) error {
+func rehearsalStorageLimit(adapters []config.AdapterProfile, server config.ServerProfile) (int64, error) {
 	for _, profile := range adapters {
 		if profile.ID != server.Adapters.Storage {
 			continue
 		}
 		settings, ok := config.SettingsOf[*controllerruntime.WasabiSettings](profile)
 		if ok && settings.RequireVersionIDs && settings.KeyPrefix == server.ID+"/" {
-			return nil
+			return settings.MaxObjectBytes, nil
 		}
 	}
-	return errors.New("rehearsal requires versioned Wasabi storage scoped to the server prefix")
+	return 0, errors.New("rehearsal requires versioned Wasabi storage scoped to the server prefix")
 }
 
 func readPinnedBackup(path, digest string) (rehearsalBackup, error) {
