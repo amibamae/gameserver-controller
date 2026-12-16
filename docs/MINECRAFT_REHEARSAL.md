@@ -26,13 +26,11 @@ production cutover is approved.
    test player moves. A disconnect or reconnect invalidates the old transfer.
    Record the candidate SHA and outcomes; keep player identities and secrets
    out of the report.
-3. A rehearsal on one host does not prove provisioning or routing on a
-   different provider. If production uses on-demand cloud VMs, separately
-   approve a capped rehearsal on the intended provider: one disposable VM, a throwaway world, staging-only Wasabi
-   credentials, and no automatic deletion. If the always-on host has enough
-   capacity, use a separate private staging proxy there without changing its
-   live routes. Verify the intended restore and routing path, inspect the VM
-   state afterwards, and have the operator clean up the identified test VM
+3. Obtain separate approval for a capped provider rehearsal using one
+   disposable VM, a throwaway world, staging-only Wasabi credentials and
+   manual cleanup. Use the separate Debian staging host for this test.
+   Verify the restore and routing path, inspect the VM state afterwards,
+   and have the operator clean up the identified test VM
    and confirm billing has stopped.
 
 ### Prepare an isolated Vultr wake rehearsal
@@ -42,6 +40,13 @@ Velocity, and Paper lobby. Give them their own service identities, config
 directories, bbolt database, listener addresses, and credential references.
 Leave the live InterServer proxy, lobby, world, and public DNS in service.
 Keep the staging player listener private and use a tester-only hostname.
+Check the host's bound addresses on both IP families with `ss -lntup`.
+Only testers should reach the player listener. Keep management and the
+bridge private and restrict the backend listener to the staging proxy.
+Use a separate staging trust store. The offline preflight needs no database.
+For an approved wake, preserve the staging database containing the original
+server, its verified backup and its prior authorized destruction. If that
+history is missing, stop. Never fabricate state or substitute a new server ID.
 
 - In staging `velocity.toml`, register the staging Paper lobby as a
   static server and make it the default destination. In the GSC plugin
@@ -71,44 +76,100 @@ Keep the staging player listener private and use a tester-only hostname.
 - In the staging server's reference profile, pin the region, plan, OS,
   bootstrap, Paper bundle, and readiness checks. Set both
   `capacity_limit` and `capacity_group_limit` to `1`. Use a dedicated
-  staging capacity group and keep destroy disabled. An operator should
-  account for every existing VM and outstanding create in that scope
+  staging capacity group and keep destroy and idle shutdown disabled.
+  Account for every existing VM and outstanding create in that scope
   before admitting the rehearsal. An unresolved create occupies the
   slot until reconciled. [Reference profile fields](CONFIGURATION.md#reference-lifecycle-profile)
 
 #### Run the offline preflight
 
-From the candidate checkout, run the following with a local copy of the
-staging YAML that uses fictional hosts, a scratch database path, and
-credential reference names without credential values.
+On the separate Debian host, use a local checkout containing the rehearsal
+command. The files below contain a fictional server, placeholder adapter
+declarations, credential references and a synthetic backup result. They
+are inputs for offline checks only. The required production environment
+declaration has no server or adapter assigned to it.
 
 ```sh
-go run ./cmd/config-check validate ./staging.preflight.yaml
+fixtures=cmd/config-check/testdata
+go run ./cmd/config-check rehearsal "$fixtures/rehearsal.yaml" \
+  "$fixtures/rehearsal-backup.json" backup-42 generation-7 \
+  6d6ca859083580af5ed058010ca79afdbf8b781d9a23dd9cbffaa7871b0c3b35
+go test -count=1 -v ./cmd/config-check -run '^TestRehearsal'
 go test -count=1 ./internal/store -run '^(TestConcurrentAdoptionAndCreateShareAtomicCapacity|TestCapacityR5ReserveScanAndLimits)$'
 go run ./cmd/protocol-check
 ```
 
-Confirm that the only configured server is in staging, the selected
-Wasabi profile requires version IDs, and both VM limits are exactly one.
-`config-check` validates config shape, references, and safety rules without
-opening the store or contacting providers. The store tests exercise
-synthetic capacity reservations. Neither check proves an empty
-Vultr account, effective Wasabi permissions, readability of a backup, or
-a reachable proxy. Keep those as separate evidence for the approved
-rehearsal. The current reference profile uses `join_mode: none`. Keep
-its lifecycle configuration separate from the staging proxy wiring
-until the lobby integration provides that connection.
+Expect `offline rehearsal inputs match`. The example digest pins the
+checked-in JSON with LF line endings. For a proposed rehearsal, use the
+following local inputs from a separately reviewed staging plan.
+
+1. Set one server in an environment classified as `staging` with
+   `production_backup_access: none`. Set both capacity limits to one,
+   omit `idle_shutdown`, and keep `allow_destroy` false. Use Wasabi prefix
+   `<server_id>/`, the same storage profile and container as the backup,
+   version IDs enabled, and at least ten minutes of private artifact lifetime.
+2. Export just the `result` object of the selected succeeded, offline
+   `server.backup` as a local JSON file (maximum 4 MiB). Confirm the server
+   was stopped after backup and its last data generation matches the
+   destroyed server. Record the reviewed file's SHA-256 with the operation
+   ID and source generation in the independent plan. Preserve those exact
+   bytes. A fresh checksum of an untrusted input cannot establish its identity.
+3. Run the same command with the sanitized staging YAML, saved result,
+   proposed `restore_backup_id`, expected source generation and approved
+   digest, in that order. Any nonzero exit stops preparation. These checks
+   cover configuration and backup metadata. They never open the database,
+   resolve secrets, contact a provider or verify the stored world bytes.
+
+#### Gates for a separately approved rehearsal
+
+Keep the live InterServer lobby out of the test. Obtain separate approval
+before deployment, network probes, using credentials or creating a paid VM.
+Verify the selected build includes the cold-restore wiring from
+[draft #683](https://github.com/amibamae/gameserver-controller/pull/683).
+On a build supporting it, explicitly enable
+`servers[].lifecycle.reference.restore.provision_from_backup` in staging.
+The offline fixture runs on current main without this candidate-only field.
+Use the candidate's normal validator on its final configuration. Confirm
+the trusted release, adapter capabilities, private stream directory, clean
+capacity ledger, provider inventory and effective bucket access before
+admission. The example hosting declaration cannot create a VM. Require a
+staging implementation that can provision and reconcile the exact resource.
+
+**Pin the SSH host identity.** Match the controller resource key, instance
+ID and provider-reported address. Authenticate the expected first public
+host key through the trusted creation record or authenticated staging
+console. Use a dedicated known-hosts file and `StrictHostKeyChecking=yes`.
+For the [single-use handoff](SUPERVISED_PILOT.md#ssh-keys-and-the-host-key-handoff),
+verify the first pin before the swap, then record the replacement Ed25519
+fingerprint and require that pin for subsequent connections. Record public
+fingerprints only. Abort on an unknown or changed key, interrupted swap
+or ambiguous VM identity. Verify through the console before resuming.
+Never trust an address or an unauthenticated key scan on its own.
 
 #### Collect one staged wake trace
 
 | Step | Evidence to record | Availability |
 | --- | --- | --- |
 | Offline preflight and private lobby routing | Config-check output, pinned staging build and config revisions, staging hostname, bound listener and fallback. Confirm an ordinary lobby-only join does not request a wake in the integrated candidate. | Offline config checks and plugin fixtures are available now. Player routing needs an approved isolated staging run. |
-| Request Survival | Join through the staging hostname. If the candidate implements the opt-in `/server survival` alias, use it with a second tester while the first is waiting. Record one wake identity, one accepted operation ID, and the lobby waiting-session evidence. | Wake initiation and coalescing require OpenCode's integration. [Wake UX acceptance cases](MINECRAFT_WAKE_UX.md#what-to-prove-offline-first) |
+| Request Survival | With aliases off, overlap a real staging hostname join and a second authorized client's `/gsc server survival`. Capture the two independent requests, one accepted operation and both waiting connections. | [Draft #684](https://github.com/amibamae/gameserver-controller/pull/684) proves one acceptance and one conflict at the management API with distinct keys. Real clients require the Velocity caller. [Wake UX cases](MINECRAFT_WAKE_UX.md#what-to-prove-offline-first) |
 | Create one fresh Vultr VM | Confirm the durable capacity reservation before dispatch. Record the controller resource key and the exact provider instance ID. Reconcile an ambiguous create reply with that key. The accepted trace contains one create. | Same-key replay and lost-create recovery have scripted evidence. An actual Vultr create requires separate approval and the staged integration. |
 | Restore the verified world | Match the selected backup ID and manifest versions to the staged reads. Record successful byte count and SHA-256 verification, restore checks, and a known world marker for the new instance. | Provision-time restore depends on [draft PR #683](https://github.com/amibamae/gameserver-controller/pull/683). Its Linux fixtures use scripted hosting and storage. |
-| Verify Paper and Velocity | Record the succeeded operation and ready server for the exact new instance and known data generation. Record a fresh Paper readiness result and a successful Velocity ping to that instance's private backend. | Running-controller wake checks and end-to-end routing depend on the staged candidate. |
+| Verify Paper and Velocity | Record the succeeded operation and ready server for the exact new instance and known data generation. Record a fresh Paper readiness result and a successful Velocity ping to that instance's private backend. | The [native controller tests](https://github.com/amibamae/gameserver-controller/actions/runs/49681172915) use scripted adapters. The live ping and transfer need separate evidence. |
 | Transfer one eligible connection | Record the move only after both checks pass, with the opaque connection still on the staging lobby and waiting for that world. A disconnected or replaced connection must stay untouched. | Connection binding has offline tests. Hostname or alias through restore and transfer remains an integration test. |
+
+In the offline integration test, hold the backup read during a competing
+wake. HTTP 409 alone gives no wake identity. While the server is still
+`destroyed`, `last_operation_id` can name the old destroy. Follow only the
+matching provision operation for the exact environment, server and backup.
+An unknown backup returning the same conflict must end with a bounded
+lobby failure and zero creates. Withhold Paper readiness and Velocity ping
+individually and check for zero early moves. Match the fresh readiness
+assertion and its expiry to the new instance and restored generation.
+
+Test the optional alias separately using two real clients and a simulated provider. With aliases off, preserve Velocity's
+native `/server` behavior. With explicit opt-in, repeat the wake
+using `/server survival` and verify bare `/server` and unmanaged switches
+still reach Velocity. Keep additional runs on simulated infrastructure.
 
 For the reconnect case, have the second tester disconnect and reconnect
 to the staging lobby before the new backend is ready. The first tester
@@ -121,8 +182,8 @@ Stop new staging wake requests and keep testers on the staging lobby if
 capacity is unaccounted for, a create reply is uncertain, the backup identity
 or bytes do not match, or readiness, ping, or connection eligibility fails.
 Preserve the controller database, operation ID, provider resource key,
-backup manifest evidence, and relevant redacted logs. Reconcile the original
-operation and the exact provider instance before any retry. Keep the
+backup manifest evidence, SSH fingerprint and relevant redacted logs.
+Reconcile the original operation and exact instance before retry. Keep the
 verified Wasabi backup intact.
 
 After reconciliation, the operator can approve manual cleanup of the
