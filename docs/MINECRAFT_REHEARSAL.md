@@ -108,6 +108,13 @@ following local inputs from a separately reviewed staging plan.
    omit `idle_shutdown`, and keep `allow_destroy` false. Use Wasabi prefix
    `<server_id>/`, the same storage profile and container as the backup,
    version IDs enabled, and at least ten minutes of private artifact lifetime.
+   Each object must fit the Wasabi adapter's `max_object_bytes`. The controller
+   stages objects in manifest order and retains them for restore. Set
+   `backup_staging.max_staging_bytes` to cover the full set of objects.
+   Each read reserves at least one byte until it finishes, so allow an
+   extra byte if the last object is empty. The offline check assumes empty
+   staging. Before a supervised run, account separately for existing
+   artifacts, outstanding reservations and actual free disk space.
 2. Export just the `result` object of the selected succeeded, offline
    `server.backup` as a local JSON file (maximum 4 MiB). Confirm the server
    was stopped after backup and its last data generation matches the

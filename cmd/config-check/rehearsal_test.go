@@ -79,6 +79,39 @@ func TestRehearsalTarget(t *testing.T) {
 	checkRehearsalCommand(t, cfg+"\n  - id: other"+second, result, "backup-42", "generation-7", digest, "rehearsal requires exactly one staging server")
 }
 
+func TestRehearsalReadbackBudget(t *testing.T) {
+	cfg := rehearsalInput(t, "rehearsal.yaml")
+	result := rehearsalInput(t, "rehearsal-backup.json")
+	// Two distinct data sets share staging but have independent object limits.
+	cfg = strings.Replace(cfg, "maximum_bytes: 4096}]", "maximum_bytes: 4096}, "+
+		"{data_set_id: nether, relative_paths: [nether], required: true, maximum_bytes: 4096}]", 1)
+	before, objects, hasObjects := strings.Cut(result, `"objects": [`)
+	world, after, hasEnd := strings.Cut(objects, "]")
+	if !hasObjects || !hasEnd {
+		t.Fatal("missing synthetic backup objects")
+	}
+	nether := strings.Replace(world, "backup-42/world", "backup-42/nether", 1)
+	const objectLimit = "backup object exceeds Wasabi max_object_bytes"
+	const stagingLimit = "backup readbacks exceed max_staging_bytes"
+	for _, tc := range []struct{ name, worldBytes, netherBytes, object, staging, want string }{
+		{"exact limits", "1024", "2048", "2048", "3072", ""},
+		{"second object too large", "1024", "2048", "2047", "3072", objectLimit},
+		{"combined readbacks too large", "1024", "2048", "2048", "3071", stagingLimit},
+		{"empty readback needs a reservation", "1024", "0", "1024", "1024", stagingLimit},
+		{"empty readback fits", "1024", "0", "1024", "1025", ""},
+		{"completed empty readback releases reservation", "0", "1024", "1024", "1024", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := strings.Replace(cfg, "max_object_bytes: 4096", "max_object_bytes: "+tc.object, 1)
+			input = strings.Replace(input, "max_staging_bytes: 4096", "max_staging_bytes: "+tc.staging, 1)
+			first := strings.Replace(world, `"size_bytes": 1024`, `"size_bytes": `+tc.worldBytes, 1)
+			second := strings.Replace(nether, `"size_bytes": 1024`, `"size_bytes": `+tc.netherBytes, 1)
+			pinned := before + `"objects": [` + first + "," + second + "]" + after
+			checkRehearsalCommand(t, input, pinned, "backup-42", "generation-7", backupmanifest.ComputeSHA256([]byte(pinned)), tc.want)
+		})
+	}
+}
+
 func TestRehearsalBackupIdentity(t *testing.T) {
 	cfg := rehearsalInput(t, "rehearsal.yaml")
 	result := rehearsalInput(t, "rehearsal-backup.json")
