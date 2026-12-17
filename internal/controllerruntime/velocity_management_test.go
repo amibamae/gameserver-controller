@@ -1,0 +1,276 @@
+package controllerruntime_test
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	platform "runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	runtime "github.com/amibamae/gameserver-controller/internal/controllerruntime"
+	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+)
+
+const serverPath = "/v1/servers/" + runtime.ManagementReferenceServer
+const operationPath = "/v1/operations/"
+
+// Drop the first accepted response at the socket, then hold the first poll
+// until both live waiters and the replacement connection have joined.
+type provisionGate struct {
+	next                http.Handler
+	hold                chan struct{}
+	notified            chan string
+	release             func()
+	loseReply           bool
+	mu                  sync.Mutex
+	body, key, location string
+	posts, status       int
+}
+
+func newGate(t *testing.T, next http.Handler, body string, lose bool) *provisionGate {
+	g := &provisionGate{next: next, body: body, hold: make(chan struct{}), notified: make(chan string, 1), loseReply: lose}
+	g.release = sync.OnceFunc(func() { close(g.hold) })
+	t.Cleanup(g.release)
+	if !lose {
+		g.release()
+	}
+	return g
+}
+
+func (g *provisionGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		g.submit(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, operationPath) {
+		select {
+		case <-g.hold:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	g.next.ServeHTTP(w, r)
+}
+
+func (g *provisionGate) submit(w http.ResponseWriter, r *http.Request) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.posts++
+	data, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	key := r.Header.Get("Idempotency-Key")
+	validKey := key != "" && (g.posts == 1 || key == g.key)
+	if err != nil || string(data) != g.body || !validKey || r.URL.Path != serverPath+"/operations" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	g.key = key
+	r.Body = io.NopCloser(bytes.NewReader(data))
+	out := httptest.NewRecorder()
+	g.next.ServeHTTP(out, r)
+	g.status = out.Code
+	if out.Code == http.StatusAccepted {
+		path := out.Header().Get("Location")
+		if g.posts > 1 && path != g.location {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		g.location = path
+		if g.loseReply && g.posts == 1 {
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Set("Location", path)
+		select {
+		case g.notified <- strings.TrimPrefix(path, operationPath):
+		default:
+		}
+	}
+	w.WriteHeader(out.Code)
+	_, _ = w.Write(out.Body.Bytes())
+}
+
+func (g *provisionGate) accepted(t *testing.T) string {
+	t.Helper()
+	select {
+	case id := <-g.notified:
+		return id
+	case <-time.After(6 * time.Second):
+		t.Fatal("no replayed 202 Location")
+	}
+	return ""
+}
+
+func (g *provisionGate) check(t *testing.T, want, status int) {
+	t.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.status != status {
+		t.Fatalf("expected HTTP %d, got %d", status, g.status)
+	}
+	if g.posts != want {
+		t.Fatalf("got %d POSTs, want %d including any replay", g.posts, want)
+	}
+}
+
+const scriptedID = "op-scripted-01"
+
+// This double tests proxy behavior on hosts without Unix process adapters.
+// It intentionally supplies no evidence of controller, VM or restore behavior.
+func scriptedManagement(body, mode string) http.Handler {
+	mux := http.NewServeMux()
+	target := map[string]any{"environment_id": "staging", "server_id": runtime.ManagementReferenceServer}
+	var ready bool
+	var mu sync.Mutex
+	mux.HandleFunc("GET "+serverPath, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		state, generation, last := "destroyed", "previous", "stale"
+		if ready {
+			state, generation, last = "ready", "restored", scriptedID
+		}
+		if mode == "stale" {
+			last = "old-operation"
+		}
+		fmt.Fprintf(w, `{"server_id":"reference-paper","environment_id":"staging","lifecycle_state":%q,"data_generation_id":%q,"data_generation_status":"known","instance_ref":{"id":"scripted"},"last_operation_id":%q}`, state, generation, last)
+	})
+	mux.HandleFunc("POST "+serverPath+"/operations", func(w http.ResponseWriter, r *http.Request) {
+		if mode == "unknown" {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		w.Header().Set("Location", operationPath+scriptedID)
+		w.WriteHeader(http.StatusAccepted)
+	})
+	mux.HandleFunc("GET "+operationPath+scriptedID, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		ready = mode != "unready"
+		mu.Unlock()
+		snapshot := body
+		if mode == "mismatch" {
+			snapshot = `{"parameters":{"restore_backup_id":"another"}}`
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"operation_id": scriptedID, "operation_type": "server.provision", "status": "succeeded", "target": target, "request_snapshot": json.RawMessage(snapshot)})
+	})
+	return mux
+}
+
+func TestVelocityScriptedManagement(t *testing.T) {
+	for _, mode := range []string{"pair", "alias", "unknown", "unready", "stale", "mismatch", "ping"} {
+		t.Run(mode, func(t *testing.T) {
+			body := string(runtime.ManagementReferenceWakeRequest(t, mode))
+			pair := mode == "pair" || mode == "alias"
+			g := newGate(t, scriptedManagement(body, mode), body, pair)
+			v := launchVelocity(t, g, rand.Text(), body, mode == "alias", mode == "ping")
+			if pair {
+				v.checkPair(t, g, mode == "alias")
+				g.check(t, 2, http.StatusAccepted)
+				return
+			}
+			want := ""
+			if mode == "ping" {
+				want = "ping"
+			}
+			v.checkRefusal(t, want)
+			status := http.StatusAccepted
+			if mode == "unknown" {
+				status = http.StatusConflict
+			}
+			g.check(t, 1, status)
+		})
+	}
+}
+
+func TestVelocityReferenceProvision(t *testing.T) {
+	velocityFiles(t)
+	if platform.GOOS != "linux" {
+		t.Skip("reference stream transport requires Linux")
+	}
+	for _, alias := range []bool{false, true} {
+		t.Run(fmt.Sprintf("alias=%t", alias), func(t *testing.T) {
+			fixture := runtime.NewManagementReferenceFixture(t)
+			h, backupID, _ := openDestroyedReferenceHTTP(t, fixture, true)
+			before := fixture.CapabilityCounts(t)
+			h.issueKey(t, []string{"server.inspect", "server.provision"})
+			if !alias {
+				bad := string(runtime.ManagementReferenceWakeRequest(t, "unknown-backup"))
+				refused := newGate(t, h.handler, bad, false)
+				launchVelocity(t, refused, h.secret, bad, false, false).checkRefusal(t, "")
+				refused.check(t, 1, http.StatusConflict)
+				assertWakeCalls(t, fixture, before, map[string]int{"hosting.instance.create": 0})
+				assertNoReferenceAcceptance(t, h.controller)
+			}
+			body := string(runtime.ManagementReferenceWakeRequest(t, backupID))
+			g := newGate(t, h.handler, body, true)
+			v := launchVelocity(t, g, h.secret, body, alias, false)
+			id := v.checkPair(t, g, alias)
+			g.check(t, 2, http.StatusAccepted)
+			assertWakeCalls(t, fixture, before, map[string]int{"storage.object.get": 1, "hosting.instance.create": 1, "game.restore": 1, "execution.unit.start": 1})
+			fixture.AssertRestoredWorld(t)
+			verifyWakeOrder(t, h, id)
+			verifyManifest(t, h, backupID)
+		})
+	}
+}
+
+func verifyWakeOrder(t *testing.T, h *referenceHTTP, id string) {
+	t.Helper()
+	stored, err := h.controller.Store.GetOperation(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Record.Status != protocolstate.OperationSucceeded || readReferenceServer(t, h).LastOperation != id {
+		t.Fatal("accepted operation did not own the ready server")
+	}
+	required := []string{"storage.object.get", "hosting.instance.create", "game.restore", "game.restore.inspect", "execution.unit.start", "game.readiness.check"}
+	for _, step := range stored.Record.Steps {
+		if step.Status != protocolstate.StepSucceeded {
+			t.Fatalf("step %s = %s", step.CapabilityName, step.Status)
+		}
+		if len(required) > 0 && step.CapabilityName == required[0] {
+			required = required[1:]
+		}
+	}
+	if len(required) > 0 {
+		t.Fatalf("missing or out of order: %v", required)
+	}
+}
+
+func verifyManifest(t *testing.T, h *referenceHTTP, id string) {
+	t.Helper()
+	stored, err := h.controller.Store.GetOperation(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Data struct {
+			BackupID string `json:"backup_id"`
+			Manifest struct {
+				Objects []struct {
+					Ref struct {
+						Version string `json:"version_id"`
+					} `json:"object_ref"`
+					Checksum string `json:"checksum"`
+				} `json:"objects"`
+			} `json:"manifest"`
+		} `json:"operation_data"`
+	}
+	if err = json.Unmarshal(stored.Record.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	objects := result.Data.Manifest.Objects
+	if result.Data.BackupID != id || len(objects) != 1 {
+		t.Fatal("expected exactly one selected backup object")
+	}
+	want := fmt.Sprintf("%x", sha256.Sum256([]byte("synthetic reference world")))
+	if objects[0].Ref.Version != "stored-v1" || objects[0].Checksum != want {
+		t.Fatal("unexpected backup version or digest")
+	}
+	t.Logf("creates=1 backup=%s version=%s sha256=%s", id, objects[0].Ref.Version, want)
+}
