@@ -224,14 +224,21 @@ func launchReferenceCrashProcess(t *testing.T, ctx context.Context, f referenceF
 	return child, logPath
 }
 
+// reapReferenceChild kills and reaps a helper controller that a failed test
+// path left running.
+func reapReferenceChild(child *exec.Cmd) {
+	if child.ProcessState != nil {
+		return
+	}
+	// The process may have already exited, and Wait is expected to return
+	// its abnormal termination, so neither error says anything about the test.
+	_ = child.Process.Kill()
+	_ = child.Wait()
+}
+
 func cleanupReferenceCrashProcess(t *testing.T, child *exec.Cmd, directory string) {
 	t.Helper()
-	if child.ProcessState == nil {
-		// A failed test path did not reap the process. It may have already
-		// exited, and Wait is expected to return its abnormal termination.
-		_ = child.Process.Kill()
-		_ = child.Wait()
-	}
+	reapReferenceChild(child)
 	if !referenceFileExists(directory, referenceReleaseFile) {
 		if err := releaseReferenceProvider(directory); err != nil {
 			t.Errorf("release interrupted provider during cleanup: %v", err)

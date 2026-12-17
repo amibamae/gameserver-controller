@@ -11,12 +11,26 @@ import (
 
 // provisionReadsAfterCreate are the read-only steps a provision or wake runs
 // once its VM exists, with the capability each one calls.
-var provisionReadsAfterCreate = []struct{ capability, step string }{
+type provisionRead struct{ capability, step string }
+
+var provisionReadsAfterCreate = []provisionRead{
 	{"hosting.instance.wait", "wait-instance-active"},
 	{"hosting.bootstrap.inspect", "inspect-bootstrap"},
 	{"game.restore.inspect", "inspect-restore"},
 	{"execution.unit.inspect", "inspect-unit"},
 	{"game.readiness.check", "check-readiness"},
+}
+
+// provisionReadsWithoutRestore are the reads after the create of a provision
+// that restores no backup, so it has no restore inspection.
+func provisionReadsWithoutRestore() []provisionRead {
+	var reads []provisionRead
+	for _, read := range provisionReadsAfterCreate {
+		if read.step != "inspect-restore" {
+			reads = append(reads, read)
+		}
+	}
+	return reads
 }
 
 // TestReferenceControllerFinishesAWakeStoppedAfterTheVMExists stops the
@@ -47,10 +61,7 @@ func TestReferenceControllerFinishesAWakeStoppedAfterTheVMExists(t *testing.T) {
 // stopped read and reaches ready on the one VM, with every writing call made
 // once.
 func TestReferenceControllerFinishesAProvisionStoppedAfterTheVMExists(t *testing.T) {
-	for _, read := range provisionReadsAfterCreate {
-		if read.step == "inspect-restore" {
-			continue
-		}
+	for _, read := range provisionReadsWithoutRestore() {
 		t.Run(read.capability, func(t *testing.T) {
 			f := prepareReferenceFixture(t)
 			c := newInterruptedReference(t, f, f.configText(t, false))

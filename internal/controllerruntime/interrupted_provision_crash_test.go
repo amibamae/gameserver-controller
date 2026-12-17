@@ -18,10 +18,7 @@ import (
 // the provision reaches ready on the one VM with every writing call made
 // once.
 func TestReferenceControllerFinishesAProvisionKilledAfterTheVMExists(t *testing.T) {
-	for _, read := range provisionReadsAfterCreate {
-		if read.step == "inspect-restore" {
-			continue
-		}
+	for _, read := range provisionReadsWithoutRestore() {
 		t.Run(read.capability, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
@@ -70,12 +67,7 @@ func killReferenceDuringRead(t *testing.T, ctx context.Context, f referenceFixtu
 // and releases the held call, so its orphaned adapter process can exit.
 func cleanupHeldReadProcess(t *testing.T, child *exec.Cmd, directory string) {
 	t.Helper()
-	if child.ProcessState == nil {
-		// Only a failed test path leaves the helper unreaped. It may have
-		// exited already, so neither error says anything about the test.
-		_ = child.Process.Kill()
-		_ = child.Wait()
-	}
+	reapReferenceChild(child)
 	if !referenceFileExists(directory, referenceHeldReleased) {
 		releaseHeldRead(t, directory)
 	}
