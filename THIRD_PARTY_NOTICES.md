@@ -363,6 +363,7 @@ The [Velocity bridge plugin](plugins/velocity) compiles against the Velocity API
   - License: MIT. Copyright 2018 Velocity Contributors. Full text: [licenses/velocity-api-LICENSE](licenses/velocity-api-LICENSE), copied from [`api/LICENSE` in PaperMC/Velocity](https://github.com/PaperMC/Velocity/blob/HEAD/api/LICENSE).
   - The published 3.4.0 POM and jar carry no license text, and the upstream `api/LICENSE` was not reachable at the 3.4.0 tag, so the MIT grant above comes from the repository's current `api/LICENSE`. Re-check it at the tag when it is accessible.
   - The Velocity proxy itself is GPLv3 ([PaperMC/Velocity](https://github.com/PaperMC/Velocity)). The plugin links only the API module and does not include proxy code.
+  - The [offline lobby test](plugins/velocity/OFFLINE.md) runs a separately supplied [Velocity 3.4.0 build 566](https://fill.papermc.io/v3/projects/velocity/versions/3.4.0/builds/566) process (GPLv3, Velocity Contributors). No proxy binary is bundled.
 
 ### Libraries the Velocity API brings onto the compile classpath
 
