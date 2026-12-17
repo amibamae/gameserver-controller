@@ -127,6 +127,30 @@ following local inputs from a separately reviewed staging plan.
    cover configuration and backup metadata. They never open the database,
    resolve secrets, contact a provider or verify the stored world bytes.
 
+#### Verify the local Paper release before staging
+
+Use the same staging configuration and its independently trusted
+[signed release manifest](CONFIGURATION.md#signed-release-manifest).
+Take the server JAR's artifact ID from the reviewed release plan. Keep the
+local file in a dedicated, administrator-controlled release directory,
+separate from restored world data. For example, with these local inputs run
+
+```sh
+go run ./cmd/config-check rehearsal-release staging.yaml paper-server-jar ./release/paper.jar
+```
+
+Stop on any error. Expect `local artifact matches the signed rehearsal release`.
+The command verifies the signature, selects the configured game adapter and
+release, checks the exact artifact ID, URI and SHA-256 together, then hashes
+the local file with the staging Paper reader (512 MiB maximum). It neither
+downloads nor runs the file. This covers one local artifact at check time.
+Verify all plugin pins and the installed files separately before launch.
+Never take executable JARs from the world backup.
+
+The synthetic backup example above deliberately has no signing identity.
+To exercise the release check offline with temporary signing keys and
+synthetic bytes, run `go test -count=1 ./cmd/config-check -run '^TestRehearsalRelease$'`.
+
 #### Gates for a separately approved rehearsal
 
 Keep the live InterServer lobby out of the test. Obtain separate approval
