@@ -9,8 +9,8 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
-// provisionReadsAfterCreate are the read-only steps a wake runs once its VM
-// exists, with the capability each one calls.
+// provisionReadsAfterCreate are the read-only steps a provision or wake runs
+// once its VM exists, with the capability each one calls.
 var provisionReadsAfterCreate = []struct{ capability, step string }{
 	{"hosting.instance.wait", "wait-instance-active"},
 	{"hosting.bootstrap.inspect", "inspect-bootstrap"},
@@ -33,9 +33,7 @@ func TestReferenceControllerFinishesAWakeStoppedAfterTheVMExists(t *testing.T) {
 
 			c.controller = c.start(t)
 			woken := waitReferenceOperation(t, c.ctx, c.controller, interrupted.OperationID)
-			if step := referenceStep(t, woken, read.step); step.Attempt != 2 {
-				t.Errorf("%s attempt = %d, want one repeat of the stopped read", read.step, step.Attempt)
-			}
+			requireOnlyRepeat(t, woken, read.step)
 			c.requireNewCalls(t, map[string]int{"hosting.instance.create": 1, "storage.object.get": 1,
 				"game.restore": 1, "execution.unit.create": 1, "execution.unit.start": 1})
 			c.requireRestoredReady(t, woken)
@@ -64,9 +62,7 @@ func TestReferenceControllerFinishesAProvisionStoppedAfterTheVMExists(t *testing
 
 			controller = c.start(t)
 			provisioned := waitReferenceOperation(t, c.ctx, controller, interrupted.OperationID)
-			if step := referenceStep(t, provisioned, read.step); step.Attempt != 2 {
-				t.Errorf("%s attempt = %d, want one repeat of the stopped read", read.step, step.Attempt)
-			}
+			requireOnlyRepeat(t, provisioned, read.step)
 			requireCallsOnce(t, f.dir, "hosting.instance.create", "hosting.bootstrap.deliver",
 				"game.install", "execution.unit.create", "execution.unit.start")
 			assertReferenceReady(t, controller, provisioned)
@@ -112,4 +108,19 @@ func requireInterruptedRead(t *testing.T, directory, operationID, stepID string)
 		t.Fatalf("stopped %s attempt %d, output %s, error %s; want the first attempt without a reply", stepID, step.Attempt, step.Output, step.Error)
 	}
 	assertReferenceLock(t, durable, operationID)
+}
+
+// requireOnlyRepeat checks that the restart repeated the stopped step once
+// and every other step ran on its first attempt.
+func requireOnlyRepeat(t *testing.T, operation store.OperationRecord, stopped string) {
+	t.Helper()
+	for _, step := range operation.Steps {
+		want := 1
+		if step.StepID == stopped {
+			want = 2
+		}
+		if step.Attempt != want {
+			t.Errorf("%s attempt = %d, want %d: only the stopped %s repeats", step.StepID, step.Attempt, want, stopped)
+		}
+	}
 }
