@@ -156,13 +156,47 @@ func scriptedManagement(body, mode string) http.Handler {
 		if mode == "mismatch" {
 			snapshot = `{"parameters":{"restore_backup_id":"another"}}`
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"operation_id": scriptedID, "operation_type": "server.provision", "status": "succeeded", "target": target, "request_snapshot": json.RawMessage(snapshot)})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"operation_id": scriptedID, "operation_type": "server.provision", "status": "succeeded",
+			"target": target, "request_snapshot": json.RawMessage(snapshot), "result": scriptedProvisionResult(mode),
+		})
 	})
 	return mux
 }
 
+// Each fixture uses the mode as its selected backup ID. Corrupt only the
+// completed result, leaving the request, operation ID and ready view intact.
+func scriptedProvisionResult(mode string) map[string]any {
+	now := time.Now().UTC()
+	instance := map[string]string{"id": "scripted"}
+	assertion := map[string]any{
+		"server_id": runtime.ManagementReferenceServer, "environment_id": "staging", "instance_ref": instance,
+		"observed_at": now.Add(-time.Second), "expires_at": now.Add(time.Minute),
+	}
+	data := map[string]any{
+		"server_id": runtime.ManagementReferenceServer, "environment_id": "staging", "instance_ref": instance,
+		"lifecycle_state": "ready", "data_generation_id": "restored", "restored_backup_id": mode, "readiness_assertion": assertion,
+	}
+	switch mode {
+	case "wrongRestore":
+		data["restored_backup_id"] = "other"
+	case "wrongGeneration":
+		data["data_generation_id"] = "previous"
+	case "wrongInstance":
+		assertion["instance_ref"] = map[string]string{"id": "other"}
+	case "expired":
+		assertion["expires_at"] = now.Add(-time.Millisecond)
+	case "future":
+		assertion["observed_at"] = now.Add(time.Minute)
+	case "missing":
+		delete(data, "readiness_assertion")
+	}
+	return map[string]any{"operation_type": "server.provision", "operation_data": data}
+}
+
 func TestVelocityScriptedManagement(t *testing.T) {
-	for _, mode := range []string{"hostname", "command", "alias", "unknown", "unready", "stale", "mismatch", "ping"} {
+	for _, mode := range []string{"hostname", "command", "alias", "unknown", "unready", "stale", "mismatch", "ping",
+		"wrongRestore", "wrongGeneration", "wrongInstance", "expired", "future", "missing"} {
 		t.Run(mode, func(t *testing.T) {
 			body := string(runtime.ManagementReferenceWakeRequest(t, mode))
 			pair := mode == "hostname" || mode == "command" || mode == "alias"

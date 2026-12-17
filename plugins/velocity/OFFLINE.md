@@ -45,4 +45,7 @@ accepted ID, create count, backup ID, object version, SHA-256 and survival login
    (aliases off), then with the opt-in `/server survival`. Both waiters use the
    command in each case. The hostname fixture also refuses an unknown backup
    without creating a VM. The scripted cases additionally check an unready
-   server, stale operation, mismatched backup, and failed ping.
+   server, stale operation, mismatched request or restored backup, wrong generation
+   or instance, missing or expired readiness, future observations and failed ping.
+   The proxy rechecks the controller assertion's expiry after the ping and when
+   admitting the connection.

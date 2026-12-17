@@ -86,6 +86,9 @@ func (p *lobbyPlayer) expect(t *testing.T, marker string) {
 		if id == 2 && bytes.Contains(data, []byte(marker)) {
 			return
 		}
+		if marker == "gsc-refused" && id == 2 && bytes.Contains(data, []byte("gsc-confirmed-")) {
+			t.Fatal("transfer authorized without valid restore and readiness evidence")
+		}
 		if id == 2 && bytes.Contains(data, []byte("gsc-refused")) {
 			t.Fatalf("unexpected refusal waiting for %s", marker)
 		}

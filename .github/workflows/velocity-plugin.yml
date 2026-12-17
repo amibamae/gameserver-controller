@@ -67,6 +67,12 @@ jobs:
             --output "$GSC_VELOCITY_JAR"
           echo "$digest  $GSC_VELOCITY_JAR" | sha256sum --check
           plugins/velocity/gradlew -p plugins/velocity --no-daemon offlineLobbyJar
+      - name: Exercise proxy refusals with scripted management responses
+        shell: bash
+        run: |
+          go test -count=1 -v ./internal/controllerruntime -run '^TestVelocityScriptedManagement$' | tee "$RUNNER_TEMP/proxy.log"
+          if grep -q -- '--- SKIP' "$RUNNER_TEMP/proxy.log"; then exit 1; fi
+          grep -Fq -- '--- PASS: TestVelocityScriptedManagement ' "$RUNNER_TEMP/proxy.log"
       - name: Verify the controller wake and replay with and without race detection
         shell: bash
         run: |

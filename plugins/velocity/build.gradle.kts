@@ -45,7 +45,7 @@ tasks.register<Jar>("offlineLobbyJar") {
     archiveFileName.set("offline-lobby.jar")
     from(sourceSets.main.get().output) { exclude("velocity-plugin.json") }
     from(sourceSets.test.get().output) {
-        include("**/OfflineLobby.class", "**/ProvisionClient.class")
+        include("**/OfflineLobby.class", "**/ProvisionClient.class", "**/ProvisionClient\$Ready.class")
     }
     from("src/test/velocity-plugin.json")
 }

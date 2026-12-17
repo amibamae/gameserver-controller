@@ -12,6 +12,7 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -25,7 +26,7 @@ public final class OfflineLobby {
   private final SessionRegistry sessions = new SessionRegistry(Clock.systemUTC());
   private final Map<Player, String> connections = new IdentityHashMap<>();
   private final Set<String> waiting = new HashSet<>();
-  private final Set<String> cleared = new HashSet<>();
+  private final Map<String, ProvisionClient.Ready> cleared = new HashMap<>();
   private final ProxyServer proxy;
   private final VelocityProxyOperations operations;
   private final ProvisionClient client = new ProvisionClient();
@@ -56,8 +57,11 @@ public final class OfflineLobby {
   // Registration for a probe must never expose an unchecked native /server route.
   @Subscribe
   public synchronized void checkTransfer(ServerPreConnectEvent event) {
-    if (WORLD.equals(event.getOriginalServer().getServerInfo().getName())
-        && !cleared.remove(connections.get(event.getPlayer()))) {
+    if (!WORLD.equals(event.getOriginalServer().getServerInfo().getName())) {
+      return;
+    }
+    ProvisionClient.Ready ready = cleared.remove(connections.get(event.getPlayer()));
+    if (ready == null || !ready.current()) {
       event.setResult(ServerPreConnectEvent.ServerResult.denied());
     }
   }
@@ -69,6 +73,7 @@ public final class OfflineLobby {
     sessions.connectedTo(player, backend, LOBBY);
     if (!LOBBY.equals(backend)) {
       waiting.remove(connections.get(player));
+      cleared.remove(connections.get(player));
     } else if (event.getPreviousServer() == null && player.getVirtualHost()
         .filter(host -> "survival.test".equalsIgnoreCase(host.getHostString())).isPresent()) {
       join(player);
@@ -104,13 +109,13 @@ public final class OfflineLobby {
   }
 
   private void provision() {
-    String confirmed = null;
+    ProvisionClient.Ready confirmed = null;
     try {
-      String id = client.provision();
+      ProvisionClient.Ready ready = client.provision();
       BackendAddress target = new BackendAddress("127.0.0.1", Integer.parseInt(System.getenv("GSC_TEST_BACKEND")));
       operations.applyRegistration(WORLD, target);
       if (operations.probe(WORLD, target, Duration.ofSeconds(3))) {
-        confirmed = id;
+        confirmed = ready;
       }
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
@@ -121,18 +126,18 @@ public final class OfflineLobby {
     }
   }
 
-  private synchronized void finish(String confirmed) {
+  private synchronized void finish(ProvisionClient.Ready confirmed) {
     pending = false;
     for (String session : waiting) {
-      if (confirmed == null) {
+      if (confirmed == null || !confirmed.current()) {
         sessions.connectedPlayer(session).ifPresent(player -> {
           sessions.setCohort(player, null);
           player.sendMessage(Component.text("gsc-refused"));
         });
       } else {
         sessions.beginWaitingTransfer(session, LOBBY, WORLD, player -> {
-          cleared.add(session);
-          player.sendMessage(Component.text("gsc-confirmed-" + confirmed));
+          cleared.put(session, confirmed);
+          player.sendMessage(Component.text("gsc-confirmed-" + confirmed.operationId()));
           return operations.beginTransfer(player, WORLD, LOBBY);
         });
       }

@@ -8,6 +8,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -21,16 +22,23 @@ final class ProvisionClient {
   private final URI origin = URI.create("http://127.0.0.1:" + Integer.parseInt(System.getenv("GSC_TEST_PORT")));
   private final String body = System.getenv("GSC_TEST_REQUEST");
 
-  String provision() throws IOException, InterruptedException {
+  record Ready(String operationId, Instant expiresAt) {
+    boolean current() {
+      return Instant.now().isBefore(expiresAt);
+    }
+  }
+
+  Ready provision() throws IOException, InterruptedException {
     JsonObject initial = read(SERVER);
     require(target(initial) && "destroyed".equals(field(initial, "lifecycle_state")));
     String backup = backup(JsonParser.parseString(body).getAsJsonObject());
     require(!backup.isBlank());
     String path = submit();
     String id = path.substring("/v1/operations/".length());
-    awaitSuccess(path, id, backup);
-    verifyReady(read(SERVER), id, field(initial, "data_generation_id"));
-    return id;
+    JsonObject result = awaitSuccess(path, id, backup);
+    JsonObject server = read(SERVER);
+    verifyReady(server, id, field(initial, "data_generation_id"));
+    return verifyRestore(result, server, id, backup);
   }
 
   private String submit() throws IOException, InterruptedException {
@@ -51,7 +59,7 @@ final class ProvisionClient {
     return path;
   }
 
-  private void awaitSuccess(String path, String id, String backup) throws IOException, InterruptedException {
+  private JsonObject awaitSuccess(String path, String id, String backup) throws IOException, InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
     do {
       JsonObject op = read(path);
@@ -59,7 +67,7 @@ final class ProvisionClient {
       require(target(op.getAsJsonObject("target")) && backup.equals(backup(op.getAsJsonObject("request_snapshot"))));
       String status = field(op, "status");
       if (status.equals("succeeded")) {
-        return;
+        return op.getAsJsonObject("result");
       }
       require(ACTIVE.contains(status));
       Thread.sleep(100);
@@ -73,6 +81,22 @@ final class ProvisionClient {
     String generation = field(server, "data_generation_id");
     require("known".equals(field(server, "data_generation_status")));
     require(!generation.isBlank() && !previous.equals(generation));
+  }
+
+  private static Ready verifyRestore(JsonObject result, JsonObject server, String id, String backup) throws IOException {
+    require("server.provision".equals(field(result, "operation_type")));
+    JsonObject data = result.getAsJsonObject("operation_data");
+    require(target(data) && "ready".equals(field(data, "lifecycle_state")));
+    require(backup.equals(field(data, "restored_backup_id")));
+    require(field(server, "data_generation_id").equals(field(data, "data_generation_id")));
+    JsonObject instance = server.getAsJsonObject("instance_ref");
+    require(instance.equals(data.get("instance_ref")));
+    JsonObject assertion = data.getAsJsonObject("readiness_assertion");
+    require(target(assertion) && instance.equals(assertion.get("instance_ref")));
+    Instant observed = Instant.parse(field(assertion, "observed_at"));
+    Ready ready = new Ready(id, Instant.parse(field(assertion, "expires_at")));
+    require(!observed.isAfter(Instant.now()) && ready.current());
+    return ready;
   }
 
   private static boolean target(JsonObject object) {
