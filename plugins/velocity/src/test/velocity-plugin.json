@@ -1,0 +1,6 @@
+{
+  "id": "gsc-offline",
+  "name": "GSC Offline Lobby",
+  "version": "1",
+  "main": "io.github.amibamae.gsc.velocity.OfflineLobby"
+}
