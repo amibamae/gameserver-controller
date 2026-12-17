@@ -2,6 +2,7 @@ package controllerruntime
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
@@ -42,6 +43,49 @@ func TestReferenceControllerFinishesAWakeStoppedAfterTheVMExists(t *testing.T) {
 	}
 }
 
+// TestReferenceControllerFinishesAProvisionStoppedAfterTheVMExists stops an
+// ordinary provision, with no backup to restore, during each read-only step
+// after the provider create. The restarted controller repeats only the
+// stopped read and reaches ready on the one VM, with every writing call made
+// once.
+func TestReferenceControllerFinishesAProvisionStoppedAfterTheVMExists(t *testing.T) {
+	for _, read := range provisionReadsAfterCreate {
+		if read.step == "inspect-restore" {
+			continue
+		}
+		t.Run(read.capability, func(t *testing.T) {
+			f := prepareReferenceFixture(t)
+			c := newInterruptedReference(t, f, f.configText(t, false))
+			controller := c.start(t)
+			runReferenceOperation(t, c.ctx, controller, "server.define", referenceDefinition())
+			interrupted := c.interrupt(t, controller, read.capability,
+				referenceRequest{"server.provision", "server.provision", referenceProvisionRequest()})
+			requireInterruptedRead(t, f.dir, interrupted.OperationID, read.step)
+
+			controller = c.start(t)
+			provisioned := waitReferenceOperation(t, c.ctx, controller, interrupted.OperationID)
+			if step := referenceStep(t, provisioned, read.step); step.Attempt != 2 {
+				t.Errorf("%s attempt = %d, want one repeat of the stopped read", read.step, step.Attempt)
+			}
+			requireCallsOnce(t, f.dir, "hosting.instance.create", "hosting.bootstrap.deliver",
+				"game.install", "execution.unit.create", "execution.unit.start")
+			assertReferenceReady(t, controller, provisioned)
+		})
+	}
+}
+
+// requireCallsOnce checks that each capability reached its adapter exactly
+// once across the restart.
+func requireCallsOnce(t *testing.T, directory string, capabilities ...string) {
+	t.Helper()
+	for _, capability := range capabilities {
+		category, _, _ := strings.Cut(capability, ".")
+		if calls := referenceCallCapabilities(t, directory, category, capability); calls != 1 {
+			t.Errorf("%s called %d times across the restart, want 1", capability, calls)
+		}
+	}
+}
+
 // requireInterruptedRead checks the stored state a stop left behind: the
 // operation still running and holding the server lock, and the read on its
 // first attempt with no reply and no error.
@@ -61,7 +105,7 @@ func requireInterruptedRead(t *testing.T, directory, operationID, stepID string)
 		t.Fatal(err)
 	}
 	if current.Record.Status != protocolstate.OperationRunning || len(current.Record.Error) != 0 {
-		t.Fatalf("stopped wake status = %q, error %s; want running without an error", current.Record.Status, current.Record.Error)
+		t.Fatalf("stopped provision status = %q, error %s; want running without an error", current.Record.Status, current.Record.Error)
 	}
 	step := assertReferenceStepStatus(t, current.Record, stepID, protocolstate.StepRunning)
 	if step.Attempt != 1 || len(step.Output) != 0 || len(step.Error) != 0 {
