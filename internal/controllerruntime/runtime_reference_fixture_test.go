@@ -212,6 +212,9 @@ func (p *referenceProvider) Invoke(ctx context.Context, request adapter.InvokeRe
 	if err := p.holdReplyIfRequested(ctx, capability); err != nil {
 		return adapter.InvokeResponse{}, err
 	}
+	if err := p.delayReplyIfRequested(ctx, capability); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
 	output, err := json.Marshal(result)
 	if err != nil {
 		return adapter.InvokeResponse{}, err
