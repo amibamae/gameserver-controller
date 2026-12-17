@@ -131,15 +131,22 @@ func awaitProxy(t *testing.T, addr string) {
 	t.Fatal("Velocity did not listen on loopback")
 }
 
-func (v *lobbyRun) checkPair(t *testing.T, gate *provisionGate, alias bool) string {
+func (v *lobbyRun) checkPair(t *testing.T, gate *provisionGate, route string) string {
 	t.Helper()
-	first := joinProxy(t, v.address, "First", "survival.test")
-	id := gate.accepted(t)
-	second := joinProxy(t, v.address, "Second", "lobby.test")
 	command := "/gsc server survival"
-	if alias {
+	if route == "alias" {
 		command = "/server survival"
 	}
+	var first *lobbyPlayer
+	if route == "hostname" {
+		first = joinProxy(t, v.address, "First", "survival.test")
+	} else {
+		first = joinProxy(t, v.address, "First", "lobby.test")
+		first.command(t, command)
+		first.expect(t, "gsc-waiting")
+	}
+	id := gate.accepted(t)
+	second := joinProxy(t, v.address, "Second", "lobby.test")
 	second.command(t, command)
 	second.expect(t, "gsc-waiting")
 	old := joinProxy(t, v.address, "Return", "lobby.test")
@@ -167,7 +174,7 @@ func (v *lobbyRun) checkPair(t *testing.T, gate *provisionGate, alias bool) stri
 	if v.other.history() != "Return" {
 		t.Fatalf("unmanaged route: %s", v.other.history())
 	}
-	t.Logf("alias=%t accepted=%s survival=%s replacement=other after bare /server", alias, id, events)
+	t.Logf("route=%s accepted=%s survival=%s replacement=other after bare /server", route, id, events)
 	return id
 }
 

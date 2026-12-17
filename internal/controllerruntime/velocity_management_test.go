@@ -162,14 +162,14 @@ func scriptedManagement(body, mode string) http.Handler {
 }
 
 func TestVelocityScriptedManagement(t *testing.T) {
-	for _, mode := range []string{"pair", "alias", "unknown", "unready", "stale", "mismatch", "ping"} {
+	for _, mode := range []string{"hostname", "command", "alias", "unknown", "unready", "stale", "mismatch", "ping"} {
 		t.Run(mode, func(t *testing.T) {
 			body := string(runtime.ManagementReferenceWakeRequest(t, mode))
-			pair := mode == "pair" || mode == "alias"
+			pair := mode == "hostname" || mode == "command" || mode == "alias"
 			g := newGate(t, scriptedManagement(body, mode), body, pair)
 			v := launchVelocity(t, g, rand.Text(), body, mode == "alias", mode == "ping")
 			if pair {
-				v.checkPair(t, g, mode == "alias")
+				v.checkPair(t, g, mode)
 				g.check(t, 2, http.StatusAccepted)
 				return
 			}
@@ -192,13 +192,13 @@ func TestVelocityReferenceProvision(t *testing.T) {
 	if platform.GOOS != "linux" {
 		t.Skip("reference stream transport requires Linux")
 	}
-	for _, alias := range []bool{false, true} {
-		t.Run(fmt.Sprintf("alias=%t", alias), func(t *testing.T) {
+	for _, route := range []string{"hostname", "command", "alias"} {
+		t.Run(route, func(t *testing.T) {
 			fixture := runtime.NewManagementReferenceFixture(t)
 			h, backupID, _ := openDestroyedReferenceHTTP(t, fixture, true)
 			before := fixture.CapabilityCounts(t)
 			h.issueKey(t, []string{"server.inspect", "server.provision"})
-			if !alias {
+			if route == "hostname" {
 				bad := string(runtime.ManagementReferenceWakeRequest(t, "unknown-backup"))
 				refused := newGate(t, h.handler, bad, false)
 				launchVelocity(t, refused, h.secret, bad, false, false).checkRefusal(t, "")
@@ -208,8 +208,8 @@ func TestVelocityReferenceProvision(t *testing.T) {
 			}
 			body := string(runtime.ManagementReferenceWakeRequest(t, backupID))
 			g := newGate(t, h.handler, body, true)
-			v := launchVelocity(t, g, h.secret, body, alias, false)
-			id := v.checkPair(t, g, alias)
+			v := launchVelocity(t, g, h.secret, body, route == "alias", false)
+			id := v.checkPair(t, g, route)
 			g.check(t, 2, http.StatusAccepted)
 			assertWakeCalls(t, fixture, before, map[string]int{"storage.object.get": 1, "hosting.instance.create": 1, "game.restore": 1, "execution.unit.start": 1})
 			fixture.AssertRestoredWorld(t)

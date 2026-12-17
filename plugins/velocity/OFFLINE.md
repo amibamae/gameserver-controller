@@ -29,7 +29,7 @@ The harness supplies the candidate endpoint on loopback. It does not discover a 
   backends are scripted. The setup backs up a synthetic world and destroys only a
   simulated instance. The create count starts after this setup.
 
-Require both Linux alias cases to pass. Missing runtime, platform skips or a
+Require all three Linux routes to pass. Missing runtime, platform skips or a
 scripted pass alone leave the controller integration unverified. Save each
 accepted ID, create count, backup ID, object version, SHA-256 and survival login order.
 
@@ -41,6 +41,8 @@ accepted ID, create count, backup ID, object version, SHA-256 and survival login
    Require no early destination contact. After the matching ready generation and
    a new status ping, only First and Second can reach survival. The replacement
    sees the native `/server` listing and can still choose `/server other`.
-3. Repeat on a fresh fixture with the opt-in `/server survival` alias. The first
-   fixture also refuses an unknown backup without creating a VM. The scripted cases also check an unready
+3. On two fresh fixtures, start from the lobby with `/gsc server survival`
+   (aliases off), then with the opt-in `/server survival`. Both waiters use the
+   command in each case. The hostname fixture also refuses an unknown backup
+   without creating a VM. The scripted cases additionally check an unready
    server, stale operation, mismatched backup, and failed ping.
