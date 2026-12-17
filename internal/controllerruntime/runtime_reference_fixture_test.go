@@ -38,6 +38,9 @@ const (
 	referencePauseEnv     = "GSC_REFERENCE_TEST_PAUSE_CREATE"
 	referenceVMLedger     = "provider-vm.json"
 	referenceVMDestroyed  = "provider-vm-destroyed.json"
+	// referenceVMState, when present, holds the state hosting.instance.inspect
+	// reports for the live VM, such as "stopped" or "unknown".
+	referenceVMState      = "provider-vm-state.json"
 	referenceHoldReply    = "hold-reply.json"
 	referenceHeldApplied  = "held-reply-applied.json"
 	referenceHeldReleased = "held-reply-released.json"
@@ -286,7 +289,7 @@ func (p *referenceProvider) hosting(ctx context.Context, capability string, inpu
 	case "hosting.instance.wait":
 		return referenceDocument{"instance_ref": instance, "operation_status": "succeeded", "instance_state": "active", "observed_at": now}, nil
 	case "hosting.instance.inspect":
-		return p.inspectVM(instance, now), nil
+		return p.inspectVM(instance, now)
 	case "hosting.instance.destroy":
 		return p.destroyVM(instance, now)
 	case "hosting.bootstrap.deliver", "hosting.bootstrap.inspect":
@@ -296,12 +299,18 @@ func (p *referenceProvider) hosting(ctx context.Context, capability string, inpu
 	}
 }
 
-// inspectVM reports the VM destroyed once the fixture destroyed it.
-func (p *referenceProvider) inspectVM(instance referenceDocument, now string) referenceDocument {
+// inspectVM reports the VM destroyed once the fixture destroyed it, or the
+// state a test wrote to the referenceVMState file.
+func (p *referenceProvider) inspectVM(instance referenceDocument, now string) (referenceDocument, error) {
 	if referenceFileExists(p.directory, referenceVMDestroyed) {
-		return referenceDocument{"instance_ref": instance, "state": "destroyed", "observed_at": now}
+		return referenceDocument{"instance_ref": instance, "state": "destroyed", "observed_at": now}, nil
 	}
-	return referenceDocument{"instance_ref": instance, "state": "active", "region_id": "region-test", "plan_id": "small", "os": referenceOS(), "observed_at": now}
+	if referenceFileExists(p.directory, referenceVMState) {
+		var state string
+		err := referenceReadJSON(filepath.Join(p.directory, referenceVMState), &state)
+		return referenceDocument{"instance_ref": instance, "state": state, "observed_at": now}, err
+	}
+	return referenceDocument{"instance_ref": instance, "state": "active", "region_id": "region-test", "plan_id": "small", "os": referenceOS(), "observed_at": now}, nil
 }
 
 func (p *referenceProvider) destroyVM(instance referenceDocument, now string) (referenceDocument, error) {
