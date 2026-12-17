@@ -55,6 +55,7 @@ public final class GscBridgePlugin {
   private BridgeHttpServer http;
   private ScheduledTask healthTask;
   private ScheduledTask moveTask;
+  private LobbyWake wake;
 
   @Inject
   public GscBridgePlugin(ProxyServer proxy, Logger logger, @DataDirectory Path dataDirectory) {
@@ -70,6 +71,8 @@ public final class GscBridgePlugin {
     } catch (IOException | RuntimeException e) {
       logger.error("GSC bridge did not start: {}", e.getMessage());
       stop();
+      sessions = null;
+      router = null;
     }
   }
 
@@ -79,25 +82,17 @@ public final class GscBridgePlugin {
   }
 
   private void start() throws IOException {
-    BridgeConfig config = BridgeConfig.parse(new Toml().read(configFile().toFile()));
+    Toml settings = new Toml().read(configFile().toFile());
+    BridgeConfig config = BridgeConfig.parse(settings);
     byte[] token = readToken(config.tokenFile(), config.enforceTokenPermissions());
     SSLContext tlsContext = bridgeTlsContext(config.tls());
     Clock clock = Clock.systemUTC();
 
-    Set<String> staticBackends = new HashSet<>();
-    proxy.getAllServers().forEach(server -> staticBackends.add(server.getServerInfo().getName()));
-    if (config.enforceFallback() && !config.fallback().isEmpty() && !staticBackends.contains(config.fallback())) {
-      throw new IllegalArgumentException("routing.fallback must name a server configured in velocity.toml");
-    }
-    for (String backend : config.joinBackends()) {
-      if (staticBackends.contains(backend)) {
-        throw new IllegalArgumentException("routing.join-backends must list controller-managed backends, not velocity.toml servers");
-      }
-    }
-
+    Set<String> staticBackends = staticServers(config);
     VelocityProxyOperations operations = new VelocityProxyOperations(proxy);
-    backends = new BackendRegistry(staticBackends, config.healthCheckInterval().multipliedBy(3), clock);
     sessions = new SessionRegistry(clock);
+    wake = configureWake(WakeConfig.parse(settings), config, staticBackends, operations, token);
+    backends = new BackendRegistry(staticBackends, config.healthCheckInterval().multipliedBy(3), clock);
     router = new JoinRouter(config.joinBackends(), config.forcedHosts(), config.fallback(), config.fallbackOnKick());
     store = new BackendStore(dataDirectory.resolve("backends.json"));
     for (Backend saved : store.load()) {
@@ -117,6 +112,9 @@ public final class GscBridgePlugin {
           + "off host. Make sure the port is firewalled to the controller host only.");
     }
 
+    if (wake != null) {
+      proxy.getEventManager().register(this, wake);
+    }
     healthTask = proxy.getScheduler()
         .buildTask(this, () -> checkHealth(operations))
         .repeat(config.healthCheckInterval())
@@ -132,6 +130,38 @@ public final class GscBridgePlugin {
     }
   }
 
+  private Set<String> staticServers(BridgeConfig config) {
+    Set<String> staticBackends = new HashSet<>();
+    proxy.getAllServers().forEach(server -> staticBackends.add(server.getServerInfo().getName()));
+    if (config.enforceFallback() && !config.fallback().isEmpty() && !staticBackends.contains(config.fallback())) {
+      throw new IllegalArgumentException("routing.fallback must name a server configured in velocity.toml");
+    }
+    for (String backend : config.joinBackends()) {
+      if (staticBackends.contains(backend)) {
+        throw new IllegalArgumentException("routing.join-backends must list controller-managed backends, not velocity.toml servers");
+      }
+    }
+    return staticBackends;
+  }
+
+  private LobbyWake configureWake(WakeConfig target, BridgeConfig config, Set<String> servers,
+      VelocityProxyOperations operations, byte[] bridgeToken) throws IOException {
+    if (target == null) {
+      return null;
+    }
+    target.validate(config, servers, proxy.getBoundAddress().getAddress().isLoopbackAddress());
+    if (!Files.isRegularFile(target.tokenFile(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        || Files.size(target.tokenFile()) > 4096) {
+      throw new IllegalArgumentException("expected a bounded management token file");
+    }
+    byte[] key = readToken(target.tokenFile(), true);
+    if (java.security.MessageDigest.isEqual(bridgeToken, key)) {
+      throw new IllegalArgumentException("wake requires a separate management key");
+    }
+    servers.add(target.world());
+    return new LobbyWake(this, proxy, sessions, operations, config.fallback(), target, new ProvisionClient(target, key));
+  }
+
   private SSLContext bridgeTlsContext(BridgeConfig.Tls settings) throws IOException {
     if (settings.enabled()) {
       return TlsMaterialManager.load(settings.certFile(), settings.keyFile(), settings.controllerCaFile());
@@ -141,6 +171,10 @@ public final class GscBridgePlugin {
   }
 
   private void stop() {
+    if (wake != null) {
+      wake.close();
+      wake = null;
+    }
     if (healthTask != null) {
       healthTask.cancel();
       healthTask = null;
@@ -173,7 +207,10 @@ public final class GscBridgePlugin {
   @Subscribe
   public void onPostLogin(PostLoginEvent event) {
     if (sessions != null) {
-      sessions.connect(event.getPlayer());
+      String session = sessions.connect(event.getPlayer());
+      if (wake != null) {
+        wake.login(event.getPlayer(), session);
+      }
     }
   }
 
@@ -183,6 +220,10 @@ public final class GscBridgePlugin {
       return;
     }
     Player player = event.getPlayer();
+    if (wake != null && wake.matchesHost(player)) {
+      proxy.getServer(router.fallback()).ifPresent(event::setInitialServer);
+      return;
+    }
     Optional<JoinRouter.Decision> decision = router.initial(
         player.getVirtualHost().map(InetSocketAddress::getHostString), backends::routable);
     decision.flatMap(choice -> proxy.getServer(choice.backendId()).map(server -> {

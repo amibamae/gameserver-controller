@@ -7,20 +7,54 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-/** Loopback-only client for a single staging world in the process fixture. */
+/** Loopback-only client for a single staging world. */
 final class ProvisionClient {
-  private static final String SERVER = "/v1/servers/reference-paper";
+  private final String serverPath;
   private static final Set<String> ACTIVE = Set.of("pending", "running", "waiting", "reconciling");
   private final HttpClient http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
       .connectTimeout(Duration.ofSeconds(2)).build();
-  private final URI origin = URI.create("http://127.0.0.1:" + Integer.parseInt(System.getenv("GSC_TEST_PORT")));
-  private final String body = System.getenv("GSC_TEST_REQUEST");
+  private final URI origin;
+  private final String body;
+  private final String authorization;
+  private final WakeConfig config;
+
+  ProvisionClient(WakeConfig config, byte[] token) throws IOException {
+    this.config = config;
+    origin = URI.create("http://127.0.0.1:" + config.controllerPort());
+    serverPath = "/v1/servers/" + config.serverId();
+    authorization = "Bearer " + new String(token, StandardCharsets.UTF_8);
+    body = readRequest(config);
+  }
+
+  private String readRequest(WakeConfig wake) throws IOException {
+    require(Files.isRegularFile(wake.requestFile(), LinkOption.NOFOLLOW_LINKS));
+    try (var input = Files.newInputStream(wake.requestFile(), LinkOption.NOFOLLOW_LINKS)) {
+      byte[] bytes = input.readNBytes(65537);
+      require(bytes.length <= 65536);
+      String json = new String(bytes, StandardCharsets.UTF_8);
+      JsonObject request = JsonParser.parseString(json).getAsJsonObject();
+      require("server.provision".equals(field(request, "operation_type")));
+      require(target(request.getAsJsonObject("parameters")) && wake.backupId().equals(backup(request)));
+      return json;
+    } catch (RuntimeException invalid) {
+      throw new IOException("invalid staging provision request");
+    }
+  }
+
+  // Reuse only a Location this process accepted. Never infer acceptance from a server view.
+  private record Accepted(String path, String previousGeneration) {}
+  private Accepted accepted;
+  private String submittedGeneration;
+  private HttpRequest requestForGeneration;
 
   record Ready(String operationId, Instant expiresAt) {
     boolean current() {
@@ -29,23 +63,42 @@ final class ProvisionClient {
   }
 
   Ready provision() throws IOException, InterruptedException {
-    JsonObject initial = read(SERVER);
-    require(target(initial) && "destroyed".equals(field(initial, "lifecycle_state")));
-    String backup = backup(JsonParser.parseString(body).getAsJsonObject());
-    require(!backup.isBlank());
-    String path = submit();
+    JsonObject initial = read(serverPath);
+    require(target(initial));
+    String state = field(initial, "lifecycle_state");
+    if ("destroyed".equals(state)) {
+      String previous = field(initial, "data_generation_id");
+      require(!previous.isBlank());
+      if (accepted == null || !previous.equals(accepted.previousGeneration())) {
+        accepted = null;
+        accepted = new Accepted(submit(previous), previous);
+      }
+    } else {
+      require("ready".equals(state) && accepted != null);
+    }
+    String backup = config.backupId();
+    String path = accepted.path();
     String id = path.substring("/v1/operations/".length());
     JsonObject result = awaitSuccess(path, id, backup);
-    JsonObject server = read(SERVER);
-    verifyReady(server, id, field(initial, "data_generation_id"));
+    JsonObject server = read(serverPath);
+    verifyReady(server, id, accepted.previousGeneration());
     return verifyRestore(result, server, id, backup);
   }
 
-  private String submit() throws IOException, InterruptedException {
-    HttpRequest post = request(SERVER + "/operations")
+  private HttpRequest provisionRequest() {
+    return request(serverPath + "/operations")
         .header("Content-Type", "application/json")
         .header("Idempotency-Key", UUID.randomUUID().toString())
         .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+  }
+
+  private String submit(String previous) throws IOException, InterruptedException {
+    // Even if both replies are lost, a later join must not mint a new key for the same generation.
+    if (!previous.equals(submittedGeneration)) {
+      requestForGeneration = provisionRequest();
+      submittedGeneration = previous;
+    }
+    HttpRequest post = requestForGeneration;
     HttpResponse<Void> response;
     try {
       response = http.send(post, HttpResponse.BodyHandlers.discarding());
@@ -75,7 +128,7 @@ final class ProvisionClient {
     throw new IOException("operation deadline");
   }
 
-  private static void verifyReady(JsonObject server, String id, String previous) throws IOException {
+  private void verifyReady(JsonObject server, String id, String previous) throws IOException {
     require(target(server) && "ready".equals(field(server, "lifecycle_state")));
     require(id.equals(field(server, "last_operation_id")) && server.get("instance_ref").isJsonObject());
     String generation = field(server, "data_generation_id");
@@ -83,7 +136,7 @@ final class ProvisionClient {
     require(!generation.isBlank() && !previous.equals(generation));
   }
 
-  private static Ready verifyRestore(JsonObject result, JsonObject server, String id, String backup) throws IOException {
+  private Ready verifyRestore(JsonObject result, JsonObject server, String id, String backup) throws IOException {
     require("server.provision".equals(field(result, "operation_type")));
     JsonObject data = result.getAsJsonObject("operation_data");
     require(target(data) && "ready".equals(field(data, "lifecycle_state")));
@@ -99,8 +152,8 @@ final class ProvisionClient {
     return ready;
   }
 
-  private static boolean target(JsonObject object) {
-    return "staging".equals(field(object, "environment_id")) && "reference-paper".equals(field(object, "server_id"));
+  private boolean target(JsonObject object) {
+    return "staging".equals(field(object, "environment_id")) && config.serverId().equals(field(object, "server_id"));
   }
 
   private static String backup(JsonObject request) {
@@ -119,7 +172,7 @@ final class ProvisionClient {
 
   private HttpRequest.Builder request(String path) {
     return HttpRequest.newBuilder(origin.resolve(path)).timeout(Duration.ofSeconds(5))
-        .header("Authorization", "Bearer " + System.getenv("GSC_TEST_BEARER"));
+        .header("Authorization", authorization);
   }
 
   private static void require(boolean ok) throws IOException {
