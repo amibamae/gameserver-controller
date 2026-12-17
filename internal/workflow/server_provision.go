@@ -54,6 +54,9 @@ type ServerProvisionProfile struct {
 	GameReleaseDescription         json.RawMessage
 	RequiredCompatibilityCheckIDs  []string
 	RequiredRestoreCheckIDs        []string
+	// ReadbackSecretRefs are the storage profile's read-only references for
+	// staged backup readbacks.
+	ReadbackSecretRefs []adapter.SecretReference
 }
 
 // ServerProvisionProfileResolver resolves an allow-listed deployment using
@@ -78,6 +81,7 @@ type VerifiedProvisionBackup struct {
 // ProvisionCapacityStore is implemented by the durable store. Capacity is
 // reserved and create is claimed immediately before the provider side effect.
 type ProvisionCapacityStore interface {
+	CheckCapacity(store.CapacityReservation, int, int) error
 	ReserveCapacity(store.CapacityReservation, int, int) (store.CapacityReservation, bool, error)
 	MarkCapacityCreateSent(string) (store.CapacityReservation, error)
 	ObserveCapacity(string, store.CapacityProviderObservation) (store.CapacityReservation, error)
@@ -92,6 +96,7 @@ type ServerProvisionWorkflow struct {
 	schemas      schemaRuntime
 	profiles     ServerProvisionProfileResolver
 	backups      ServerProvisionBackupResolver
+	readbacks    *FileServerBackupTransferBroker
 	assertionTTL time.Duration
 }
 
@@ -235,9 +240,7 @@ func (w *ServerProvisionWorkflow) BeforeAdapterDispatch(ctx context.Context, ope
 	if input.ResourceKey != provisionResourceKey(operation.OperationID, operation.RequestFingerprint) {
 		return errors.New("provider create resource key does not match the accepted operation")
 	}
-	reservation := store.CapacityReservation{ProviderAdapterID: request.HostingAdapter, OperationID: operation.OperationID,
-		ServerID: operation.Target.ServerID, EnvironmentID: operation.Target.EnvironmentID, CapacityGroup: profile.CapacityGroup,
-		Provider: profile.Provider, ResourceKey: input.ResourceKey}
+	reservation := provisionCapacityRequest(operation, request, profile)
 	if _, _, err := w.capacity.ReserveCapacity(reservation, profile.CapacityLimit, profile.CapacityGroupLimit); err != nil {
 		return fmt.Errorf("reserve managed server capacity before provider create: %w", err)
 	}
@@ -247,9 +250,17 @@ func (w *ServerProvisionWorkflow) BeforeAdapterDispatch(ctx context.Context, ope
 	return nil
 }
 
+// provisionCapacityRequest is the one capacity slot this provision may hold.
+func provisionCapacityRequest(operation store.OperationRecord, request provisionRequest, profile ServerProvisionProfile) store.CapacityReservation {
+	return store.CapacityReservation{ProviderAdapterID: request.HostingAdapter, OperationID: operation.OperationID,
+		ServerID: operation.Target.ServerID, EnvironmentID: operation.Target.EnvironmentID, CapacityGroup: profile.CapacityGroup,
+		Provider: profile.Provider, ResourceKey: provisionResourceKey(operation.OperationID, operation.RequestFingerprint)}
+}
+
 // SecretReferencesForStep sends operation-scoped references only to the
-// bootstrap delivery adapter, the sole provision step that may need external
-// credentials. The operation record stores references, never values.
+// bootstrap delivery adapter, and the trusted storage profile's read
+// references only to a backup readback. The operation record stores
+// references, never values.
 func (w *ServerProvisionWorkflow) SecretReferencesForStep(ctx context.Context, operation store.OperationRecord, step store.OperationStep) ([]adapter.SecretReference, error) {
 	if ctx == nil || operation.OperationType != "server.provision" {
 		return nil, errors.New("server.provision operation context is required")
@@ -257,9 +268,16 @@ func (w *ServerProvisionWorkflow) SecretReferencesForStep(ctx context.Context, o
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if isRestoreReadback(step) {
+		return w.provisionReadbackReferences(ctx, operation, step)
+	}
 	if step.StepID != provisionBootstrapStep {
 		return nil, nil
 	}
+	return bootstrapSecretReferences(operation, step)
+}
+
+func bootstrapSecretReferences(operation store.OperationRecord, step store.OperationStep) ([]adapter.SecretReference, error) {
 	var request provisionRequest
 	if json.Unmarshal(operation.RequestSnapshot.Parameters, &request) != nil || step.AdapterID != request.HostingAdapter || step.CapabilityName != "hosting.bootstrap.deliver" {
 		return nil, errors.New("provision secret references are not bound to the pinned bootstrap delivery capability")
@@ -320,15 +338,9 @@ func (w *ServerProvisionWorkflow) observeCreatedCapacity(operation store.Operati
 	return nil
 }
 
-func (w *ServerProvisionWorkflow) HandlePreconditionFailure(_ context.Context, operation store.OperationRecord, step store.OperationStep, _ error) (Resolution, error) {
-	if step.StepID == provisionCreateStep {
-		var request provisionRequest
-		if json.Unmarshal(operation.RequestSnapshot.Parameters, &request) == nil && request.RestoreBackup != "" {
-			if status := stepField(operationStep(operation, provisionCompatibilityStep).Output, "compatibility_status"); string(status) != `"compatible"` {
-				return Resolution{State: ResolutionDefinitiveError, Error: protocolError("core.restore.incompatible", "safety_blocked",
-					"The selected backup did not pass every required compatibility check; no provider instance was created.", operation.OperationID, false, "inspect_operation", false)}, nil
-			}
-		}
+func (w *ServerProvisionWorkflow) HandlePreconditionFailure(_ context.Context, operation store.OperationRecord, step store.OperationStep, cause error) (Resolution, error) {
+	if refusal, refused := provisionBackupRefusal(operation, step, cause); refused {
+		return refusal, nil
 	}
 	if step.StepID == provisionWaitStep && stepSucceeded(operation, provisionCreateStep) {
 		return Resolution{State: ResolutionNeedsOperator}, nil
@@ -355,6 +367,8 @@ func (w *ServerProvisionWorkflow) ProjectLifecycle(operation store.OperationReco
 		return w.handleLifecycleProvisioning(next, operation, created, createErr)
 	case protocolstate.ServerPreparing:
 		return w.handleLifecyclePreparing(next, operation)
+	case protocolstate.ServerRestoring:
+		return w.handleLifecycleRestoring(next, operation)
 	case protocolstate.ServerStarting:
 		return w.handleLifecycleStarting(next, operation)
 	case protocolstate.ServerValidating:
@@ -394,16 +408,11 @@ func (w *ServerProvisionWorkflow) handleLifecyclePreparing(next store.LogicalSer
 		next.LifecycleState = protocolstate.ServerFailed
 		return next, true, nil
 	}
-	if operationStep(operation, provisionStartUnitStep).Status != protocolstate.StepPending {
-		if !provisionInstallSucceeded(operation) {
-			return store.LogicalServer{}, false, errors.New("server.provision cannot start before the exact game release is installed")
-		}
-		next.LifecycleState = protocolstate.ServerStarting
-		next.DataGenerationID = provisionDataGeneration(operation.OperationID)
-		next.DataGenerationStatus = "known"
+	if provisionRestoreBegan(operation) {
+		next.LifecycleState = protocolstate.ServerRestoring
 		return next, true, nil
 	}
-	return next, false, nil
+	return provisionStarting(next, operation)
 }
 
 // handleLifecycleStarting handles the starting state for server provision.

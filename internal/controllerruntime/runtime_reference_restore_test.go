@@ -24,6 +24,8 @@ const (
 `
 	referenceRestoredWorldFile = "restored-world.bin"
 	referenceRestoreOutputFile = "restore-output.json"
+	// referenceRejectRestoreFile makes the scripted game adapter reject restores.
+	referenceRejectRestoreFile = "restore-rejected"
 )
 
 // TestReferenceControllerRestoresWithAnExactApproval runs server.restore
@@ -155,10 +157,18 @@ func (p *referenceProvider) checkCompatibility(_ adapter.RequestContext, input r
 		"check_results": referenceCheckResults(input, "compatible", now)}, nil
 }
 
-// restoreWorld requires a stopped unit and the exact backed-up bytes, then
+// requireNoRunningUnit accepts a fresh VM that has no unit yet.
+func (p *referenceProvider) requireNoRunningUnit() error {
+	if !referenceFileExists(p.directory, filepath.Base(p.unitPath())) {
+		return nil
+	}
+	return p.requireStoppedUnit()
+}
+
+// restoreWorld refuses a running unit, requires the exact backed-up bytes, then
 // records the restored world and the output restore.inspect reports.
 func (p *referenceProvider) restoreWorld(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
-	if err := p.requireStoppedUnit(); err != nil {
+	if err := p.requireNoRunningUnit(); err != nil {
 		return nil, err
 	}
 	data, err := readReferenceStream(ctx)
@@ -179,6 +189,10 @@ func (p *referenceProvider) restoreWorld(ctx adapter.RequestContext, input refer
 		"restore_execution_ref": referenceDocument{"adapter_id": referenceGame, "environment_id": referenceEnvironment,
 			"resource_kind": "restore-execution", "external_id": "restore-reference-1"},
 		"validation_checks": referenceCheckResults(input, "pass", now)}
+	if _, err := os.Stat(filepath.Join(p.directory, referenceRejectRestoreFile)); err == nil {
+		output["outcome"] = "rejected"
+		output["validation_checks"] = referenceCheckResults(input, "fail", now)
+	}
 	return output, referenceWriteJSON(filepath.Join(p.directory, referenceRestoreOutputFile), output)
 }
 

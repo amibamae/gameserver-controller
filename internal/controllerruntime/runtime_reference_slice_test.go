@@ -281,7 +281,7 @@ servers:
 
 func (f referenceFixture) processAdapterYAML(t *testing.T, id, category string, pauseCreate bool) string {
 	t.Helper()
-	settings := []string{referenceAdapterEnv + "=" + id, referenceDirectoryEnv + "=" + f.dir}
+	settings := []string{referenceAdapterEnv + "=" + id, referenceDirectoryEnv + "=" + f.dir, referenceChildRace}
 	if pauseCreate {
 		settings = append(settings, referencePauseEnv+"=1")
 	}
