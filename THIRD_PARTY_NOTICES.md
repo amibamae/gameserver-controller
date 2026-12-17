@@ -113,6 +113,8 @@ All GitHub Actions used in [.github/workflows/](.github/workflows/) are MIT lice
 
 - **GitHub Actions** (all MIT, Copyright (c) 2018 GitHub, Inc. and contributors): [`actions/checkout@v7` and `@v4`](https://github.com/actions/checkout), [`actions/setup-go@v7` and `@v5`](https://github.com/actions/setup-go), [`actions/setup-java@v6`](https://github.com/actions/setup-java). Text: [licenses/github-actions-LICENSE](licenses/github-actions-LICENSE).
 
+- **Cross-platform GitHub Action** (MIT): [cross-platform-actions/action v1.8.0](https://github.com/cross-platform-actions/action/tree/30cde56b87a128507bebea9531205087890ee360) boots disposable FreeBSD guests for optional CI runtime tests. [Upstream license and copyright](https://github.com/cross-platform-actions/action/blob/30cde56b87a128507bebea9531205087890ee360/license). Not bundled with controller releases.
+
 ### Runner command-line tools
 
 The [Repowise runtime evidence workflow](.github/workflows/repowise-evidence.yml) uses these tools as preinstalled on the GitHub Actions Ubuntu runner. The version is whatever the runner image provides; this project does not install or distribute them.
@@ -363,6 +365,7 @@ The [Velocity bridge plugin](plugins/velocity) compiles against the Velocity API
   - License: MIT. Copyright 2018 Velocity Contributors. Full text: [licenses/velocity-api-LICENSE](licenses/velocity-api-LICENSE), copied from [`api/LICENSE` in PaperMC/Velocity](https://github.com/PaperMC/Velocity/blob/HEAD/api/LICENSE).
   - The published 3.4.0 POM and jar carry no license text, and the upstream `api/LICENSE` was not reachable at the 3.4.0 tag, so the MIT grant above comes from the repository's current `api/LICENSE`. Re-check it at the tag when it is accessible.
   - The Velocity proxy itself is GPLv3 ([PaperMC/Velocity](https://github.com/PaperMC/Velocity)). The plugin links only the API module and does not include proxy code.
+  - The [offline lobby test](plugins/velocity/OFFLINE.md) runs a separately supplied [Velocity 3.4.0 build 566](https://fill.papermc.io/v3/projects/velocity/versions/3.4.0/builds/566) process (GPLv3, Velocity Contributors). No proxy binary is bundled.
 
 ### Libraries the Velocity API brings onto the compile classpath
 

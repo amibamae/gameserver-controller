@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.velocitypowered.api.proxy.Player;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,6 +16,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 class AutoMoverTest {
@@ -59,8 +63,8 @@ class AutoMoverTest {
   final BridgeHttpServerTest.FakeProxy proxy = new BridgeHttpServerTest.FakeProxy();
   final BackendAddress address = BackendAddress.parse("203.0.113.20:25565");
 
-  UUID waitingPlayer() {
-    UUID player = UUID.randomUUID();
+  Player waitingPlayer() {
+    Player player = TestPlayer.connection(UUID.randomUUID());
     sessions.connect(player);
     sessions.setCohort(player, JoinRouter.waitingCohortFor("paper-main"));
     sessions.connectedTo(player, "lobby", "lobby");
@@ -75,11 +79,11 @@ class AutoMoverTest {
   @Test
   void movesOneBatchPerTickOnlyWhileRoutable() {
     AutoMover mover = new AutoMover(AutoMover.Settings.DEFAULT, backends, sessions, proxy, "lobby", clock);
-    List<UUID> waiting = new ArrayList<>();
+    List<Player> waiting = new ArrayList<>();
     for (int i = 0; i < 7; i++) {
       waiting.add(waitingPlayer());
     }
-    UUID choseLobby = UUID.randomUUID();
+    Player choseLobby = TestPlayer.connection(UUID.randomUUID());
     sessions.connect(choseLobby);
     sessions.connectedTo(choseLobby, "lobby", "lobby");
 
@@ -101,11 +105,47 @@ class AutoMoverTest {
     mover.tick();
     assertEquals(7, moved(), "a player who chose the lobby is never moved");
 
-    UUID late = waitingPlayer();
+    Player late = waitingPlayer();
     backends.drain("paper-main");
     mover.tick();
     assertEquals(7, moved(), "a draining backend must not receive players");
-    assertTrue(sessions.waiting().stream().anyMatch(w -> w.player().equals(late)));
+    assertTrue(sessions.waiting().stream()
+        .anyMatch(w -> sessions.connectedPlayer(w.sessionId()).orElse(null) == late));
+  }
+
+  @Test
+  void rechecksTheExactConnectionAndWaitingIntentWithinABatch() throws Exception {
+    AutoMover mover = new AutoMover(AutoMover.Settings.DEFAULT, backends, sessions, proxy, "lobby", clock);
+    Player first = waitingPlayer();
+    Player reconnecting = waitingPlayer();
+    Player changedWorld = waitingPlayer();
+    backends.register("paper-main", BackendRegistryTest.INSTANCE, address);
+    backends.recordHealth("paper-main", address, true);
+    var firstMove = new CompletableFuture<ProxyOperations.TransferResult>();
+    var launched = new CountDownLatch(1);
+    proxy.reply = player -> {
+      if (player == first) {
+        launched.countDown();
+        return firstMove;
+      }
+      return CompletableFuture.completedFuture(ProxyOperations.TransferResult.TRANSFERRED);
+    };
+
+    var tick = CompletableFuture.runAsync(mover::tick);
+    try {
+      assertTrue(launched.await(5, TimeUnit.SECONDS), "the first move should be dispatched");
+      CompletableFuture.runAsync(() -> {
+        Player replacement = TestPlayer.connection(reconnecting.getUniqueId());
+        sessions.connect(replacement);
+        sessions.connectedTo(replacement, "lobby", "lobby");
+        sessions.setCohort(changedWorld, JoinRouter.waitingCohortFor("paper-other"));
+      }).get(5, TimeUnit.SECONDS);
+    } finally {
+      firstMove.complete(ProxyOperations.TransferResult.TRANSFERRED);
+      tick.get(5, TimeUnit.SECONDS);
+    }
+
+    assertEquals(List.of(first), proxy.transfers);
   }
 
   @Test

@@ -40,7 +40,10 @@ const (
 	referenceVMDestroyed  = "provider-vm-destroyed.json"
 	// referenceVMState, when present, holds the state hosting.instance.inspect
 	// reports for the live VM, such as "stopped" or "unknown".
-	referenceVMState      = "provider-vm-state.json"
+	referenceVMState = "provider-vm-state.json"
+	// referenceVMReplaced holds the ID of the VM created after a destroy.
+	referenceVMReplaced   = "provider-vm-replaced.json"
+	referenceReplacement  = "vm-reference-2"
 	referenceHoldReply    = "hold-reply.json"
 	referenceHeldApplied  = "held-reply-applied.json"
 	referenceHeldReleased = "held-reply-released.json"
@@ -50,6 +53,13 @@ const (
 	// fixture game.install reply, so a test can script a contradictory result.
 	referenceInstallReplyFile = "install-reply.json"
 )
+
+// referenceChildRace stops a -race build of a scripted adapter child from
+// sleeping for the race runtime's default 1s before it exits. The controller
+// closes its adapters one at a time, so that sleep alone cost about 3s per
+// controller shutdown. Races in the child are still reported when detected;
+// the parent test binary keeps its own GORACE settings.
+const referenceChildRace = "GORACE=atexit_sleep_ms=0"
 
 type referenceDocument = map[string]any
 
@@ -280,7 +290,7 @@ func referenceOS() referenceDocument {
 }
 
 func (p *referenceProvider) hosting(ctx context.Context, capability string, input referenceDocument, now string) (referenceDocument, error) {
-	instance := referenceInstance()
+	instance := p.instance()
 	switch capability {
 	case "hosting.instance.create":
 		return p.createVM(ctx, input, now)
@@ -297,6 +307,46 @@ func (p *referenceProvider) hosting(ctx context.Context, capability string, inpu
 	default:
 		return nil, fmt.Errorf("unexpected hosting capability %q", capability)
 	}
+}
+
+// instance is the VM the provider currently owns. A VM created after a
+// destroy is a different resource with its own ID.
+func (p *referenceProvider) instance() referenceDocument {
+	instance := referenceInstance()
+	if referenceFileExists(p.directory, referenceVMReplaced) {
+		instance["external_id"] = referenceReplacement
+	}
+	return instance
+}
+
+// replaceDestroyedVM gives the next VM its own ID and an empty disk: no unit
+// and no world data survive from the destroyed one.
+func (p *referenceProvider) replaceDestroyedVM() error {
+	if !referenceFileExists(p.directory, referenceVMDestroyed) {
+		return nil
+	}
+	if err := referenceWriteJSON(filepath.Join(p.directory, referenceVMReplaced), referenceReplacement); err != nil {
+		return err
+	}
+	for _, name := range []string{referenceVMDestroyed, filepath.Base(p.unitPath()), referenceRestoredWorldFile} {
+		if err := os.Remove(filepath.Join(p.directory, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// requireRestoredReplacement refuses to start the game on a replacement VM
+// that does not hold the exact backed-up world.
+func (p *referenceProvider) requireRestoredReplacement() error {
+	if !referenceFileExists(p.directory, referenceVMReplaced) {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(p.directory, referenceRestoredWorldFile))
+	if err != nil || string(data) != referenceBackupWorld {
+		return fmt.Errorf("replacement VM started without the restored world: %q, %w", data, err)
+	}
+	return nil
 }
 
 // inspectVM reports the VM destroyed once the fixture destroyed it, or the
@@ -334,6 +384,9 @@ func (p *referenceProvider) createVM(ctx context.Context, input referenceDocumen
 	if !ok || key == "" {
 		return nil, errors.New("VM create requires the controller's resource key")
 	}
+	if err := p.replaceDestroyedVM(); err != nil {
+		return nil, err
+	}
 	if err := referenceWriteJSON(filepath.Join(p.directory, referenceVMLedger), key); err != nil {
 		return nil, err
 	}
@@ -342,7 +395,7 @@ func (p *referenceProvider) createVM(ctx context.Context, input referenceDocumen
 			return nil, err
 		}
 	}
-	return referenceDocument{"instance_ref": referenceInstance(), "state": "creating", "observed_at": now}, nil
+	return referenceDocument{"instance_ref": p.instance(), "state": "creating", "observed_at": now}, nil
 }
 
 func (p *referenceProvider) findVM(input referenceDocument, now string) (referenceDocument, error) {
@@ -352,7 +405,7 @@ func (p *referenceProvider) findVM(input referenceDocument, now string) (referen
 	}
 	matches := []referenceDocument{}
 	if key == input["resource_key"] {
-		matches = append(matches, referenceDocument{"instance_ref": referenceInstance(), "state": "active"})
+		matches = append(matches, referenceDocument{"instance_ref": p.instance(), "state": "active"})
 	}
 	return referenceDocument{"resource_key": input["resource_key"], "inventory_complete": true, "matches": matches, "observed_at": now}, nil
 }
@@ -396,6 +449,9 @@ func (p *referenceProvider) execution(capability string, input referenceDocument
 		result["runtime_id"] = unit.runtimeID()
 		return result, nil
 	case "execution.unit.start":
+		if err := p.requireRestoredReplacement(); err != nil {
+			return nil, err
+		}
 		return p.changeUnit(unit, result, "stopped", "running")
 	case "execution.unit.graceful_stop":
 		return p.changeUnit(unit, result, "running", "stopped")
@@ -472,7 +528,7 @@ func (p *referenceProvider) gameReadiness(now string) (referenceDocument, error)
 	if unit.State != "running" {
 		return nil, errors.New("a stopped fixture runtime cannot be ready")
 	}
-	return referenceDocument{"server_id": referenceServer, "environment_id": referenceEnvironment, "instance_ref": referenceInstance(),
+	return referenceDocument{"server_id": referenceServer, "environment_id": referenceEnvironment, "instance_ref": p.instance(),
 		"game_release_id": referenceRelease, "observed_at": now, "runtime_id": unit.runtimeID(),
 		"check_results": []referenceDocument{{"check_id": referenceCheck, "check_version": "1", "result": "pass", "observed_at": now}}}, nil
 }
@@ -545,7 +601,7 @@ func startReferenceProviderTransport(t *testing.T, ctx context.Context, fixture 
 	}
 	process, err := adapterprocess.Start(ctx, schemas, adapterprocess.Config{
 		Path: fixture.executable, Args: []string{"-test.run=^TestHelperReferenceAdapter$"},
-		Env:          []string{referenceAdapterEnv + "=" + referenceHosting, referenceDirectoryEnv + "=" + fixture.dir},
+		Env:          []string{referenceAdapterEnv + "=" + referenceHosting, referenceDirectoryEnv + "=" + fixture.dir, referenceChildRace},
 		ControllerID: "test.controller", ControllerVersion: "test-build",
 	})
 	if err != nil {

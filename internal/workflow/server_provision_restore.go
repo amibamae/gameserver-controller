@@ -2,7 +2,6 @@ package workflow
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
-	"github.com/amibamae/gameserver-controller/internal/capturestream"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -113,93 +111,6 @@ func provisionObjectStreams(rawManifest json.RawMessage) []map[string]any {
 		objects[i] = map[string]any{"object_ref": object.ObjectRef}
 	}
 	return objects
-}
-
-func (w *ServerProvisionWorkflow) StreamTransfersForStep(ctx context.Context, operation store.OperationRecord, step store.OperationStep, deadline time.Time) ([]adapter.StreamTransfer, error) {
-	if ctx == nil || operation.OperationType != "server.provision" || step.StepID != provisionRestoreStep || w.backups == nil {
-		return nil, nil
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	var input struct {
-		SourceBackup json.RawMessage `json:"source_backup"`
-	}
-	if json.Unmarshal(effectiveStepInput(step), &input) != nil || !isObject(input.SourceBackup) {
-		return nil, errors.New("persisted restore input has no verified source backup")
-	}
-	stored, err := w.servers.GetLogicalServer(operation.Target.EnvironmentID, operation.Target.ServerID)
-	if err != nil {
-		return nil, err
-	}
-	profile, err := w.profiles.ResolveServerProvision(ctx, stored.Record, operation.RequestSnapshot.Parameters)
-	if err != nil || validateProvisionRestoreProfile(stored.Record, profile) != nil {
-		return nil, errors.New("trusted restore storage profile is unavailable")
-	}
-	var request provisionRequest
-	if json.Unmarshal(operation.RequestSnapshot.Parameters, &request) != nil || request.RestoreBackup == "" {
-		return nil, errors.New("persisted restore request is invalid")
-	}
-	backupResult, manifestRaw, err := w.validateVerifiedProvisionBackup(stored.Record, request.RestoreBackup, profile,
-		VerifiedProvisionBackup{Result: input.SourceBackup, IntegrityVerified: true})
-	if err != nil || !equalJSON(backupResult, input.SourceBackup) {
-		return nil, errors.New("persisted restore backup no longer satisfies its exact trusted profile")
-	}
-	created, err := provisionCreateStepOutput(operation)
-	if err != nil || !provisionCompatibilitySucceeded(operation, w.schemas, profile) ||
-		!stepBindsRef(stepField(effectiveStepInput(step), "target"), "instance_ref", created.InstanceRef) ||
-		!stepSucceeded(operation, provisionRestoreStep) && step.Status != protocolstate.StepRunning {
-		return nil, errors.New("restore streams require exact compatible backup and installed target bindings")
-	}
-	var manifest provisionBackupManifest
-	if w.schemas.ValidateJSON("urn:gameserver-controller:"+w.schemas.ProtocolVersion()+":storage:backup-manifest", manifestRaw) != nil ||
-		json.Unmarshal(manifestRaw, &manifest) != nil {
-		return nil, errors.New("persisted restore manifest is invalid")
-	}
-	transfers := make([]adapter.StreamTransfer, 0, len(manifest.Objects))
-	closePrepared := func() {
-		for _, transfer := range transfers {
-			_ = transfer.Source.Close()
-		}
-	}
-	for _, object := range manifest.Objects {
-		if err := ctx.Err(); err != nil {
-			closePrepared()
-			return nil, err
-		}
-		source, err := w.backups.OpenServerProvisionBackupObject(ctx, stored.Record, profile.BackupStorageProfileID, object.ObjectRef)
-		if err != nil || source == nil {
-			closePrepared()
-			return nil, errors.New("controller could not open an exact verified backup object")
-		}
-		var idBytes [32]byte
-		if _, err := rand.Read(idBytes[:]); err != nil {
-			_ = source.Close()
-			closePrepared()
-			return nil, errors.New("controller could not prepare a one-use restore stream")
-		}
-		transferID := hex.EncodeToString(idBytes[:])
-		expires := time.Now().UTC().Add(5 * time.Minute)
-		if deadline.Before(expires) {
-			expires = deadline.UTC()
-		}
-		if !expires.After(time.Now()) {
-			_ = source.Close()
-			closePrepared()
-			return nil, errors.New("restore stream deadline has expired")
-		}
-		maximumBytes := object.SizeBytes
-		if maximumBytes == 0 {
-			maximumBytes = 1
-		}
-		verifiedSource := &provisionVerifiedSource{source: source, maximum: object.SizeBytes, expected: strings.ToLower(object.Checksum), digest: sha256.New()}
-		transfers = append(transfers, adapter.StreamTransfer{
-			Reference: capturestream.Reference{TransferID: transferID, Direction: "controller_to_adapter", MaximumBytes: maximumBytes, ExpiresAt: expires},
-			Source:    verifiedSource,
-			Verify:    verifiedSource.Verify,
-		})
-	}
-	return transfers, nil
 }
 
 type provisionVerifiedSource struct {

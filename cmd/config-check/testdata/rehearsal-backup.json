@@ -1,0 +1,39 @@
+{
+  "outcome_summary": "Synthetic offline backup",
+  "affected_resources": [], "completed_steps": [], "failed_steps": [],
+  "warnings": [], "unresolved_conditions": [], "audit_event_ids": ["audit-test"],
+  "partial": false,
+  "operation_type": "server.backup",
+  "operation_data": {
+    "backup_id": "backup-42",
+    "environment_id": "rehearsal",
+    "data_generation_id": "generation-7",
+    "manifest": {
+      "manifest_version": "2",
+      "backup_id": "backup-42",
+      "server_id": "survival",
+      "environment_id": "rehearsal",
+      "data_generation_id": "generation-7",
+      "source_instance_ref": {
+        "adapter_id": "hosting.vultr", "environment_id": "rehearsal",
+        "resource_kind": "instance", "external_id": "synthetic-previous-vm"
+      },
+      "created_at": "2026-11-06T07:10:00Z",
+      "source_operation_id": "backup-42",
+      "game": {"adapter_id": "game.paper", "name": "Minecraft Java Edition", "version": "paper-test", "world_format": "paper-world"},
+      "consistency": {"mode": "offline", "evidence": "Synthetic stopped world"},
+      "objects": [{
+        "size_bytes": 1024,
+        "checksum_algorithm": "sha256",
+        "checksum": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "object_ref": {
+          "adapter_id": "storage.staging", "storage_profile_id": "storage.staging",
+          "environment_id": "rehearsal", "container": "rehearsal-backups",
+          "key": "survival/backup-42/world", "version_id": "test-version-2"
+        }
+      }]
+    },
+    "verified_at": "2026-11-06T07:12:00Z",
+    "final_lifecycle_state": "stopped"
+  }
+}

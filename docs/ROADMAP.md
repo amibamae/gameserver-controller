@@ -29,6 +29,39 @@ For future releases, build the same reviewed source for both targets, verify the
 
 **Next proof:** Use scripted adapters with the normal running controller and Velocity to get from lobby demand to one fresh simulated Vultr VM, restore of the exact verified world backup, fresh Paper readiness plus Velocity registration and ping, and transfer of only the still-waiting live connections. Concurrent joins share one wake; lost create replies require reconciliation, not another VM. Vultr must not rely on paid standby VMs. Treat Proxmox start of an exact retained guest as a separate test, not as evidence of cloud wake. Keep the always-on lobby out of managed backend cleanup.
 
+**Player lifecycle acceptance tests:** Run the first complete wake offline
+before adding provider rehearsals. Use the
+[Minecraft wake UX cases](MINECRAFT_WAKE_UX.md) and report these separately:
+
+- [ ] **Join during idle retirement.** Exercise a join before shutdown commits
+  and after it has passed the safe stop point. Keep the verified backend
+  available if retirement can be cancelled safely; otherwise hold the new
+  request in the lobby until the previous backend is reconciled. Never
+  transfer to a draining backend or create overlapping world writers.
+- [ ] **Wake again after retirement.** Place a durable in-world marker and
+  change inventory, save, and independently restore-check the exact backup.
+  Retire only the authorized staging VM and confirm it is gone. On the next
+  wake, prove one fresh VM loads that verified version and preserves both
+  changes before transfer. Do not enable automatic production destruction.
+- [ ] **Lobby continuity and bounded retries.** Keep the lobby available if
+  GSC is unavailable or the provider is down. With the normal controller and
+  a scripted provider, drive a hostname join and a switch command into the
+  same cold world. Separately prove a command-only world never wakes on
+  join. Repeated requests share one durable operation; an uncertain create
+  is reconciled, not retried as a new create. Assert a
+  useful player message, no fabricated ETA, and no wrong-world transfer.
+- [ ] **Java and Bedrock entry-route parity.** Test direct Java hostnames
+  first, Java SRV separately, and Bedrock as distinct ingress paths, including
+  direct and console friend-list entry where supported. Run Geyser and
+  Floodgate on the always-on Velocity proxy; Java and Bedrock players use
+  the same lobby and Paper game backends. While the backend is offline,
+  prove both editions can reach the lobby and share a single wake for the
+  same world. Verify Bedrock authentication and the transfer to the same
+  restored Paper world as Java. If a route doesn't convey a reliable
+  configured hostname, send the player to the lobby and use the configured
+  server command rather than guessing the destination. Use staging
+  credentials and don't expose forwarding keys or backend ports.
+
 - [ ] Connect the real hosting, storage, execution, game and integration adapters to the durable runtime and management operations for provision, start, stop, backup, restore and authorized destruction. Reuse existing implementations and in-progress work; distinguish runtime registration from actual workflow integration.
 - [ ] Ensure durably accepted operations cannot be stranded by queue saturation or worker failure. Reconcile waiting and ambiguous outcomes automatically with bounded backoff, resource locking, restart recovery and observable errors. Preserve authorized operator intervention.
 - [ ] Demonstrate the complete reference lifecycle on isolated resources: player joins the lobby; create the exact VM; secure bootstrap and pinned SSH handoff; restore the authoritative world; start Paper; establish fresh readiness and route players; recover a Paper crash on the same healthy VM; safely drain and stop; save and independently verify a fresh backup; destroy only the exact authorized staging VM; confirm provider absence; recreate and restore the latest world.
@@ -271,8 +304,11 @@ generalization a release prerequisite.
 - [x] The Velocity plugin moves waiting players to their server by itself once the controller has registered it and it passes the health check: 5 every 5 seconds by default, skipping players who chose the lobby (integrations section 3.3, vector `proxy-cohort-automatic-move.json`).
 - Use them in workflows: register backends after readiness, move the waiting cohort, drain before stop, and update direct-join and backend DNS records.
 - Record provision-to-Paper-ready duration locally for estimates and an advisory progress bar; offer separate owner-enabled sharing of boot-time averages to the hosted lobby/DNS service, with extra rejoin buffer and no provider credentials exposed.
-- Detect when the backend is idle. Treat `idle_shutdown` as a minimum and keep the server until its billing decision window (by default minutes 58 to 59 of each hour since creation) before backing up and destroying it; time added capacity the same way. The decision logic is in `internal/scalingpolicy`; `internal/idlescheduler` applies it on each tick and requests the stop, verified backup and destroy sequence through an injected interface. Wiring the scheduler into the controller runtime is future work.
-- Stop Paper, back up and verify the world, then destroy the VM.
+- Detect when the backend is idle. Treat `idle_shutdown` as the minimum idle duration. Billing-aware timing, when enabled, only decides when an authorized action may run; disabling it does not skip the idle minimum or grant permission to shut down or destroy a VM. The decision logic is in `internal/scalingpolicy`; `internal/idlescheduler` requests lifecycle work through an injected interface. Runtime wiring is still gated by [#555](https://github.com/amibamae/gameserver-controller/pull/555).
+- **Planned VM action policy:** Keep idle-shutdown enablement, billing-aware timing, and the VM action independent and per server. With idle shutdown disabled, neither VM action runs automatically.
+  - **Stop and retain is an explicit opt-in instead of destroy.** Gracefully stop the VM and keep its disk and instance identity. On Proxmox, wake starts that same VM. The provider alone does not select retention. A failed stop never falls back to destroy; reconcile an unknown stop outcome before taking further action.
+  - Without the retain opt-in, the configured action is unchanged. Destroy only an explicitly authorized, controller-owned disposable VM after verifying its backup and passing the existing idle, ownership, approval and timing checks. If neither action is authorized, leave the VM alone. Omitting retain never grants deletion permission. A stopped Vultr VM remains billable.
+  - Before enabling automation, verify explicit retain and wake on the same VM, authorized destroy without retain, no action when neither is authorized, no automatic action when idle shutdown is disabled, and no fallback to destroy after a failed or ambiguous stop. This policy does not add a configuration key or enable any runtime behavior.
 - Add vertical auto-scaling: move a server along an operator-defined plan ladder through a `server.migrate` operation to a migration target server, sized for forecast traffic. A scale-up may skip rungs when many players keep joining, a scale-down moves one rung at a time, and a hold time and margin keep the server from switching back and forth. During the migration handover, players move to the migration target, and the old live server is destroyed only after its final backup is verified. A migration target server is the only case allowed to exceed two managed servers, controlled by `migration_targets.enabled` (default true) and `migration_targets.max_servers` (default 1, 0 for no limit), controller-wide with a per-server override. Vertical scaling itself has a separate per-server switch, `scaling.vertical.enabled`. See [the design](CORE_DESIGN.md#vertical-auto-scaling-planned).
 - Add manual scaling: an operator schedules a move to any plan with the timing `immediate`, `end_of_billing_period` or `next_start` (the next boot after everyone has left). A manual move pauses auto-scaling for that server until it completes, and the operator is told and can turn auto-scaling off or on per server. See [the design](CORE_DESIGN.md#manual-scaling-planned).
 - Fail closed if save, upload, verification, authorization, or cleanup checks fail.

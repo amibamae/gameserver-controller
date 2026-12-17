@@ -294,6 +294,11 @@ func (f preconditionFailure) mayFailDefinitively() bool {
 // a definitive, schema-valid error for the failure, and otherwise suspends
 // it for an operator.
 func (e *Engine) handlePreconditionFailure(ctx context.Context, current store.StoredOperation, definition Definition, failure preconditionFailure) (store.StoredOperation, error) {
+	if ctx.Err() != nil {
+		// A check cut short proves nothing. The step was not claimed, so the
+		// next run repeats the check.
+		return current, ctx.Err()
+	}
 	handler, ok := definition.(PreconditionFailureHandler)
 	if !ok || !failure.mayFailDefinitively() {
 		return e.suspendPreconditionUnmet(current)

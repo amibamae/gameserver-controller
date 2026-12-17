@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -231,7 +232,7 @@ type referenceProvisionSelection struct {
 }
 
 func (s referenceProvisionSelection) hasUnsupportedSelectors() bool {
-	return s.RestoreBackupID != "" || !s.defaultsNetwork() || len(s.Secrets) != 0 || len(s.Labels) != 0
+	return !s.defaultsNetwork() || len(s.Secrets) != 0 || len(s.Labels) != 0
 }
 
 func (s referenceProvisionSelection) defaultsNetwork() bool {
@@ -246,7 +247,11 @@ func (p *referenceProfiles) ResolveServerProvision(ctx context.Context, server s
 	if err := profile.checkProvisionSelection(request); err != nil {
 		return workflow.ServerProvisionProfile{}, err
 	}
-	return profile.provision, nil
+	provision := profile.provision
+	provision.RequiredCompatibilityCheckIDs = slices.Clone(provision.RequiredCompatibilityCheckIDs)
+	provision.RequiredRestoreCheckIDs = slices.Clone(provision.RequiredRestoreCheckIDs)
+	provision.ReadbackSecretRefs = slices.Clone(provision.ReadbackSecretRefs)
+	return provision, nil
 }
 
 func (p referenceProfile) checkProvisionSelection(request json.RawMessage) error {
@@ -257,7 +262,7 @@ func (p referenceProfile) checkProvisionSelection(request json.RawMessage) error
 	if selection.HostingAdapterID != p.server.Adapters.Hosting {
 		return errors.New("requested hosting adapter does not match the configured reference profile")
 	}
-	if selection.hasUnsupportedSelectors() {
+	if selection.hasUnsupportedSelectors() || (selection.RestoreBackupID != "" && !p.provisionsFromBackup()) {
 		return errors.New("reference provision supports only a fresh host without request-specific backup, network, firewall, SSH, secret or label overrides")
 	}
 	return nil
@@ -335,7 +340,8 @@ func (p referenceProfile) checkDeployment(server store.LogicalServer, operation 
 	if instance.Kind != "instance" || instance != result.Data.Instance || !p.matchesDeployment(result, instance) {
 		return errors.New("configured reference release and unit do not match the currently attached provisioned instance")
 	}
-	return checkReferenceStepPins(operation.Steps, []referenceStepPin{referenceUnitCreatePin(p.provision)})
+	steps, _ := splitReferenceReadbacks(operation.Steps)
+	return checkReferenceStepPins(steps, []referenceStepPin{referenceUnitCreatePin(p.provision)})
 }
 
 func referenceProvisionSucceeded(server store.LogicalServer, operation store.OperationRecord) bool {
@@ -419,17 +425,17 @@ func (p *referenceProfiles) checkRecordedProvision(record store.OperationRecord,
 	if err := profile.checkProvisionSelection(record.RequestSnapshot.Parameters); err != nil {
 		return err
 	}
-	if err := checkReferenceStepPins(record.Steps, referenceProvisionPins(profile.provision)); err != nil {
+	if err := profile.checkRecordedProvisionSteps(record); err != nil {
 		return err
 	}
 	return p.checkRecordedCapacity(record, step, profile)
 }
 
 func (p *referenceProfiles) checkRecordedCapacity(record store.OperationRecord, step store.OperationStep, profile referenceProfile) error {
-	initialCreate := step.CapabilityName == "hosting.instance.create" && step.Attempt == 0
+	beforeCreate := referenceStepPrecedesCreate(record, step)
 	reservation, err := p.store.GetCapacityReservation(record.OperationID)
 	if err != nil {
-		if initialCreate && errors.Is(err, store.ErrCapacityNotFound) {
+		if beforeCreate && errors.Is(err, store.ErrCapacityNotFound) {
 			return nil
 		}
 		return err

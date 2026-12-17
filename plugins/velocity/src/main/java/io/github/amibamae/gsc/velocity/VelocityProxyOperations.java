@@ -1,6 +1,5 @@
 package io.github.amibamae.gsc.velocity;
 
-import com.velocitypowered.api.proxy.ConnectionRequestBuilder;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
@@ -8,7 +7,7 @@ import com.velocitypowered.api.proxy.server.ServerInfo;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -70,24 +69,27 @@ final class VelocityProxyOperations implements ProxyOperations {
   }
 
   @Override
-  public TransferResult transfer(UUID playerId, String destinationBackendId, Duration timeout) {
-    Optional<Player> player = proxy.getPlayer(playerId);
+  public CompletableFuture<TransferResult> beginTransfer(Player player, String destinationBackendId, String sourceBackendId) {
     Optional<RegisteredServer> destination = proxy.getServer(destinationBackendId);
-    if (player.isEmpty() || destination.isEmpty()) {
-      return TransferResult.FAILED;
+    if (!player.isActive()) {
+      return CompletableFuture.completedFuture(TransferResult.NOT_CONNECTED);
     }
-    try {
-      ConnectionRequestBuilder.Result result =
-          player.get().createConnectionRequest(destination.get()).connect().get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-      return result.isSuccessful() ? TransferResult.TRANSFERRED : TransferResult.FAILED;
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      return TransferResult.UNKNOWN;
-    } catch (TimeoutException e) {
-      return TransferResult.UNKNOWN;
-    } catch (ExecutionException e) {
-      return TransferResult.FAILED;
+    if (sourceBackendId != null && !onBackend(player, sourceBackendId)) {
+      return CompletableFuture.completedFuture(TransferResult.NOT_ON_SOURCE);
     }
+    if (destination.isEmpty()) {
+      return CompletableFuture.completedFuture(TransferResult.FAILED);
+    }
+    // The request belongs to this connection even if the account reconnects.
+    return player.createConnectionRequest(destination.get()).connect()
+        .thenApply(result -> result.isSuccessful() ? TransferResult.TRANSFERRED : TransferResult.FAILED);
+  }
+
+  private static boolean onBackend(Player player, String sourceBackendId) {
+    return player.getCurrentServer()
+        .map(connection -> connection.getServerInfo().getName())
+        .filter(sourceBackendId::equals)
+        .isPresent();
   }
 
   @Override

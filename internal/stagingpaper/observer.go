@@ -137,8 +137,10 @@ func validSHA256(value string) bool {
 // Observe returns freshly measured lowercase digests. The adapter compares
 // these measurements to the configured pins and the controller's manifest.
 func (observer *Observer) Observe(ctx context.Context) (map[string]string, error) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		return nil, errors.New("Paper artifact observation requires Linux or Windows")
+	switch runtime.GOOS {
+	case "linux", "darwin", "freebsd", "windows":
+	default:
+		return nil, errors.New("Paper artifact observation requires Linux, macOS, FreeBSD or Windows")
 	}
 	ctx, cancel := context.WithTimeout(ctx, observeTimeout)
 	defer cancel()

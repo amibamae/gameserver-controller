@@ -26,11 +26,17 @@ func openInterruptibleReferenceController(t *testing.T) (interruptedReferenceCon
 	t.Helper()
 	requireReferenceLocalStreams(t)
 	f := prepareReferenceFixture(t)
+	c := newInterruptedReference(t, f, f.backupConfigText(t, privateReferenceStreamRoot(t))+referenceRestoreYAML+referenceAllowDestroyYAML)
+	return c, c.start(t)
+}
+
+// newInterruptedReference holds the configuration text the controller is
+// reopened with, and a deadline for the whole test.
+func newInterruptedReference(t *testing.T, f referenceFixture, text string) interruptedReferenceController {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
-	c := interruptedReferenceController{f: f, ctx: ctx,
-		text: f.backupConfigText(t, privateReferenceStreamRoot(t)) + referenceRestoreYAML + referenceAllowDestroyYAML}
-	return c, c.start(t)
+	return interruptedReferenceController{f: f, text: text, ctx: ctx}
 }
 
 func (c interruptedReferenceController) start(t *testing.T) *Runtime {

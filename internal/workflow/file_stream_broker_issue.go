@@ -338,7 +338,7 @@ func (b *FileServerBackupTransferBroker) invocationVerifier(
 	issue *streamIssue, expectation ServerBackupStreamExpectation,
 ) func() error {
 	return func() error {
-		if issue.operation.OperationType != "server.restore" {
+		if !restoresBackupObjects(issue.operation.OperationType) {
 			return b.verifyInvocationStream(issue, expectation)
 		}
 		if b == nil || !restoreReadbackStep(issue.operation, issue.step, expectation, protocolstate.StepRunning) {
