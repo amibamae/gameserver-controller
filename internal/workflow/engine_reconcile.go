@@ -30,6 +30,9 @@ func (e *Engine) reconcile(ctx context.Context, current store.StoredOperation, s
 	reconcileContext, cancel := context.WithTimeout(ctx, e.stepTimeout)
 	resolution, err := definition.Reconcile(reconcileContext, current.Record, step)
 	cancel()
+	if lookupCutShort(ctx, resolution, err) {
+		return current, ctx.Err()
+	}
 	if err != nil {
 		return e.suspend(current, "core.reconciliation.unavailable", "The external outcome could not be reconciled automatically.")
 	}
@@ -46,6 +49,13 @@ func (e *Engine) reconcile(ctx context.Context, current store.StoredOperation, s
 		step = current.Record.Steps[stepIndex]
 	}
 	return e.applyResolution(ctx, current, stepCall{index: stepIndex, step: step, definition: definition, capability: capability}, resolution)
+}
+
+// lookupCutShort reports whether the run ended before the lookup found an
+// answer. That proves nothing, so the step stays outcome_unknown and the next
+// run repeats the lookup first.
+func lookupCutShort(ctx context.Context, resolution Resolution, err error) bool {
+	return ctx.Err() != nil && (err != nil || resolution.State == ResolutionNeedsOperator)
 }
 
 // applyResolution records what reconciliation determined about the step.
@@ -101,6 +111,9 @@ func (e *Engine) retryReconciledStep(ctx context.Context, current store.StoredOp
 	}
 	if err := call.definition.CheckPreconditions(ctx, current.Record, call.step); err != nil {
 		return e.handlePreconditionFailure(ctx, current, call.definition, preconditionFailure{step: call.step, cause: err, priorEffectResolved: true})
+	}
+	if ctx.Err() != nil {
+		return current, ctx.Err()
 	}
 	next.Status = protocolstate.OperationRunning
 	next.Steps[call.index].Error = nil

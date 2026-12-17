@@ -51,6 +51,9 @@ func (p *referenceProfile) bindReferenceRestore(runtime *Runtime, value config.C
 		UnitRef:                  provision.UnitRef, ReadinessCheckSetID: provision.ReadinessCheckSetID,
 		RequiredReadinessChecks: provision.RequiredChecks,
 	}
+	if settings.ProvisionFromBackup {
+		p.bindReferenceProvisionRestore()
+	}
 	return nil
 }
 

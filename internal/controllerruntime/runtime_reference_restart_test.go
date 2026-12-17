@@ -169,14 +169,7 @@ func interruptReferenceController(t *testing.T, ctx context.Context, f reference
 	child, logPath := startReferenceCrashProcess(t, ctx, f)
 	operationID := waitReferenceMarker(t, ctx, f.dir, referenceOperationFile, logPath)
 	providerKey := waitReferenceMarker(t, ctx, f.dir, referenceVMLedger, logPath)
-	if err := child.Process.Kill(); err != nil {
-		t.Fatalf("terminate interrupted controller: %v", err)
-	}
-	var exit *exec.ExitError
-	err := child.Wait()
-	if !errors.As(err, &exit) || child.ProcessState.Success() {
-		t.Fatalf("controller did not exit abnormally after it was killed: %v", err)
-	}
+	killReferenceController(t, child)
 	// Reaping the controller closes its pipes. Require natural provider
 	// shutdown on EOF; the release marker is only a failed-test fallback.
 	shutdown, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -186,6 +179,31 @@ func interruptReferenceController(t *testing.T, ctx context.Context, f reference
 }
 
 func startReferenceCrashProcess(t *testing.T, ctx context.Context, f referenceFixture) (*exec.Cmd, string) {
+	t.Helper()
+	child, logPath := launchReferenceCrashProcess(t, ctx, f)
+	t.Cleanup(func() {
+		cleanupReferenceCrashProcess(t, child, f.dir)
+	})
+	return child, logPath
+}
+
+// killReferenceController kills the controller process and requires that it
+// ended abnormally, so the kill cannot be mistaken for a clean exit.
+func killReferenceController(t *testing.T, child *exec.Cmd) {
+	t.Helper()
+	if err := child.Process.Kill(); err != nil {
+		t.Fatalf("terminate interrupted controller: %v", err)
+	}
+	var exit *exec.ExitError
+	err := child.Wait()
+	if !errors.As(err, &exit) || child.ProcessState.Success() {
+		t.Fatalf("controller did not exit abnormally after it was killed: %v", err)
+	}
+}
+
+// launchReferenceCrashProcess starts the crash helper controller with its
+// output in a log file. The caller registers its own cleanup.
+func launchReferenceCrashProcess(t *testing.T, ctx context.Context, f referenceFixture) (*exec.Cmd, string) {
 	t.Helper()
 	logPath := filepath.Join(f.dir, "interrupted-controller.log")
 	logFile, err := os.Create(logPath)
@@ -203,20 +221,24 @@ func startReferenceCrashProcess(t *testing.T, ctx context.Context, f referenceFi
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		cleanupReferenceCrashProcess(t, child, f.dir)
-	})
 	return child, logPath
+}
+
+// reapReferenceChild kills and reaps a helper controller that a failed test
+// path left running.
+func reapReferenceChild(child *exec.Cmd) {
+	if child.ProcessState != nil {
+		return
+	}
+	// The process may have already exited, and Wait is expected to return
+	// its abnormal termination, so neither error says anything about the test.
+	_ = child.Process.Kill()
+	_ = child.Wait()
 }
 
 func cleanupReferenceCrashProcess(t *testing.T, child *exec.Cmd, directory string) {
 	t.Helper()
-	if child.ProcessState == nil {
-		// A failed test path did not reap the process. It may have already
-		// exited, and Wait is expected to return its abnormal termination.
-		_ = child.Process.Kill()
-		_ = child.Wait()
-	}
+	reapReferenceChild(child)
 	if !referenceFileExists(directory, referenceReleaseFile) {
 		if err := releaseReferenceProvider(directory); err != nil {
 			t.Errorf("release interrupted provider during cleanup: %v", err)
