@@ -42,6 +42,7 @@ func TestReferenceControllerBacksUpAgainAfterAResumeFailsReadiness(t *testing.T)
 
 	followUp := runKeyedReferenceOperation(t, ctx, controller, offlineReferenceBackup("follow-up-backup"))
 	stopped := requireReferenceServerState(t, controller, protocolstate.ServerStopped)
+	// A missing or non-string value leaves captured empty, which the check below rejects.
 	captured, _ := referenceResultData(t, followUp)["data_generation_id"].(string)
 	if captured != degraded.DataGenerationID || stopped.DataGenerationID != captured || stopped.DataGenerationStatus != "known" {
 		t.Fatalf("follow-up backup captured %q and left generation %q (%s), want %q captured and kept",
@@ -158,11 +159,19 @@ func requireDownBackupRefused(t *testing.T, ctx context.Context, controller *Run
 	requireReferenceLockReleased(t, controller)
 }
 
-// requireDownBackupHeld requires the backup to wait for an operator while it
-// still holds the server lock.
+// requireDownBackupHeld requires the backup to wait for an operator because
+// its own instance inspection succeeded and reported the state unknown, and
+// to still hold the server lock.
 func requireDownBackupHeld(t *testing.T, ctx context.Context, controller *Runtime, operationID string) {
 	t.Helper()
-	waitReferenceOperationState(t, ctx, controller, operationID, protocolstate.OperationNeedsOperator)
+	held := waitReferenceOperationState(t, ctx, controller, operationID, protocolstate.OperationNeedsOperator)
+	inspect := referenceStep(t, held, "inspect-instance")
+	var observed struct {
+		State string `json:"state"`
+	}
+	if inspect.Status != protocolstate.StepSucceeded || json.Unmarshal(inspect.Output, &observed) != nil || observed.State != "unknown" {
+		t.Fatalf("held backup inspected the instance as %s with %s, want a succeeded inspection reporting unknown", inspect.Status, inspect.Output)
+	}
 	lock, err := controller.Store.GetResourceLock(store.LogicalServerLockScope(referenceEnvironment, referenceServer))
 	if err != nil || lock.OperationID != operationID {
 		t.Fatalf("server lock while the backup waits for an operator = %+v, %v; want it held by %s", lock, err, operationID)
