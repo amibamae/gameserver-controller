@@ -216,7 +216,7 @@ func prepareStagedRestore(t *testing.T, fixture *restorePlanTestFixture, broker 
 		t.Fatal(err)
 	}
 	readback := operationStep(operation, restoreReadbackStepID(0))
-	scriptStagedRestoreReadback(t, storage, readback, test)
+	scriptStagedRestoreReadback(t, storage, readback, "v1", test)
 	if _, _, err := fixture.operationStore.AcceptOperation(operation, testProof(88), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)}); err != nil {
 		t.Fatal(err)
 	}
@@ -225,27 +225,33 @@ func prepareStagedRestore(t *testing.T, fixture *restorePlanTestFixture, broker 
 
 func registerStagedRestoreStorage(t *testing.T, fixture *restorePlanTestFixture) *stagedRestoreStorage {
 	t.Helper()
-	prefix := "urn:gameserver-controller:" + fixture.version + ":storage:"
-	script := fakeadapter.New(adapter.Descriptor{
-		AdapterID: fixture.profile.StorageAdapterID, Category: adapter.CategoryStorage, DisplayName: "scripted storage",
-		ImplementationVersion: "test-1", ProtocolVersions: []string{fixture.version}, ContractVersions: []string{"1"},
+	return registerStagedStorage(t, fixture.registry, fixture.version, &stagedRestoreStorage{data: fixture.backupBytes}, fixture.profile.StorageAdapterID)
+}
+
+// registerStagedStorage registers a scripted storage adapter that writes
+// storage.data to its controller-provided readback stream.
+func registerStagedStorage(t *testing.T, registry *adapter.Registry, version string, storage *stagedRestoreStorage, adapterID string) *stagedRestoreStorage {
+	t.Helper()
+	prefix := "urn:gameserver-controller:" + version + ":storage:"
+	storage.Scripted = fakeadapter.New(adapter.Descriptor{
+		AdapterID: adapterID, Category: adapter.CategoryStorage, DisplayName: "scripted storage",
+		ImplementationVersion: "test-1", ProtocolVersions: []string{version}, ContractVersions: []string{"1"},
 		RequiredPermissions: []string{}, StreamTransportProfiles: []string{"local-unix-stream-v1"},
 		Capabilities: []adapter.Capability{{
 			Name: "storage.object.get", Version: "1", InputSchemaURI: prefix + "object-get-input", OutputSchemaURI: prefix + "object-get-output",
 			RequiredPermissions: []string{}, Constraints: map[string]any{"stream_transfer_direction": "adapter_to_controller"},
 		}},
 	})
-	storage := &stagedRestoreStorage{Scripted: script, data: fixture.backupBytes}
-	if err := fixture.registry.Register(storage); err != nil {
+	if err := registry.Register(storage); err != nil {
 		t.Fatal(err)
 	}
 	return storage
 }
 
-func scriptStagedRestoreReadback(t *testing.T, storage *stagedRestoreStorage, step store.OperationStep, test stagedRestoreCase) {
+func scriptStagedRestoreReadback(t *testing.T, storage *stagedRestoreStorage, step store.OperationStep, version string, test stagedRestoreCase) {
 	t.Helper()
 	object := decodeObject(stepField(step.Input, "object_ref"))
-	if object["version_id"] != "v1" {
+	if object["version_id"] != version {
 		t.Fatalf("planned storage object = %v", object)
 	}
 	if test.wrongVersion {

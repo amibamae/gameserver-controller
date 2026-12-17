@@ -11,11 +11,8 @@ import (
 // A reservation is durable before a caller can start a provider side effect.
 // Repeating the same operation with identical identity fields is idempotent.
 func (s *BoltStore) ReserveCapacity(reservation CapacityReservation, totalLimit, groupLimit int) (CapacityReservation, bool, error) {
-	if err := validateCapacityReservationRequest(reservation); err != nil {
+	if err := validateCapacityRequestLimits(reservation, totalLimit, groupLimit); err != nil {
 		return CapacityReservation{}, false, err
-	}
-	if totalLimit < 1 || groupLimit < 1 {
-		return CapacityReservation{}, false, fmt.Errorf("%w: invalid capacity limits", ErrInvalidRecord)
 	}
 	result, err := capacityTxValue(s.db.Update, func(tx *bolt.Tx) (reservedCapacity, error) {
 		reserved, created, err := reserveCapacityTx(tx, reservation, totalLimit, groupLimit)
@@ -34,13 +31,35 @@ type reservedCapacity struct {
 	created     bool
 }
 
-// reserveCapacityTx returns the stored reservation for a repeated request,
-// or stores a new one when the slot, the provider resource key, and the
-// total and group limits allow it. created reports a new reservation.
-func reserveCapacityTx(tx *bolt.Tx, reservation CapacityReservation, totalLimit, groupLimit int) (CapacityReservation, bool, error) {
-	bucket := tx.Bucket(capacityReservationsBucket)
+// CheckCapacity reports why ReserveCapacity would currently refuse the same
+// request, or nil. It reserves nothing, so a caller must still reserve before
+// any provider side effect.
+func (s *BoltStore) CheckCapacity(reservation CapacityReservation, totalLimit, groupLimit int) error {
+	if err := validateCapacityRequestLimits(reservation, totalLimit, groupLimit); err != nil {
+		return err
+	}
+	return s.db.View(func(tx *bolt.Tx) error {
+		_, _, err := admitCapacityTx(tx.Bucket(capacityReservationsBucket), reservation, totalLimit, groupLimit)
+		return err
+	})
+}
+
+func validateCapacityRequestLimits(reservation CapacityReservation, totalLimit, groupLimit int) error {
+	if err := validateCapacityReservationRequest(reservation); err != nil {
+		return err
+	}
+	if totalLimit < 1 || groupLimit < 1 {
+		return fmt.Errorf("%w: invalid capacity limits", ErrInvalidRecord)
+	}
+	return nil
+}
+
+// admitCapacityTx returns the stored reservation for a repeated request, and
+// otherwise an error unless the slot, the provider resource key, and the
+// total and group limits allow a new one.
+func admitCapacityTx(bucket *bolt.Bucket, reservation CapacityReservation, totalLimit, groupLimit int) (CapacityReservation, bool, error) {
 	if existing, found, err := replayCapacityReservation(bucket, reservation); found {
-		return existing, false, err
+		return existing, true, err
 	}
 	usage, err := countCapacityUsage(bucket, reservation)
 	if err != nil {
@@ -48,6 +67,17 @@ func reserveCapacityTx(tx *bolt.Tx, reservation CapacityReservation, totalLimit,
 	}
 	if usage.reaches(totalLimit, groupLimit) {
 		return CapacityReservation{}, false, ErrCapacityReached
+	}
+	return CapacityReservation{}, false, nil
+}
+
+// reserveCapacityTx returns the stored reservation for a repeated request,
+// or stores a new one when the slot, the provider resource key, and the
+// total and group limits allow it. created reports a new reservation.
+func reserveCapacityTx(tx *bolt.Tx, reservation CapacityReservation, totalLimit, groupLimit int) (CapacityReservation, bool, error) {
+	bucket := tx.Bucket(capacityReservationsBucket)
+	if existing, found, err := admitCapacityTx(bucket, reservation, totalLimit, groupLimit); found || err != nil {
+		return existing, false, err
 	}
 	now := time.Now().UTC()
 	reservation.State = CapacityReserved

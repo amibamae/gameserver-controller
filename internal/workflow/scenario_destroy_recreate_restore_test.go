@@ -479,7 +479,7 @@ func TestScenarioDestroyRecreateRestoreFromOneOfflineBackup(t *testing.T) {
 	want := []string{
 		"scenario-destroy:stopped->destroying", "scenario-destroy:destroying->destroyed",
 		"scenario-provision:destroyed->provisioning", "scenario-provision:provisioning->preparing",
-		"scenario-provision:preparing->starting", "scenario-provision:starting->validating", "scenario-provision:validating->ready",
+		"scenario-provision:preparing->restoring", "scenario-provision:restoring->starting", "scenario-provision:starting->validating", "scenario-provision:validating->ready",
 	}
 	if got := scenarioTransitions(t, server); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("scenario lifecycle events = %v, want %v", got, want)

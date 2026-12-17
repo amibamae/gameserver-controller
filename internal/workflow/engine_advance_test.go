@@ -530,6 +530,10 @@ func TestAdvanceRefactorChecksBeforeTheClaim(t *testing.T) {
 		{name: "context cancelled during preconditions", setup: func(env *advanceRefactorEnv) {
 			advanceRefactorReplace(env, advanceRefactorCancelDefinition{env.fixture.definition, env.cancel})
 		}, wantStatus: "running", wantErr: context.Canceled.Error(), wantWrites: []string{advanceRefactorRunning}},
+		{name: "precondition check cut short by a shutdown", setup: func(env *advanceRefactorEnv) {
+			env.fixture.definition.preconditionErr = context.Canceled
+			advanceRefactorReplace(env, advanceRefactorCancelDefinition{env.fixture.definition, env.cancel})
+		}, wantStatus: "running", wantErr: context.Canceled.Error(), wantWrites: []string{advanceRefactorRunning}},
 		{name: "operation deadline passed", seed: func(r *store.OperationRecord) {
 			past := time.Now().Add(-time.Hour).UTC()
 			r.Deadline = &past
@@ -571,6 +575,17 @@ func advanceRefactorResolve(resolution Resolution) func(*advanceRefactorEnv) {
 	return func(env *advanceRefactorEnv) { env.fixture.definition.resolution = resolution }
 }
 
+// advanceRefactorShutdown cancels the run while reconciliation looks up the
+// outcome, which then returns resolution and err.
+func advanceRefactorShutdown(resolution Resolution, err error) func(*advanceRefactorEnv) {
+	return func(env *advanceRefactorEnv) {
+		env.fixture.definition.reconcileFn = func(context.Context, store.OperationRecord, store.OperationStep) (Resolution, error) {
+			env.cancel()
+			return resolution, err
+		}
+	}
+}
+
 func advanceRefactorDefinitiveError(operationID string) json.RawMessage {
 	return protocolError("hosting.test.rejected", "provider_failure", "Rejected by the provider.", operationID, false, "inspect_operation", false)
 }
@@ -609,6 +624,18 @@ func TestAdvanceRefactorReconcile(t *testing.T) {
 			}
 		}, wantStatus: "needs_operator",
 			wantWrites: []string{advanceRefactorReconcileSuspended("core.reconciliation.unavailable", "The external outcome could not be reconciled automatically.", advanceRefactorUnknownOn)}},
+		{name: "lookup error cut short by a shutdown", seed: unknown, setup: advanceRefactorShutdown(Resolution{}, context.Canceled),
+			wantStatus: "running", wantErr: context.Canceled.Error()},
+		{name: "lookup without an answer cut short by a shutdown", seed: unknown, setup: advanceRefactorShutdown(Resolution{State: ResolutionNeedsOperator}, nil),
+			wantStatus: "running", wantErr: context.Canceled.Error()},
+		{name: "lookup answered as a shutdown began", seed: unknown, setup: advanceRefactorShutdown(Resolution{State: ResolutionCompleted, Output: json.RawMessage(testExternalRef)}, nil),
+			wantStatus: "running", wantWrites: []string{advanceRefactorSucceeded}},
+		{name: "safe retry check cut short by a shutdown", seed: unknown, setup: func(env *advanceRefactorEnv) {
+			env.fixture.definition.preconditionErr = context.Canceled
+			advanceRefactorShutdown(Resolution{State: ResolutionSafeToRetry}, nil)(env)
+		}, wantStatus: "running", wantErr: context.Canceled.Error()},
+		{name: "safe retry is not claimed after a shutdown", seed: unknown, setup: advanceRefactorShutdown(Resolution{State: ResolutionSafeToRetry}, nil),
+			wantStatus: "running", wantErr: context.Canceled.Error()},
 		{name: "invalid external reference", seed: unknown, setup: advanceRefactorResolve(Resolution{State: ResolutionPending, ExternalOperationRef: json.RawMessage(`{"x":1}`)}),
 			wantStatus: "needs_operator", wantWrites: invalidResult("Reconciliation returned an invalid or conflicting external operation reference.", advanceRefactorUnknownOn)},
 		{name: "conflicting external reference", seed: withRef, setup: advanceRefactorResolve(Resolution{State: ResolutionPending, ExternalOperationRef: json.RawMessage(advanceRefactorOtherRef)}),
