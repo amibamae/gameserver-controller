@@ -17,6 +17,7 @@ import (
 
 	runtime "github.com/amibamae/gameserver-controller/internal/controllerruntime"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/velocityproxy"
 )
 
 const serverPath = "/v1/servers/" + runtime.ManagementReferenceServer
@@ -127,6 +128,7 @@ func scriptedManagement(body, mode string) http.Handler {
 	mux := http.NewServeMux()
 	target := map[string]any{"environment_id": "staging", "server_id": runtime.ManagementReferenceServer}
 	var ready bool
+	var readyReads int
 	var mu sync.Mutex
 	mux.HandleFunc("GET "+serverPath, func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -138,7 +140,15 @@ func scriptedManagement(body, mode string) http.Handler {
 		if mode == "stale" {
 			last = "old-operation"
 		}
-		fmt.Fprintf(w, `{"server_id":"reference-paper","environment_id":"staging","lifecycle_state":%q,"data_generation_id":%q,"data_generation_status":"known","instance_ref":{"id":"scripted"},"last_operation_id":%q}`, state, generation, last)
+		instance := replacementVM()
+		if ready {
+			readyReads++
+			if mode == "serverChanged" && readyReads > 1 {
+				instance.ExternalID = "vm-reference-3"
+			}
+		}
+		encoded, _ := json.Marshal(instance)
+		fmt.Fprintf(w, `{"server_id":"reference-paper","environment_id":"staging","lifecycle_state":%q,"data_generation_id":%q,"data_generation_status":"known","instance_ref":%s,"last_operation_id":%q}`, state, generation, encoded, last)
 	})
 	mux.HandleFunc("POST "+serverPath+"/operations", func(w http.ResponseWriter, r *http.Request) {
 		if mode == "unknown" {
@@ -168,7 +178,7 @@ func scriptedManagement(body, mode string) http.Handler {
 // completed result, leaving the request, operation ID and ready view intact.
 func scriptedProvisionResult(mode string) map[string]any {
 	now := time.Now().UTC()
-	instance := map[string]string{"id": "scripted"}
+	instance := replacementVM()
 	assertion := map[string]any{
 		"server_id": runtime.ManagementReferenceServer, "environment_id": "staging", "instance_ref": instance,
 		"observed_at": now.Add(-time.Second), "expires_at": now.Add(time.Minute),
@@ -198,22 +208,26 @@ func TestVelocityScriptedManagement(t *testing.T) {
 	t.Run("access", checkVelocityAccess)
 	t.Run("lostBoth", checkBothLost)
 	for _, mode := range []string{"hostname", "command", "alias", "unknown", "unready", "stale", "mismatch", "ping",
-		"wrongRestore", "wrongGeneration", "wrongInstance", "expired", "future", "missing", "unownedReady"} {
+		"wrongRestore", "wrongGeneration", "wrongInstance", "expired", "future", "missing", "unownedReady", "unbound", "oldInstance",
+		"wrongPort", "wrongKey", "swapDuringPing", "serverChanged"} {
 		t.Run(mode, func(t *testing.T) {
 			body := string(runtime.ManagementReferenceWakeRequest(t, mode))
 			pair := mode == "hostname" || mode == "command" || mode == "alias"
 			g := newGate(t, scriptedManagement(body, mode), body, pair)
-			v := launchVelocity(t, g, rand.Text(), body, mode == "alias", mode == "ping")
+			v := launchVelocity(t, g, rand.Text(), body, mode, scriptedInventory)
 			if pair {
 				v.checkPair(t, g, mode)
 				g.check(t, 2, http.StatusAccepted)
 				return
 			}
 			want := ""
-			if mode == "ping" {
+			if mode == "ping" || mode == "swapDuringPing" || mode == "serverChanged" {
 				want = "ping"
 			}
 			v.checkRefusal(t, want)
+			if v.other.history() != "Refused" {
+				t.Fatal("unexpected contact with unmanaged destination")
+			}
 			if mode == "unownedReady" {
 				g.check(t, 0, 0)
 				return
@@ -244,7 +258,7 @@ func checkBothLost(t *testing.T) {
 		}
 		g.ServeHTTP(w, r)
 	})
-	v := launchVelocity(t, handler, rand.Text(), body, false, false)
+	v := launchVelocity(t, handler, rand.Text(), body, "command", scriptedInventory)
 	p := joinProxy(t, v.address, "First", "lobby.test")
 	p.command(t, "/gsc server survival")
 	p.expect(t, "Could not verify survival.")
@@ -261,7 +275,7 @@ func checkBothLost(t *testing.T) {
 func checkVelocityAccess(t *testing.T) {
 	body := string(runtime.ManagementReferenceWakeRequest(t, "access"))
 	g := newGate(t, scriptedManagement(body, "access"), body, true)
-	v := launchVelocity(t, g, rand.Text(), body, false, false)
+	v := launchVelocity(t, g, rand.Text(), body, "command", scriptedInventory)
 
 	denied := joinProxy(t, v.address, "Denied", "lobby.test")
 	denied.command(t, "/gsc server survival")
@@ -306,14 +320,17 @@ func TestVelocityReferenceProvision(t *testing.T) {
 			if route == "hostname" {
 				bad := string(runtime.ManagementReferenceWakeRequest(t, "unknown-backup"))
 				refused := newGate(t, h.handler, bad, false)
-				launchVelocity(t, refused, h.secret, bad, false, false).checkRefusal(t, "")
+				launchVelocity(t, refused, h.secret, bad, "unknown", scriptedInventory).checkRefusal(t, "")
 				refused.check(t, 1, http.StatusConflict)
 				assertWakeCalls(t, fixture, before, map[string]int{"hosting.instance.create": 0})
 				assertNoReferenceAcceptance(t, h.controller)
 			}
 			body := string(runtime.ManagementReferenceWakeRequest(t, backupID))
 			g := newGate(t, h.handler, body, true)
-			v := launchVelocity(t, g, h.secret, body, route == "alias", false)
+			lookup := func(id string) (velocityproxy.ResourceRef, error) {
+				return fixture.VelocityReplacement(h.controller, id)
+			}
+			v := launchVelocity(t, g, h.secret, body, route, lookup)
 			id := v.checkPair(t, g, route)
 			g.check(t, 2, http.StatusAccepted)
 			assertWakeCalls(t, fixture, before, map[string]int{"storage.object.get": 1, "hosting.instance.create": 1, "game.restore": 1, "execution.unit.start": 1})
