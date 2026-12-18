@@ -10,7 +10,9 @@ import (
 
 // TestLoadSharesOneCompiledRegistry proves that callers of Load, including
 // concurrent first callers, get one compiled registry that all of them can use.
+// It starts with nothing compiled, because earlier tests already called Load.
 func TestLoadSharesOneCompiledRegistry(t *testing.T) {
+	loadEmbedded = newEmbeddedLoader()
 	const callers = 8
 	registries := make([]*Registry, callers)
 	var group sync.WaitGroup

@@ -63,7 +63,10 @@ func compileECMA(expression string) (jsonschema.Regexp, error) {
 // safe for concurrent use once it is loaded.
 func Load() (*Registry, error) { return loadEmbedded() }
 
-var loadEmbedded = sync.OnceValues(compileEmbedded)
+var loadEmbedded = newEmbeddedLoader()
+
+// newEmbeddedLoader returns a loader that has not compiled anything yet.
+func newEmbeddedLoader() func() (*Registry, error) { return sync.OnceValues(compileEmbedded) }
 
 func compileEmbedded() (*Registry, error) {
 	root, err := fs.Sub(protocol.SchemaFiles(), "schemas")
