@@ -180,7 +180,7 @@ func TestHelperReferenceStartReadinessAdapter(t *testing.T) {
 		Scripted:  fakeadapter.New(referenceDescriptor(referenceGame, schemas.ProtocolVersion())),
 		directory: os.Getenv(referenceDirectoryEnv),
 	}}
-	err = adapterprocess.Serve(context.Background(), provider, os.Stdin, os.Stdout, adapterprocess.ServeOptions{Schemas: schemas})
+	err = adapterprocess.Serve(context.Background(), provider, os.Stdin, os.Stdout, adapterprocess.ServeOptions{Schemas: schemas, EnableLocalStreams: true})
 	if err != nil {
 		t.Fatal(err)
 	}

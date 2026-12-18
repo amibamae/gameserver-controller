@@ -47,6 +47,34 @@ the following inputs in a temporary directory and removes them on exit.
   A ready view alone or an unrelated conflict leaves the player in the lobby.
   The controller remains responsible for durable idempotency and reconciliation.
 
+## How the destination is checked
+
+A port in `config.toml` only limits where the proxy may connect. The test
+publisher must also authenticate to the expected bridge and register that
+address for the replacement VM with the existing
+[backend PUT](../../docs/PROXY_BRIDGE_API.md#put-v1backendsbackend_id).
+The proxy waits at most two seconds for a registration after checking the
+successful operation. A warm join requires another registration and ping.
+
+The controller test checks the accepted operation's active reservation
+against the separate simulated provider ledger, including the resource key,
+replacement ID and absence of a destroy marker. The test harness then uses
+the Go HTTP bridge client. The scripted management tests supply synthetic
+inventory instead. The management credential cannot register a backend.
+
+Before probing, the plugin compares the complete instance reference from
+the registration with the server, provision result and readiness assertion.
+After ping it reads the server again and checks the operation, instance,
+generation and readiness expiry. Replacing or draining the registration
+invalidates its transfer permit, even if the new address is unchanged.
+
+**Keep the remote rehearsal on hold.** The test harness supplies the
+registration and controls the local listener. Outside that harness a trusted
+publisher still needs to verify the VM and its private transport before
+registering a destination. A Minecraft ping alone cannot authenticate a
+remote host. Keep the loopback restriction and never give a disposable guest
+the bridge credential.
+
 ## Evidence
 
 - **ScriptedManagement** drives a real Velocity process with Java Edition protocol 47
