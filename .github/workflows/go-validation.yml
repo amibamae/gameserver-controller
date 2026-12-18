@@ -82,6 +82,12 @@ jobs:
         run: go test ./internal/controllerruntime -run '^TestReferenceControllerSuspendsInterruptedCreateAcrossProtocolBuilds$' -count=1 -v
       - name: Test packages
         run: go test -count=1 ./...
+      - name: Report the lifecycle reliability smoke trials
+        shell: bash
+        run: |
+          go test -count=1 -v ./internal/controllerruntime -run '^TestLifecycleReliability$' | tee reliability-smoke.log
+          if grep -q -- '--- SKIP' reliability-smoke.log; then echo "a reliability trial was skipped"; exit 1; fi
+          test "$(grep -c -- '^        --- PASS' reliability-smoke.log)" -eq 11
       - name: Build packages
         run: go build ./...
       - name: Test optional Python observability helpers
@@ -138,6 +144,12 @@ jobs:
           test "$(grep -c -- '^--- PASS' wake-evidence.log)" -eq 8
       - name: Test packages
         run: go test -count=1 ./...
+      - name: Report the lifecycle reliability smoke trials
+        shell: bash
+        run: |
+          go test -count=1 -v ./internal/controllerruntime -run '^TestLifecycleReliability$' | tee reliability-smoke.log
+          if grep -q -- '--- SKIP' reliability-smoke.log; then echo "a reliability trial was skipped"; exit 1; fi
+          test "$(grep -c -- '^        --- PASS' reliability-smoke.log)" -eq 11
       - name: Build packages
         run: go build ./...
       - name: Check for race conditions

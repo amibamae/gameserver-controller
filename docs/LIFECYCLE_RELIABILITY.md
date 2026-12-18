@@ -75,7 +75,8 @@ On Windows every trial skips, the report says so, and the test is reported
 as skipped. Run it on Linux (CI or a Linux host).
 
 The smoke suite, one trial of each scenario, runs in the normal `go test
-./...` and in CI with no settings:
+./...` with no settings. CI also runs it on its own, prints the report and
+fails if a trial skipped:
 
 ```sh
 go test ./internal/controllerruntime -run '^TestLifecycleReliability$' -count=1 -v
@@ -149,8 +150,8 @@ Measured on 2026-12-17 at base `eab6e4b35b` with this change uncommitted, on
 one 8-core Windows 11 desktop (Go 1.27.4). The reference adapters cannot run
 as child processes on Windows, so these runs used a local, uncommitted test
 overlay that serves the same scripted adapters in-process over the same
-adapter protocol. Linux CI runs them as child processes, which is slower per
-trial. Measure Linux cost before a 30,000-trial run.
+adapter protocol. On Linux they run as child processes, whose cost is not in
+this table. Measure it before a 30,000-trial run.
 
 | Run | Workers | Attempted | Success | Safe refusal | Failed | Elapsed | Trials/min | Peak memory | Peak temp files |
 |---|---|---|---|---|---|---|---|---|---|
@@ -182,8 +183,11 @@ invariant violations: none; timed out: 0; not attempted: 0
 ```
 
 `wake_restore_reply_lost` ended in a safe hold in every trial: after a lost
-restore reply the wake stops for an operator instead of recovering. That is
-safe, but it is not a successful player start.
+restore reply the wake stops for an operator instead of recovering. This is
+the intended behavior, also pinned by
+`TestReferenceControllerLeavesALostRestoreReplyToAnOperator`: the controller
+never learned the restore's reference, so it cannot inspect it. It is not a
+successful player start.
 
 Before relying on these checks, they were tested against deliberate defects
 that were then reverted. When readiness accepted an `unknown` result, all 3
