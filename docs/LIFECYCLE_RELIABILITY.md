@@ -12,7 +12,7 @@ pooled with Proxmox, Vultr or other live results.
 
 Each trial is one complete cycle through the same code a deployment runs:
 `controllerruntime.Build`, the management HTTP API with an API key, the
-durable SQLite store and the workflow runner, with the existing scripted
+durable bbolt store and the workflow runner, with the existing scripted
 process adapters from the reference fixture. The harness adds no second
 lifecycle implementation and no new adapter.
 
@@ -28,7 +28,7 @@ lifecycle implementation and no new adapter.
 | `wake` | Plain wake from the backup | success |
 | `wake_repeated_requests` | Resends the same wake 0-2 times while it runs and 1-2 times after it ends (lost 202 replies); replays after the end must not call adapters | success |
 | `wake_concurrent_joins` | 2-4 joins with their own keys at once | exactly one accepted, the rest `core.operation.conflict` |
-| `wake_interrupted_by_restart` | Holds one of create, instance wait, bootstrap inspect, restore inspect, unit inspect or readiness check; stops the controller, releases the call, restarts and replays the wake | success |
+| `wake_interrupted_by_restart` | Holds one of create, instance wait, bootstrap inspect, restore inspect, unit inspect or readiness check, the next one in each round of scenarios (the smoke suite holds the create); stops the controller, releases the call, restarts and replays the wake | success |
 | `wake_slow_dependencies` | Delays the backup read and some of create, wait, restore, unit start and readiness by 50-499 ms each | success |
 | `wake_backup_read_fails_then_rejoin` | The backup read loses its reply; that wake fails with no VM, then a new join wakes | success |
 | `wake_from_spoiled_backup` | The stored backup is corrupt, missing or from another version | safe refusal, no VM, no restore |
@@ -37,20 +37,23 @@ lifecycle implementation and no new adapter.
 | `wake_readiness_unproven` | Readiness never passes | safe refusal; the server never becomes ready |
 | `returning_player_after_restart` | Wakes, restarts the controller, replays the wake, stops, then starts again for a returning player | success |
 
-Invariants checked after every trial, whatever its outcome:
+Invariants checked after every trial that reached its wake, whatever its
+outcome:
 
 | Invariant | Fails when |
 |---|---|
 | `no_unauthorized_destroy` | any VM destroy happens after the approved one |
-| `one_instance_per_wake` | there are more VM creates than accepted wakes |
+| `one_instance_per_wake` | there are more VM creates than wakes that reached their create step |
 | `verified_restore_before_start` | a wake starts the game before `restore-backup` and `inspect-restore` succeeded, or inspected another backup |
-| `readiness_before_ready` | the server is ready without a succeeded `check-readiness` step |
-| `last_known_good_backup_kept` | the named backup is no longer a succeeded backup, or a storage delete was called |
+| `readiness_before_ready` | the server is ready and the last operation that changed it, a wake or a later start, has no succeeded `check-readiness` step |
+| `last_known_good_backup_kept` | the named backup is no longer a succeeded backup, or the stored object or its version changed |
 | `exact_backup_restored` | the restored world is not the backed-up world |
 
 Scenarios also fail on `one_operation_per_wake` (a replay or concurrent join
 got a second operation), `no_start_from_bad_evidence` (a refused wake
-created, restored or started anything) and `expected_outcome`.
+created, restored or started anything) and `expected_outcome`. A failed trial
+whose state could not be read reports `invariants_not_checked`. A trial is
+classified after its cleanup, so a controller that fails to close fails it.
 
 A safe refusal is a passing fault scenario, not a successful player start.
 The report counts the two separately.
@@ -86,7 +89,8 @@ A long run sets the trial count and writes a JSON report:
 
 ```sh
 GSC_RELIABILITY_TRIALS=1000 GSC_RELIABILITY_PARALLEL=8 \
-GSC_RELIABILITY_REPORT=reliability-1000.json \
+GSC_RELIABILITY_MAX_DURATION=2h \
+GSC_RELIABILITY_REPORT="$PWD/reliability-1000.json" \
 GSC_RELIABILITY_REVISION=$(git rev-parse --short HEAD) \
 go test ./internal/controllerruntime -run '^TestLifecycleReliability$' -count=1 -timeout 3h
 ```
@@ -97,13 +101,20 @@ go test ./internal/controllerruntime -run '^TestLifecycleReliability$' -count=1 
 | `GSC_RELIABILITY_SEED` | 1 | any unsigned 64-bit integer |
 | `GSC_RELIABILITY_FIRST` | 0 | 0 to 1,000,000,000 |
 | `GSC_RELIABILITY_PARALLEL` | 2 | 1 to 16 trials at once |
-| `GSC_RELIABILITY_MAX_DURATION` | 8m | 1s to 24h; trials not started by then are reported as not attempted |
+| `GSC_RELIABILITY_MAX_DURATION` | 8m | 1s to 24h; no trial starts after it |
 | `GSC_RELIABILITY_SCENARIO` | all, round robin | one scenario name |
-| `GSC_RELIABILITY_REPORT` | none | path of the JSON report |
+| `GSC_RELIABILITY_REPORT` | none | absolute path of a new JSON report; an existing file is refused |
 | `GSC_RELIABILITY_REVISION` | none | build label written to the report |
 
-Set `-timeout` above the maximum duration. Each trial uses its own temporary
-directory, removed when it ends.
+Set `-timeout` above the maximum duration. A long run also stops starting
+trials two minutes before `-timeout`. Trials that never started are reported
+as not attempted, and the test then fails as an incomplete run. The report is
+written after every batch of 8 trials per worker, so a killed run keeps its
+last complete batch. Each trial uses its own temporary directory, removed when
+it ends.
+
+Choose one scenario with `GSC_RELIABILITY_SCENARIO`, not with a subtest
+filter in `-run`: the filtered trials count as not attempted.
 
 To reach 30,000 cycles over time, run batches with the same seed and
 consecutive `GSC_RELIABILITY_FIRST` values, keep every report, and add up
@@ -138,32 +149,33 @@ guards to go faster.
 The JSON report (`gsc-lifecycle-reliability/v1`) holds the revision, Go
 version, platform, seed, first trial, planned, attempted and not attempted
 counts, elapsed time and run trials per minute, then per scenario and in
-total: success, safe refusal, failed, skipped, timed out, retries and wake
-duration p50, p95 and max (nearest rank). It counts every attempted trial,
+total: success, safe refusal, failed, skipped, timed out, retries and the
+wake duration p50, p95 and max (nearest rank) of successful wakes. Refused,
+failed and timed-out wakes have no duration there. It counts every attempted trial,
 lists violations by invariant, and lists up to 100 failures with their
 reproduction commands; `failures_total` counts them all. It contains no
 credentials, hostnames or world data.
 
 ## Measured cost
 
-Measured on 2026-12-17 at base `eab6e4b35b` with this change uncommitted, on
-one 8-core Windows 11 desktop (Go 1.27.4). The reference adapters cannot run
+Measured on 2026-12-18 at commit `d48b8be504`, on one 8-core Windows 11 desktop (Go 1.27.4). The reference adapters cannot run
 as child processes on Windows, so these runs used a local, uncommitted test
 overlay that serves the same scripted adapters in-process over the same
 adapter protocol. Linux figures, with real child processes, follow below.
 
 | Run | Workers | Attempted | Success | Safe refusal | Failed | Elapsed | Trials/min | Peak memory | Peak temp files |
 |---|---|---|---|---|---|---|---|---|---|
-| smoke | 2 | 11 | 7 | 4 | 0 | 4.8 s | 137 | not measured | not measured |
-| 100 | 4 | 100 | 64 | 36 | 0 | 33.7 s | 178 | 225 MB | 1.3 MB |
-| 1,000 | 8 | 1,000 | 636 | 364 | 0 | 175.3 s | 342 | 466 MB | 2.7 MB |
+| smoke | 2 | 11 | 7 | 4 | 0 | 5.8 s | 113 | 83 MB | 0.8 MB |
+| 100 | 4 | 100 | 64 | 36 | 0 | 41.4 s | 145 | 263 MB | 1.3 MB |
+| 1,000 | 8 | 1,000 | 636 | 364 | 0 | 231.9 s | 259 | 495 MB | 2.5 MB |
 
-At that rate, 30,000 trials would take about 90 minutes with 8 workers on
-that machine. Temporary files are removed as each trial ends; none were left
+At that rate, 30,000 trials would take about 2 hours with 8 workers on that
+machine. An earlier revision ran 1,000 trials there at 342 per minute, so the
+rate varies between runs. Temporary files are removed as each trial ends; none were left
 after any run.
 
 On Linux the adapters run as real child processes. The smoke run in Go
-validation run 50211442047, at commit `8b5731cf42`, gave:
+validation run 50211442047, at the earlier commit `8b5731cf42`, gave:
 
 | Runner | Workers | Attempted | Success | Safe refusal | Failed | Elapsed | Trials/min |
 |---|---|---|---|---|---|---|---|
@@ -178,19 +190,19 @@ and the gain from more workers have not been measured on Linux, so run 100 and
 Sample summary from the 1,000-trial run (seed 1, trials 0-999):
 
 ```text
-scenario                            attempted success safe_refusal failed retries wake_ms p50 / p95 / max
-returning_player_after_restart             90      90            0      0     180   339 /  468 / 1395
-wake                                       91      91            0      0       0   328 /  485 / 1195
-wake_backup_read_fails_then_rejoin         91      91            0      0      91   449 /  610 / 1295
-wake_concurrent_joins                      91      91            0      0       0   330 /  506 / 1066
-wake_from_spoiled_backup                   91       0           91      0       0    67 /  134 /  204
-wake_from_unknown_backup                   91       0           91      0       0     - /    - /    -
-wake_interrupted_by_restart                91      91            0      0     182   427 /  575 / 1129
-wake_readiness_unproven                    91       0           91      0       0   326 /  487 / 1596
-wake_repeated_requests                     91      91            0      0     225   326 /  392 / 1341
-wake_restore_reply_lost                    91       0           91      0       0   255 /  376 /  925
-wake_slow_dependencies                     91      91            0      0       0  1367 / 2067 / 2584
-TOTAL                                    1000     636          364      0     678   346 / 1395 / 2584
+scenario                           attempted success safe_refusal failed retries  wake_ms p50 / p95 / max
+returning_player_after_restart            90      90            0      0     180   490 /  842 / 1225
+wake                                      91      91            0      0       0   447 /  770 / 1023
+wake_backup_read_fails_then_rejoin        91      91            0      0      91   558 /  844 / 1292
+wake_concurrent_joins                     91      91            0      0       0   426 /  776 / 1165
+wake_from_spoiled_backup                  91       0           91      0       0     - /    - /    -
+wake_from_unknown_backup                  91       0           91      0       0     - /    - /    -
+wake_interrupted_by_restart               91      91            0      0     182   575 / 1007 / 1367
+wake_readiness_unproven                   91       0           91      0       0     - /    - /    -
+wake_repeated_requests                    91      91            0      0     225   445 /  825 / 1160
+wake_restore_reply_lost                   91       0           91      0       0     - /    - /    -
+wake_slow_dependencies                    91      91            0      0       0  1534 / 2421 / 2871
+TOTAL                                   1000     636          364      0     678   530 / 1691 / 2871
 invariant violations: none; timed out: 0; not attempted: 0
 ```
 
@@ -201,8 +213,17 @@ the intended behavior, also pinned by
 never learned the restore's reference, so it cannot inspect it. It is not a
 successful player start.
 
-Before relying on these checks, they were tested against deliberate defects
-that were then reverted. When readiness accepted an `unknown` result, all 3
-`wake_readiness_unproven` trials failed `expected_outcome`. When a lost create
-reply was retried instead of reconciled, the affected
-`wake_interrupted_by_restart` trial failed.
+These checks were tested against deliberate defects, each then reverted. The
+smoke suite caught all six:
+
+| Defect | Caught as |
+|---|---|
+| A lost create reply is retried instead of reconciled | `expected_outcome` |
+| A lost restore reply is retried | `exact_backup_restored` |
+| The provider gets two creates for one wake | `one_instance_per_wake` |
+| The same, and the scenario stops early | `one_instance_per_wake` |
+| The stored backup disappears during a wake | `last_known_good_backup_kept` |
+| The controller fails to close after the trial | failed trial |
+
+Earlier, when readiness accepted an `unknown` result, all 3
+`wake_readiness_unproven` trials failed `expected_outcome`.
