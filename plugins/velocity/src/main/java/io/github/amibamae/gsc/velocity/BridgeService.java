@@ -31,6 +31,16 @@ final class BridgeService {
   private final ProxyOperations proxy;
   private final Clock clock;
   private final Runnable onBackendsChanged;
+  private WakeDestination wake;
+
+  // Wired once before the HTTP listener starts.
+  void reserveWake(WakeDestination destination) {
+    wake = destination;
+  }
+
+  private boolean wakeRoute(String id) {
+    return wake != null && wake.owns(id);
+  }
 
   BridgeService(String proxyInstanceId, BackendRegistry backends, SessionRegistry sessions, ProxyOperations proxy, Clock clock, Runnable onBackendsChanged) {
     this.proxyInstanceId = proxyInstanceId;
@@ -67,7 +77,7 @@ final class BridgeService {
 
   JsonObject backend(String id) {
     requireBackendId(id);
-    return backendJson(id, backends.get(id));
+    return backendJson(id, wakeRoute(id) ? wake.view() : backends.get(id));
   }
 
   JsonObject register(String id, JsonObject body) {
@@ -82,6 +92,11 @@ final class BridgeService {
     } catch (UnsupportedOperationException | IllegalStateException e) {
       throw new BridgeException(400, "invalid_address", "Address must be host:port.");
     }
+    if (wakeRoute(id)) {
+      // No eager ping or persisted route until the caller independently verifies the VM.
+      wake.register(instance, address);
+      return backend(id);
+    }
     backends.register(id, instance, address);
     proxy.applyRegistration(id, address);
     onBackendsChanged.run();
@@ -92,6 +107,10 @@ final class BridgeService {
 
   JsonObject drain(String id) {
     requireBackendId(id);
+    if (wakeRoute(id)) {
+      wake.drain();
+      return backend(id);
+    }
     if (backends.drain(id).isEmpty()) {
       throw new BridgeException(404, "backend_not_found", "Backend is not registered.");
     }
@@ -101,6 +120,11 @@ final class BridgeService {
 
   JsonObject unregister(String id) {
     requireBackendId(id);
+    if (wakeRoute(id)) {
+      wake.clear();
+      proxy.removeRegistration(id);
+      return backend(id);
+    }
     if (backends.unregister(id).isPresent()) {
       proxy.removeRegistration(id);
       onBackendsChanged.run();
@@ -210,13 +234,21 @@ final class BridgeService {
   static InstanceRef parseInstanceRef(JsonObject json) {
     try {
       return new InstanceRef(
-          json.get("adapter_id").getAsString(),
-          json.get("environment_id").getAsString(),
-          json.get("resource_kind").getAsString(),
-          json.get("external_id").getAsString());
+          instanceField(json, "adapter_id"),
+          instanceField(json, "environment_id"),
+          instanceField(json, "resource_kind"),
+          instanceField(json, "external_id"));
     } catch (RuntimeException e) {
       throw new BridgeException(400, "invalid_instance_ref", "instance_ref must name adapter_id, environment_id, resource_kind, and external_id.");
     }
+  }
+
+  private static String instanceField(JsonObject json, String key) {
+    var field = json.getAsJsonPrimitive(key);
+    if (!field.isString() || field.getAsString().isBlank()) {
+      throw new IllegalArgumentException("invalid instance field");
+    }
+    return field.getAsString();
   }
 
   private static void requireBackendId(String id) {

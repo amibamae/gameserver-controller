@@ -52,6 +52,8 @@ func signedRehearsalRelease(t *testing.T) (string, string) {
 
 func TestRehearsalRelease(t *testing.T) {
 	cfg, envelope := signedRehearsalRelease(t)
+	// Same manifest, algorithm and key ID, signed by a different key.
+	_, impostor := signedRehearsalRelease(t)
 	const id = "paper-server-jar"
 	otherDigest := strings.Replace(cfg, fmt.Sprintf("%x", sha256.Sum256([]byte(rehearsalBytes))),
 		fmt.Sprintf("%x", sha256.Sum256([]byte("other bytes"))), 1)
@@ -60,6 +62,10 @@ func TestRehearsalRelease(t *testing.T) {
 	const unknown = "selected game adapter and release are absent from the signed manifest"
 	for _, tc := range []struct{ name, config, manifest, artifact, content, want string }{
 		{"match", cfg, envelope, id, rehearsalBytes, ""},
+		{"untrusted signer with trusted key ID", cfg, impostor, id, rehearsalBytes, unavailable},
+		{"excess capacity", strings.Replace(cfg, "capacity_limit: 1", "capacity_limit: 2", 1), envelope, id, rehearsalBytes, "rehearsal requires capacity_limit and capacity_group_limit of one"},
+		{"destroy enabled", strings.Replace(cfg, "provider: vultr", "provider: vultr\n        allow_destroy: true", 1), envelope, id, rehearsalBytes, "disable destroy and idle shutdown for rehearsal"},
+		{"idle shutdown enabled", strings.Replace(cfg, "lifecycle:", "lifecycle:\n      idle_shutdown: 30m", 1), envelope, id, rehearsalBytes, "disable destroy and idle shutdown for rehearsal"},
 		{"no manifest", rehearsalInput(t, "rehearsal.yaml"), "", id, rehearsalBytes, "rehearsal release requires controller.release_manifest"},
 		{"tampered manifest", cfg, strings.Replace(envelope, rehearsalURI, "https://other.invalid/a.jar", 1), id, rehearsalBytes, unavailable},
 		{"wrong release", strings.Replace(cfg, "paper-1.21.11-build-3", "other", 1), envelope, id, rehearsalBytes, unknown},

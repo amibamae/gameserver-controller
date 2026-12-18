@@ -16,6 +16,10 @@ type ServerRestoreBackupObjects interface {
 	OpenServerRestoreBackupObject(context.Context, store.LogicalServer, string, json.RawMessage) (io.ReadCloser, error)
 }
 
+// errStoredBackupNotSelected refuses an operation that is not a finished
+// backup of the requested server.
+var errStoredBackupNotSelected = errors.New("selected operation is not a completed backup of this server and environment")
+
 type storedBackupRecords struct {
 	operations store.OperationStore
 	schemas    schemaRuntime
@@ -57,7 +61,7 @@ func (r storedBackupRecords) loadVerifiedRecord(ctx context.Context, server stor
 	}
 	record := stored.Record
 	if !storedBackupMatchesTarget(record, server, backupID) {
-		return store.OperationRecord{}, errors.New("selected operation is not a completed backup of this server and environment")
+		return store.OperationRecord{}, errStoredBackupNotSelected
 	}
 	schema := "urn:gameserver-controller:" + r.schemas.ProtocolVersion() + ":operations:server-backup-result"
 	if r.schemas.ValidateJSON(schema, record.Result) != nil || !storedBackupBindsManifest(record) {

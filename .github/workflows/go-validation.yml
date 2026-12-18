@@ -70,6 +70,19 @@ jobs:
           go test ./internal/controllerruntime -run '^(TestManagementRunsTheSevenStandardOperations|TestReferenceController((Restores|Destroys)WithAnExactApproval|RecoversAnInterruptedDestroy|LeavesALostRestoreReplyToAnOperator|RefusesToReprovisionADestroyedServer))$' -count=1 -v | tee lifecycle-evidence.log
           if grep -q -- '--- SKIP' lifecycle-evidence.log; then echo "a lifecycle evidence test was skipped"; exit 1; fi
           test "$(grep -c -- '^--- PASS' lifecycle-evidence.log)" -eq 6
+      - name: Verify waking a destroyed server from its exact backup
+        shell: bash
+        run: |
+          go test -count=1 -v ./internal/controllerruntime -run '^(TestManagementWakesADestroyedServerFromItsBackup|TestManagementKeepsTheShippedDefaultRefusal|TestManagementNeverStartsAWakeFromBadEvidence|TestManagementReconcilesALostWakeCreate|TestReferenceControllerRefusesAWakeFromTheWrongBackup|TestReferenceControllerRecoversALostWakeCreateWithoutASecondVM|TestManagementSharesOneWakeBetweenTwoJoins|TestManagementRefusesASecondJoinWhileTheBackupIsRead)$' | tee wake-evidence.log
+          if grep -q -- '--- SKIP' wake-evidence.log; then echo "a wake evidence test was skipped"; exit 1; fi
+          test "$(grep -c -- '^--- PASS' wake-evidence.log)" -eq 8
+      - name: Verify provision restart recovery after the VM exists
+        shell: bash
+        run: |
+          go test -count=1 -v ./internal/controllerruntime -run '^TestReferenceControllerFinishesA(Provision(Stopped|Killed)|WakeStopped)AfterTheVMExists$' | tee restart-evidence.log
+          if grep -q -- '--- SKIP' restart-evidence.log; then echo "a restart evidence test was skipped"; exit 1; fi
+          test "$(grep -c -- '^--- PASS' restart-evidence.log)" -eq 3
+          test "$(grep -c -- '^    --- PASS' restart-evidence.log)" -eq 13
       - name: Verify recovery across embedded protocol packages
         env:
           GSC_TEST_CROSS_PROTOCOL_BUILDS: "1"
@@ -124,6 +137,19 @@ jobs:
           go test ./internal/controllerruntime -run '^(TestManagementRunsTheSevenStandardOperations|TestReferenceController((Restores|Destroys)WithAnExactApproval|RecoversAnInterruptedDestroy|LeavesALostRestoreReplyToAnOperator|RefusesToReprovisionADestroyedServer))$' -count=1 -v | tee lifecycle-evidence.log
           if grep -q -- '--- SKIP' lifecycle-evidence.log; then echo "a lifecycle evidence test was skipped"; exit 1; fi
           test "$(grep -c -- '^--- PASS' lifecycle-evidence.log)" -eq 6
+      - name: Verify waking a destroyed server from its exact backup
+        shell: bash
+        run: |
+          go test -count=1 -v ./internal/controllerruntime -run '^(TestManagementWakesADestroyedServerFromItsBackup|TestManagementKeepsTheShippedDefaultRefusal|TestManagementNeverStartsAWakeFromBadEvidence|TestManagementReconcilesALostWakeCreate|TestReferenceControllerRefusesAWakeFromTheWrongBackup|TestReferenceControllerRecoversALostWakeCreateWithoutASecondVM|TestManagementSharesOneWakeBetweenTwoJoins|TestManagementRefusesASecondJoinWhileTheBackupIsRead)$' | tee wake-evidence.log
+          if grep -q -- '--- SKIP' wake-evidence.log; then echo "a wake evidence test was skipped"; exit 1; fi
+          test "$(grep -c -- '^--- PASS' wake-evidence.log)" -eq 8
+      - name: Verify provision restart recovery after the VM exists
+        shell: bash
+        run: |
+          go test -count=1 -v ./internal/controllerruntime -run '^TestReferenceControllerFinishesA(Provision(Stopped|Killed)|WakeStopped)AfterTheVMExists$' | tee restart-evidence.log
+          if grep -q -- '--- SKIP' restart-evidence.log; then echo "a restart evidence test was skipped"; exit 1; fi
+          test "$(grep -c -- '^--- PASS' restart-evidence.log)" -eq 3
+          test "$(grep -c -- '^    --- PASS' restart-evidence.log)" -eq 13
       - name: Test packages
         run: go test -count=1 ./...
       - name: Build packages

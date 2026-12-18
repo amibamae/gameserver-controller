@@ -32,6 +32,9 @@ func (e *Engine) dispatch(ctx context.Context, running store.StoredOperation, st
 	request := newInvokeRequest(running.Record, step, deadline, secretRefs, streams)
 	response, invokeErr := e.invokeStep(ctx, step.AdapterID, request, deadline, streams, capability.Mutating)
 	if invokeErr != nil {
+		if leaveInterruptedRead(ctx, running.Record, step, definition, capability) {
+			return running, ctx.Err()
+		}
 		return e.recordInvokeFailure(ctx, running, stepIndex, definition, invokeErr)
 	}
 	if code, message := e.responseProblem(response, request.ID, capability); code != "" {

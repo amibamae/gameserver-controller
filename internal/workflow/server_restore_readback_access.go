@@ -33,7 +33,7 @@ func (w *ServerRestoreWorkflow) SecretReferencesForStep(ctx context.Context, ope
 	if err := w.checkRestoreReadback(ctx, check); err != nil {
 		return nil, err
 	}
-	return w.cloneRestoreReadbackReferences(check.profile.ReadbackSecretRefs)
+	return cloneRestoreReadbackReferences(w.schemas, check.profile.ReadbackSecretRefs)
 }
 
 func restoreReadbackClaimMatches(operation store.OperationRecord, supplied store.OperationStep) bool {
@@ -48,13 +48,13 @@ func restoreReadbackClaimMatches(operation store.OperationRecord, supplied store
 		recorded.CapabilityVersion == supplied.CapabilityVersion && equalJSON(effectiveStepInput(recorded), effectiveStepInput(supplied))
 }
 
-func (w *ServerRestoreWorkflow) cloneRestoreReadbackReferences(refs []adapter.SecretReference) ([]adapter.SecretReference, error) {
+func cloneRestoreReadbackReferences(schemas schemaRuntime, refs []adapter.SecretReference) ([]adapter.SecretReference, error) {
 	cloned := slices.Clone(refs)
-	schema := "urn:gameserver-controller:" + w.schemas.ProtocolVersion() + ":common:secret-reference"
+	schema := "urn:gameserver-controller:" + schemas.ProtocolVersion() + ":common:secret-reference"
 	seen := make(map[string]struct{}, len(cloned))
 	for i, ref := range cloned {
 		raw, err := json.Marshal(ref)
-		if err != nil || w.schemas.ValidateJSON(schema, raw) != nil {
+		if err != nil || schemas.ValidateJSON(schema, raw) != nil {
 			return nil, errors.New("trusted restore storage reference is invalid")
 		}
 		_, name, _ := strings.Cut(ref.SecretRef, "://")
