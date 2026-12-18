@@ -4,7 +4,7 @@
 
 ## Archive index
 
-Batch [`archive/batch-2026-12-18-01`](https://github.com/amibamae/gameserver-controller/commit/371cdcd80479db16e7e0ca4ca90c2c5706023de6) preserves all ten original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/371cdcd80479db16e7e0ca4ca90c2c5706023de6/ARCHIVE.md).
+Batch [`archive/batch-2026-12-18-02`](https://github.com/amibamae/gameserver-controller/commit/71612549adb60f8b2887f97c58ceff148ba616e3) preserves all ten original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/71612549adb60f8b2887f97c58ceff148ba616e3/ARCHIVE.md).
 
 | Original branch | Preserved tip | Disposition and follow-up |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ The original ten archive tags were verified before and after retirement of their
 
 ### Earlier archived work
 
-Batch [`archive/batch-2026-12-10-01`](https://github.com/amibamae/gameserver-controller/commit/eb004be81c150ae1de6c201f6a5ffa6354e65c0c) preserves the three original annotated archive tags from December 10. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/eb004be81c150ae1de6c201f6a5ffa6354e65c0c/ARCHIVE.md).
+Batch [`archive/batch-2026-12-10-02`](https://github.com/amibamae/gameserver-controller/commit/a1655b62d8715b9e55db1028d9412bf6d8112338) preserves the three original annotated archive tags from December 10. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/a1655b62d8715b9e55db1028d9412bf6d8112338/ARCHIVE.md).
 
 | Original branch | Preserved tip | Disposition and follow-up |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ All 13 original commit tips were verified accessible from GitHub after replacing
 In a dedicated GSC checkout, fetch and inspect the tag without changing the checked-out branch or touching another agent's worktree:
 
 ```bash
-git fetch origin tag archive/batch-2026-12-18-01
+git fetch origin tag archive/batch-2026-12-18-02
 git show --stat 66214340428bed8267f34bd6e625e219b0c09869
 git log --oneline origin/main..66214340428bed8267f34bd6e625e219b0c09869
 ```
@@ -51,7 +51,7 @@ Every agent, including a newly assigned or delegated agent, follows this closeou
 
 1. Verify the exact branch tip and disposition. For an ordinary merged task, record the merge PR and commit, verify its useful changes and any history that needs retention are present, and retire the authorized branch. Check that no active PR or task depends on it. Do not retire a branch just because it is old.
 2. When original history is worth keeping (including abandoned, superseded or deferred work and squash-merged work with useful original commits), collect reviewed published tips into a dated immutable tag named `archive/batch-YYYY-MM-DD-NN`. The tag points to an archive-only commit containing a manifest of original branch names and exact tips, with those tips as parents. It must not merge into main or contain deployable workflow or release content. Never publish local-only commits, untracked files, credentials, or private stashes to an archive.
-3. Verify the remote batch tag resolves to that exact anchor and each original tip is reachable from it. With authorization, remove only the retired remote branch refs and redundant per-branch archive tags after this verification. Recheck all preserved tips afterward. Keep local branches, worktrees, and uncommitted work intact unless separately authorized. Never move a published batch tag.
+3. Verify the remote batch tag resolves to that exact anchor and each original tip is reachable from it. With authorization, remove only the retired remote branch refs and redundant per-branch archive tags after this verification. Recheck all preserved tips afterward. Keep local branches, worktrees, and uncommitted work intact unless separately authorized. Never move a published batch tag. Use the GitHub-authenticated repository identity (with its verified email or account-specific noreply address) for archive commits; never invent an address that could attribute work to another account.
 4. Add the batch, original branch names, exact commits, dispositions, and remaining work to this index. Release task claims. Recover a scoped change from an exact archived commit on a fresh current-main branch when needed, not by reopening a stale branch.
 
 Archive tags are distinct from release tags. Keep batches small enough to review, reuse a single batch for a cleanup pass, and verify an immutable replacement retains every original tip before consolidating older batches. Do not close or archive active work or an unresolved safety gate.
