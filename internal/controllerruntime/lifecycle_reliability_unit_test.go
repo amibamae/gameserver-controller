@@ -177,6 +177,13 @@ func readReliabilityReport(t *testing.T, path string) reliabilityReport {
 	return report
 }
 
+func TestReliabilityReportOfARunThatNeverStartsIsIncomplete(t *testing.T) {
+	r := newReliabilityReport(reliabilityConfig{Trials: 100, scenarios: []string{"a"}})
+	if r.Attempted != 0 || r.NotAttempted != 100 {
+		t.Fatalf("attempted %d, not attempted %d; want 0 and 100", r.Attempted, r.NotAttempted)
+	}
+}
+
 func TestReliabilityStopLeavesTimeToReport(t *testing.T) {
 	started := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
 	deadline := func(after time.Duration) func() (time.Time, bool) {
@@ -191,6 +198,7 @@ func TestReliabilityStopLeavesTimeToReport(t *testing.T) {
 		{"maximum duration first", 3 * time.Hour, reliabilityConfig{MaxDuration: 2 * time.Hour}, 2 * time.Hour},
 		{"test deadline first", time.Hour, reliabilityConfig{MaxDuration: 2 * time.Hour}, 58 * time.Minute},
 		{"no test deadline", 0, reliabilityConfig{MaxDuration: 2 * time.Hour}, 2 * time.Hour},
+		{"test deadline inside the margin", time.Minute, reliabilityConfig{MaxDuration: 2 * time.Hour}, -time.Minute},
 		{"smoke suite", 5 * time.Minute, reliabilityConfig{MaxDuration: 8 * time.Minute, Smoke: true}, 8 * time.Minute},
 	}
 	for _, tc := range cases {

@@ -107,14 +107,17 @@ go test ./internal/controllerruntime -run '^TestLifecycleReliability$' -count=1 
 | `GSC_RELIABILITY_REVISION` | none | build label written to the report |
 
 Set `-timeout` above the maximum duration. A long run also stops starting
-trials two minutes before `-timeout`. Trials that never started are reported
+trials two minutes before `-timeout`, so give even a one-trial reproduction
+more than that (the default of 10m is enough). Trials that never started are reported
 as not attempted, and the test then fails as an incomplete run. The report is
 written after every batch of 8 trials per worker, so a killed run keeps its
 last complete batch. Each trial uses its own temporary directory, removed when
 it ends.
 
 Choose one scenario with `GSC_RELIABILITY_SCENARIO`, not with a subtest
-filter in `-run`: the filtered trials count as not attempted.
+filter in `-run`: the filtered trials count as not attempted. The interrupted
+wake takes its next call every 11 trial indexes, so a run of only
+`wake_interrupted_by_restart` needs at least 56 trials to cover all six.
 
 To reach 30,000 cycles over time, run batches with the same seed and
 consecutive `GSC_RELIABILITY_FIRST` values, keep every report, and add up

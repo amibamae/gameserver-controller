@@ -102,7 +102,7 @@ func newReliabilityReport(c reliabilityConfig) *reliabilityReport {
 	if revision == "" {
 		revision = "unknown"
 	}
-	return &reliabilityReport{
+	r := &reliabilityReport{
 		Kind:     "gsc-lifecycle-reliability/v1",
 		Evidence: "simulation: real controller, management API, durable store and runner with scripted adapters; not provider or production evidence",
 		Clock:    "wall clock: the wake path has no injectable clock, so durations are scripted-adapter wall time",
@@ -111,6 +111,9 @@ func newReliabilityReport(c reliabilityConfig) *reliabilityReport {
 		Scenarios: map[string]*scenarioSummary{}, Violations: map[string]int{},
 		Failures: []failureRecord{}, Pending: reliabilityPendingScenarios, config: c,
 	}
+	// A run that never starts a trial reports all of them as not attempted.
+	r.finish(0)
+	return r
 }
 
 // add counts one trial, whatever its outcome. A trial that was never
@@ -214,11 +217,11 @@ func (r *reliabilityReport) create(path string) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	r.finish(0)
 	return r.write(path)
 }
 
-// write replaces the report with the trials so far.
+// write replaces the report with the trials so far. The rename keeps the
+// previous report if the run is killed while it writes.
 func (r *reliabilityReport) write(path string) error {
 	if path == "" {
 		return nil
@@ -227,7 +230,11 @@ func (r *reliabilityReport) write(path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o600)
+	partial := path + ".partial"
+	if err := os.WriteFile(partial, append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(partial, path)
 }
 
 // reliabilityPendingScenarios are lifecycle paths the harness cannot drive

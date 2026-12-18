@@ -38,7 +38,8 @@ const (
 	// The default stays below go test's own default -timeout of 10m.
 	reliabilityDefaultDuration = 8 * time.Minute
 	// reliabilityStopMargin is left before go test's -timeout for running
-	// trials (45s each) to end and for the report to be written.
+	// trials to end and for the report to be written. A trial has 45s, or
+	// 90s when it restarts the controller.
 	reliabilityStopMargin = 2 * time.Minute
 )
 

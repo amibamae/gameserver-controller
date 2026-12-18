@@ -40,10 +40,15 @@ func (w *wakeTrial) checkInvariants() {
 		}
 		return
 	}
-	calls := w.fixture.CapabilityCounts(w.t)
+	var calls map[string]int
+	var stored string
+	w.during(invariantsNotChecked, func() {
+		calls = w.fixture.CapabilityCounts(w.t)
+		stored = w.fixture.StoredBackup(w.t)
+	})
 	w.checkEach(
 		trialInvariant{"no_unauthorized_destroy", func() error { return w.noNewDestroy(calls) }},
-		trialInvariant{"last_known_good_backup_kept", w.storedBackupKept},
+		trialInvariant{"last_known_good_backup_kept", func() error { return w.storedBackupKept(stored) }},
 	)
 	if w.h.controller == nil {
 		w.violate(invariantsNotChecked, "the trial ended without a running controller")
@@ -129,8 +134,8 @@ func oneCreatePerWake(created int, records []store.OperationRecord) error {
 
 // storedBackupKept checks that the stored object and its version are still
 // the ones the trial woke from.
-func (w *wakeTrial) storedBackupKept() error {
-	if stored := w.fixture.StoredBackup(w.t); stored != w.stored {
+func (w *wakeTrial) storedBackupKept(stored string) error {
+	if stored != w.stored {
 		return fmt.Errorf("stored backup changed from %s to %s", w.stored, stored)
 	}
 	return nil
