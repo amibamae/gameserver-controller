@@ -15,8 +15,9 @@
 | `dot/macos-freebsd-full-suite` | [`f5cba8b5d1`](https://github.com/amibamae/gameserver-controller/commit/f5cba8b5d1a109b78c401aeedf6125b242864c4c) | Platform suite experiment consolidated in [#675](https://github.com/amibamae/gameserver-controller/pull/675). Current main also covers the FreeBSD no-follow error in the staging test. |
 | `dot/freebsd-vm-smoke` | [`87dcc52894`](https://github.com/amibamae/gameserver-controller/commit/87dcc528943d6a0a3cc70d88cb9522233906cb1a) | Early QEMU guest smoke experiment superseded by [#675](https://github.com/amibamae/gameserver-controller/pull/675). Do not add a duplicate workflow. |
 | `opencode/staging-lobby-wake-slice` | [`f6ef012bbc`](https://github.com/amibamae/gameserver-controller/commit/f6ef012bbc3fbd2226c47fdf406f9685b2969617) | Superseded prototype. [#683](https://github.com/amibamae/gameserver-controller/pull/683) and [#693](https://github.com/amibamae/gameserver-controller/pull/693) exercise the existing provision path, not the prototype `server.wake` operation. Do not restore the old prototype or merge its status files. |
+| `fix-integration-test-fake-adapters` | [`957084e25`](https://github.com/amibamae/gameserver-controller/commit/957084e25560b0a3eb1fc106125dc0e069e988fa) | Superseded fake-adapter integration prototype. The real controller and Velocity wake path from [#683](https://github.com/amibamae/gameserver-controller/pull/683) and [#693](https://github.com/amibamae/gameserver-controller/pull/693) is authoritative. Do not reintroduce the prototype operation, mock store, or no-op schema validation. Unpublished local work was preserved separately. |
 
-All nine archive tags were verified at these exact commits before and after removal of the original remote branch refs on 2026-12-18. [#555](https://github.com/amibamae/gameserver-controller/pull/555) remains an active, gated PR, not an archive entry.
+All ten archive tags were verified at these exact commits before and after removal of the original remote branch refs on 2026-12-18. [#555](https://github.com/amibamae/gameserver-controller/pull/555) remains an active, gated PR, not an archive entry.
 
 ## Retrieve archived work
 
