@@ -53,11 +53,8 @@ type rehearsalManifest struct {
 }
 
 func checkRehearsal(value config.Config, path, backupID, generation, digest string) error {
-	if len(value.Servers) != 1 {
-		return errors.New("rehearsal requires exactly one staging server")
-	}
-	server := value.Servers[0]
-	if err := checkRehearsalTarget(value, server); err != nil {
+	server, err := rehearsalServer(value)
+	if err != nil {
 		return err
 	}
 	maxObjectBytes, err := rehearsalStorageLimit(value.Adapters, server)
@@ -112,6 +109,14 @@ func (backup rehearsalBackup) checkSelection(server config.ServerProfile, backup
 		return errors.New("backup must match the selected data generation")
 	}
 	return manifest.checkTarget(server)
+}
+
+func rehearsalServer(value config.Config) (config.ServerProfile, error) {
+	if len(value.Servers) != 1 {
+		return config.ServerProfile{}, errors.New("rehearsal requires exactly one staging server")
+	}
+	server := value.Servers[0]
+	return server, checkRehearsalTarget(value, server)
 }
 
 func checkRehearsalTarget(value config.Config, server config.ServerProfile) error {

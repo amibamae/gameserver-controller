@@ -119,6 +119,11 @@ func projectBackupStarting(operation store.OperationRecord, next store.LogicalSe
 	return next, false, nil
 }
 
+// projectBackupValidating settles a resumed backup once its runtime was
+// confirmed running. That runtime writes to the generation assigned before it
+// started, which no backup holds, so the generation is known even when
+// readiness fails. A degraded server with an unknown generation would be
+// refused by every later operation, including the backup that can stop it.
 func (w *ServerBackupWorkflow) projectBackupValidating(operation store.OperationRecord, next store.LogicalServer) (store.LogicalServer, bool, error) {
 	if operation.Status == protocolstate.OperationSucceeded {
 		if !hasValidBackupResult(operation.Result, operation, next, w.schemas, protocolstate.ServerReady) {
@@ -131,7 +136,7 @@ func (w *ServerBackupWorkflow) projectBackupValidating(operation store.Operation
 	}
 	if backupOperationUnsuccessful(operation.Status) {
 		next.LifecycleState = protocolstate.ServerDegraded
-		next.DataGenerationStatus = "unknown"
+		next.DataGenerationStatus = "known"
 		return next, true, nil
 	}
 	return next, false, nil
