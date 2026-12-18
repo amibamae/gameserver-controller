@@ -1,10 +1,12 @@
 # Archived development work
 
-[GitHub archive tags](https://github.com/amibamae/gameserver-controller/tags) preserve the exact last commits of branches that were retired without merging their entire history. These tags are **not releases**, support claims, or instructions to deploy old code. Active work belongs on short-lived branches and pull requests.
+[GitHub archive batch tags](https://github.com/amibamae/gameserver-controller/tags) preserve retired branch history without cluttering the active branch list or creating one permanent tag per branch. An archive-only commit has a manifest and the preserved tips as parents; its tree is not a release, a production merge, a support claim, or instructions to deploy old code. Active work belongs on short-lived branches and pull requests.
 
 ## Archive index
 
-| Archived branch / tag (prefix `archive/2026-12-18/`) | Preserved tip | Disposition and follow-up |
+Batch [\`archive/batch-2026-12-18-01\`](https://github.com/amibamae/gameserver-controller/commit/371cdcd80479db16e7e0ca4ca90c2c5706023de6) preserves all ten original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/371cdcd80479db16e7e0ca4ca90c2c5706023de6/ARCHIVE.md).
+
+| Original branch | Preserved tip | Disposition and follow-up |
 | --- | --- | --- |
 | `backup/main-b8ff42e5-2026-11-28` | [`b8ff42e5e8`](https://github.com/amibamae/gameserver-controller/commit/b8ff42e5e86777a60e6384c4860d89db61707126) | Recovery snapshot. Contains historical Proxmox client and adapter work; inspect `internal/proxmoxapi/client.go`, `client_test.go` and `internal/controllerruntime/adapter_proxmox.go` as references for a scoped current adapter. Do not import the generated binary, old wiring or Wasabi test deletions. |
 | `claude/p10-backup-runtime-wiring` | [`c46f1e79a1`](https://github.com/amibamae/gameserver-controller/commit/c46f1e79a1ea119f99bc45b316e02a12a9a48e73) | Integrated through [#632](https://github.com/amibamae/gameserver-controller/pull/632). Do not merge again. The separate resumed-backup readiness follow-up is [#677](https://github.com/amibamae/gameserver-controller/pull/677). |
@@ -17,16 +19,16 @@
 | `opencode/staging-lobby-wake-slice` | [`f6ef012bbc`](https://github.com/amibamae/gameserver-controller/commit/f6ef012bbc3fbd2226c47fdf406f9685b2969617) | Superseded prototype. [#683](https://github.com/amibamae/gameserver-controller/pull/683) and [#693](https://github.com/amibamae/gameserver-controller/pull/693) exercise the existing provision path, not the prototype `server.wake` operation. Do not restore the old prototype or merge its status files. |
 | `fix-integration-test-fake-adapters` | [`957084e25`](https://github.com/amibamae/gameserver-controller/commit/957084e25560b0a3eb1fc106125dc0e069e988fa) | Superseded fake-adapter integration prototype. The real controller and Velocity wake path from [#683](https://github.com/amibamae/gameserver-controller/pull/683) and [#693](https://github.com/amibamae/gameserver-controller/pull/693) is authoritative. Do not reintroduce the prototype operation, mock store, or no-op schema validation. Unpublished local work was preserved separately. |
 
-All ten archive tags were verified at these exact commits before and after removal of the original remote branch refs on 2026-12-18. [#555](https://github.com/amibamae/gameserver-controller/pull/555) remains an active, gated PR, not an archive entry.
+The original ten archive tags were verified before and after retirement of their branch refs; the batch anchor's ten direct parents were verified on GitHub before consolidating the individual tags on 2026-12-18. [#555](https://github.com/amibamae/gameserver-controller/pull/555) remains an active, gated PR, not an archive entry.
 
 ## Retrieve archived work
 
 In a dedicated GSC checkout, fetch and inspect the tag without changing the checked-out branch or touching another agent's worktree:
 
 ```bash
-git fetch origin tag archive/2026-12-18/claude/post-1.0-cancellation-protocol
-git show --stat archive/2026-12-18/claude/post-1.0-cancellation-protocol
-git log --oneline origin/main..archive/2026-12-18/claude/post-1.0-cancellation-protocol
+git fetch origin tag archive/batch-2026-12-18-01
+git show --stat 66214340428bed8267f34bd6e625e219b0c09869
+git log --oneline origin/main..66214340428bed8267f34bd6e625e219b0c09869
 ```
 
 Before recovering any change, refresh current main, check task ownership and open PRs, and determine which behavior or evidence is genuinely missing. Create a new, focused task branch from current main, port only the relevant changes, and run the appropriate tests and review. Do not reopen or push the old archived branch unchanged, overwrite newer safeguards, or bypass existing gates.
@@ -35,8 +37,9 @@ Before recovering any change, refresh current main, check task ownership and ope
 
 Every agent, including a newly assigned or delegated agent, follows this closeout workflow for completed, superseded, and deliberately deferred branches. Include it in new task assignments and handoffs.
 
-1. Verify the branch tip and disposition. For a merged task, record the merge PR and commit. Check that no open PR or active task still depends on the branch. Don't retire a branch just because it's old.
-2. With authorization to retire it, create `archive/YYYY-MM-DD/<original-branch>` at the exact tip and verify the remote tag before removing the old remote branch. Keep local branches, worktrees, and uncommitted work intact unless separately authorized. Never move a published archive tag.
-3. Add the tag, original branch name, exact commit, disposition, and any remaining work to this index. Release the task claim and verify the old remote branch is gone and the archive still resolves to the same commit.
+1. Verify the exact branch tip and disposition. For an ordinary merged task, record the merge PR and commit, verify its useful changes and any history that needs retention are present, and retire the authorized branch. Check that no active PR or task depends on it. Do not retire a branch just because it is old.
+2. When original history is worth keeping (including abandoned, superseded or deferred work and squash-merged work with useful original commits), collect reviewed published tips into a dated immutable tag named `archive/batch-YYYY-MM-DD-NN`. The tag points to an archive-only commit containing a manifest of original branch names and exact tips, with those tips as parents. It must not merge into main or contain deployable workflow or release content. Never publish local-only commits, untracked files, credentials, or private stashes to an archive.
+3. Verify the remote batch tag resolves to that exact anchor and each original tip is reachable from it. With authorization, remove only the retired remote branch refs and redundant per-branch archive tags after this verification. Recheck all preserved tips afterward. Keep local branches, worktrees, and uncommitted work intact unless separately authorized. Never move a published batch tag.
+4. Add the batch, original branch names, exact commits, dispositions, and remaining work to this index. Release task claims. Recover a scoped change from an exact archived commit on a fresh current-main branch when needed, not by reopening a stale branch.
 
-Archive tags are not release tags. Don't close or archive a branch that still has active work or an unresolved safety gate.
+Archive tags are distinct from release tags. Keep batches small enough to review, reuse a single batch for a cleanup pass, and verify an immutable replacement retains every original tip before consolidating older batches. Do not close or archive active work or an unresolved safety gate.
