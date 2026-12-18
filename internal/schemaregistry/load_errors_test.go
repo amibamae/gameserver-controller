@@ -22,6 +22,8 @@ func TestLoadFromFSPreservesValidationOrder(t *testing.T) {
 			`decode schema "b.schema.json": duplicate JSON object property: "$id"`},
 		{"non-object schema", entry + `,{"path":"b.schema.json","id":"urn:test:b"}`, `[]`,
 			`decode schema "b.schema.json": json: cannot unmarshal array into Go value of type map[string]interface {}`},
+		{"indexed file that does not exist", entry + `,{"path":"b.schema.json","id":"urn:test:b"}`, "",
+			`read schema "b.schema.json": open b.schema.json: file does not exist`},
 		{"unresolved reference", entry, "",
 			`schema "urn:test:a" has an unresolved local reference "urn:test:missing"`},
 	} {
