@@ -146,6 +146,11 @@ func (f *Files) openVerifiedData(ctx context.Context, m manifest) (*os.File, err
 	return file, nil
 }
 
+func privateDirectory(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir() && info.Mode().Perm()&0077 == 0
+}
+
 // verifyData rehashes at most one byte more than the receipt's size, checking
 // the context on every read, and rewinds the file.
 func verifyData(ctx context.Context, file *os.File, receipt capturestream.Receipt) error {
@@ -162,7 +167,7 @@ func verifyData(ctx context.Context, file *os.File, receipt capturestream.Receip
 
 func privateFile(path string) (*os.File, error) {
 	before, err := os.Lstat(path)
-	if err != nil || !before.Mode().IsRegular() || !privateCaptureMode(before.Mode()) {
+	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0077 != 0 {
 		return nil, ErrInvalid
 	}
 	file, err := os.Open(path)
@@ -170,7 +175,7 @@ func privateFile(path string) (*os.File, error) {
 		return nil, ErrInvalid
 	}
 	after, err := file.Stat()
-	if err != nil || !os.SameFile(before, after) || !privateCaptureHandle(file) {
+	if err != nil || !os.SameFile(before, after) {
 		file.Close()
 		return nil, ErrInvalid
 	}

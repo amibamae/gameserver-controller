@@ -1,6 +1,6 @@
 # Protocol and RPC Errors
 
-**Status:** Protocol `1.0.0` release candidate.
+**Status:** Draft, version 0.21.0-draft.
 
 ## 1. Four error layers
 
@@ -55,9 +55,9 @@ Every error includes `code`, `category`, `message`, and `retryable`. Optional fi
 
 ## 4. Stable codes
 
-Codes are namespaced identifiers. The protocol reserves `core.*` for controllers; adapters and domains MUST use their own documented namespaces and MUST NOT emit another owner's codes.
+Codes are stable, namespaced identifiers. The protocol reserves `core.*`; adapters and domains MUST use their own documented namespaces and MUST NOT emit another owner's codes.
 
-Registered codes:
+Initial codes include:
 
 - `core.validation.invalid_request`
 - `core.authorization.denied`
@@ -73,7 +73,6 @@ Registered codes:
 - `core.compatibility.unknown_state` (category `compatibility_failure`)
 - `core.safety.backup_not_verified`
 - `core.safety.backup_generation_mismatch`
-- `core.safety.backup_recovery_only` (category `safety_blocked`): the verified backup was not captured offline. A game-native or online backup cannot establish freshness without a standardized write-watermark verifier, so it is recovery-only and cannot authorize destructive work.
 - `hosting.instance.not_found`
 - `storage.object.checksum_mismatch`
 - `execution.runtime.start_failed`
@@ -81,8 +80,6 @@ Registered codes:
 - `integration.proxy.backend_not_ready`
 
 Once registered, a code keeps its meaning and category. Adding a code with its category is compatible; changing or removing a code requires a breaking protocol revision. Clients use the category for broad handling, tolerate unknown codes according to category, and never branch on message text.
-
-A controller MAY emit a `core.*` code that this section does not register. Such a code is implementation-defined: it still carries one of the categories in section 3, but its meaning is not stable across implementations or releases, and another implementation need not emit it. Clients handle it like any unknown code, by its category, `retryable` flag and recovery fields. Registering it later is a compatible change.
 
 ## 5. HTTP mapping
 

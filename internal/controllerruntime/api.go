@@ -2,7 +2,6 @@ package controllerruntime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -34,25 +33,7 @@ func PermissionFor(operationType string) string { return operationType }
 // SupportsOperation reports whether this runtime can run operations of the
 // given type to completion.
 func (r *Runtime) SupportsOperation(operationType string) bool {
-	definition, ok := r.definitions.Lookup(operationType)
-	if operationType == "server.define" {
-		return ok
-	}
-	_, supported := definition.(acceptance.OperationPlanner)
-	return supported && r.referenceProfiles != nil && r.referenceProfiles.anySupports(operationType)
-}
-
-// SupportsServerOperation checks support for a particular server, including
-// whether its validated deployment profile opts into reference operations.
-func (r *Runtime) SupportsServerOperation(operationType, serverID, environmentID string) bool {
-	if !r.SupportsOperation(operationType) {
-		return false
-	}
-	if operationType == "server.define" {
-		return true
-	}
-	profile, configured := r.referenceProfiles.servers[serverID]
-	return configured && profile.server.EnvironmentID == environmentID && profile.supportsOperation(operationType)
+	return slices.Contains(RegisteredOperationTypes, operationType)
 }
 
 // Descriptors returns the registered adapter descriptors, sorted by ID.
@@ -92,7 +73,6 @@ func (r *Runtime) Accept(ctx context.Context, principal authkey.Principal, idemp
 		return store.StoredOperation{}, false, err
 	}
 	record.ProtocolVersion = r.Schemas.ProtocolVersion()
-	record = bindDestroyTarget(record)
 	accepted, replayed, err := service.Accept(ctx, principal.ActorID, idempotencyKey, record)
 	if err != nil {
 		return accepted, replayed, err
@@ -103,55 +83,19 @@ func (r *Runtime) Accept(ctx context.Context, principal authkey.Principal, idemp
 	return accepted, replayed, nil
 }
 
-// bindDestroyTarget sets a server.destroy target to the instance the request
-// names in its required expected_instance_ref. The destroy workflow refuses
-// the plan unless both name the server's current instance, and the capacity
-// release records that instance from the target.
-func bindDestroyTarget(record store.OperationRecord) store.OperationRecord {
-	if record.OperationType != "server.destroy" || len(record.Target.InstanceRef) != 0 {
-		return record
-	}
-	var parameters struct {
-		ExpectedInstanceRef json.RawMessage `json:"expected_instance_ref"`
-	}
-	// Malformed parameters leave the target unset. Request validation refuses
-	// them, and the plan refuses a destroy without a target instance.
-	if json.Unmarshal(record.RequestSnapshot.Parameters, &parameters) == nil {
-		record.Target.InstanceRef = parameters.ExpectedInstanceRef
-	}
-	return record
-}
-
 // plan builds the trusted step plan. server.define has no adapter steps.
-func (r *Runtime) plan(ctx context.Context, record store.OperationRecord) ([]store.OperationStep, error) {
-	if err := r.checkPlanAvailability(record.OperationType, record.Target); err != nil {
-		return nil, err
+// Other operation types are refused until their workflows are registered,
+// after the network profile check of integrations section 6.
+func (r *Runtime) plan(_ context.Context, record store.OperationRecord) ([]store.OperationStep, error) {
+	if record.OperationType != "server.define" {
+		if err := r.CheckNetwork(record.Target.ServerID); err != nil {
+			return nil, err
+		}
 	}
-	if record.OperationType == "server.define" {
-		return nil, nil
-	}
-	definition, _ := r.definitions.Lookup(record.OperationType)
-	planner, ok := definition.(acceptance.OperationPlanner)
-	if !ok {
+	if !r.SupportsOperation(record.OperationType) {
 		return nil, ErrUnsupportedOperation
 	}
-	return planner.BuildPlan(ctx, record)
-}
-
-func (r *Runtime) checkPlanAvailability(operationType string, target store.OperationTarget) error {
-	if operationType == "server.define" {
-		if !r.SupportsOperation(operationType) {
-			return ErrUnsupportedOperation
-		}
-		return nil
-	}
-	if _, configured := r.servers[target.ServerID]; !configured {
-		return r.CheckNetwork(target.ServerID)
-	}
-	if !r.SupportsServerOperation(operationType, target.ServerID, target.EnvironmentID) {
-		return ErrUnsupportedOperation
-	}
-	return r.CheckNetwork(target.ServerID)
+	return nil, nil
 }
 
 // scopeAuthorizer checks the principal's exact scopes, as in
@@ -162,11 +106,7 @@ type scopeAuthorizer struct {
 }
 
 func (a scopeAuthorizer) AuthorizeTarget(_ context.Context, actorID string, record store.OperationRecord) error {
-	target := record.Target
-	if actorID != a.principal.ActorID || !HasScope(a.principal, PermissionFor(record.OperationType), target.EnvironmentID, target.ServerID) {
-		return ErrNotAuthorized
-	}
-	if record.OperationType == "server.backup" && !HasScope(a.principal, "storage.backup.write", target.EnvironmentID, target.ServerID) {
+	if actorID != a.principal.ActorID || !HasScope(a.principal, PermissionFor(record.OperationType), record.Target.EnvironmentID, record.Target.ServerID) {
 		return ErrNotAuthorized
 	}
 	return nil
@@ -176,7 +116,7 @@ func (a scopeAuthorizer) AuthorizeOperation(ctx context.Context, actorID string,
 	if err := a.AuthorizeTarget(ctx, actorID, record); err != nil {
 		return err
 	}
-	if !a.runtime.SupportsServerOperation(record.OperationType, record.Target.ServerID, record.Target.EnvironmentID) {
+	if !a.runtime.SupportsOperation(record.OperationType) {
 		return ErrUnsupportedOperation
 	}
 	return nil
@@ -218,11 +158,4 @@ func buildKeyring(keys config.IdempotencyKeys, credentialDirectory string) (*acc
 		return nil, fmt.Errorf("controller.idempotency_keys: %w", err)
 	}
 	return keyring, nil
-}
-
-func (a scopeAuthorizer) AuthorizeReplay(ctx context.Context, actorID string, record store.OperationRecord) error {
-	if err := a.AuthorizeTarget(ctx, actorID, record); err != nil {
-		return err
-	}
-	return a.runtime.checkPlanAvailability(record.OperationType, record.Target)
 }

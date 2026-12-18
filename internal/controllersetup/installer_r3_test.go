@@ -1,4 +1,4 @@
-//go:build linux
+//go:build !windows
 
 package controllersetup
 
@@ -26,30 +26,11 @@ type setupR3RecordingHost struct {
 	ensureErr error
 	chownErr  func(path string) error
 	reloadErr error
-	// reloadErrOnce fails only the first DaemonReload with reloadErr.
-	reloadErrOnce bool
-	// previousOwner is the "owner:group" Ownership reports.
-	previousOwner string
 }
 
-func (h *setupR3RecordingHost) EnsureServiceAccount(_ context.Context, name, home string) (bool, error) {
+func (h *setupR3RecordingHost) EnsureServiceAccount(_ context.Context, name, home string) error {
 	h.calls = append(h.calls, "ensure "+name+" "+home)
-	return false, h.ensureErr
-}
-
-func (h *setupR3RecordingHost) RemoveServiceAccount(_ context.Context, name string) error {
-	h.calls = append(h.calls, "remove account "+name)
-	return nil
-}
-
-// Ownership reports previousOwner (default root:root) for every existing path.
-func (h *setupR3RecordingHost) Ownership(_ context.Context, path string) (string, string, error) {
-	h.calls = append(h.calls, "ownership "+path)
-	if h.previousOwner == "" {
-		return "root", "root", nil
-	}
-	owner, group, _ := strings.Cut(h.previousOwner, ":")
-	return owner, group, nil
+	return h.ensureErr
 }
 
 func (h *setupR3RecordingHost) Chown(_ context.Context, path, owner, group string) error {
@@ -62,11 +43,7 @@ func (h *setupR3RecordingHost) Chown(_ context.Context, path, owner, group strin
 
 func (h *setupR3RecordingHost) DaemonReload(context.Context) error {
 	h.calls = append(h.calls, "reload")
-	err := h.reloadErr
-	if h.reloadErrOnce {
-		h.reloadErr = nil
-	}
-	return err
+	return h.reloadErr
 }
 
 // setupR3MatchCalls compares recorded calls with expected lines, where each
@@ -192,6 +169,24 @@ func setupR3AssertContents(t *testing.T, root string, files []InstallFile) {
 }
 
 // TestSetupR3UnsafeInstallModeTable pins the #228 fail-closed special-mode
+// check: group/world write, setuid, setgid and sticky are refused whether
+// they are given as Go mode bits or raw Unix bits.
+func TestSetupR3UnsafeInstallModeTable(t *testing.T) {
+	for mode, want := range map[fs.FileMode]bool{
+		0o755: false, 0o750: false, 0o700: false, 0o644: false, 0o640: false, 0o600: false, 0o555: false, 0: false,
+		fs.ModeDir | 0o750: false, fs.ModeSymlink | 0o644: false,
+		0o775: true, 0o757: true, 0o777: true, 0o660: true, 0o646: true, 0o620: true, 0o602: true,
+		fs.ModeSetuid | 0o755: true, fs.ModeSetgid | 0o750: true, fs.ModeSticky | 0o750: true,
+		fs.ModeSetuid: true, fs.ModeSetgid: true, fs.ModeSticky: true,
+		0o4755: true, 0o2750: true, 0o1750: true, 0o4000: true, 0o2000: true, 0o1000: true, 0o7000: true,
+		fs.ModeDir | fs.ModeSetgid | 0o750: true, fs.ModeDir | 0o1750: true,
+	} {
+		if got := unsafeInstallMode(mode); got != want {
+			t.Errorf("unsafeInstallMode(%v / %#o) = %t, want %t", mode, uint32(mode), got, want)
+		}
+	}
+}
+
 var setupR3SpecialBits = map[string]fs.FileMode{
 	"setuid": fs.ModeSetuid, "setgid": fs.ModeSetgid, "sticky": fs.ModeSticky,
 	"raw setuid": 0o4000, "raw setgid": 0o2000, "raw sticky": 0o1000,
@@ -298,44 +293,40 @@ func TestSetupR3ApplyExactHostOperationsAndFiles(t *testing.T) {
 	setupR3AssertDeepEqual(t, "/usr/local/bin entries", setupR3Entries(t, mapRootPath(root, "/usr/local/bin")), []string{"controller"})
 
 	// A second apply keeps the identical files and re-asserts ownership on
-	// the final paths, not on temporary copies. It reads each existing
-	// path's ownership first, so a rollback could restore it.
+	// the final paths, not on temporary copies.
 	operations = &setupR3RecordingHost{}
 	setupR3Apply(t, root, bundle, operations, "")
 	setupR3MatchCalls(t, operations.calls,
 		q("ensure gameserver-controller "+root+"/var/lib/gsc"),
-		q("ownership "+root+"/var/lib/gsc"),
 		q("chown "+root+"/var/lib/gsc gameserver-controller:gameserver-controller"),
-		q("ownership "+root+"/etc/gsc/config.yaml"),
 		q("chown "+root+"/etc/gsc/config.yaml root:gameserver-controller"),
-		q("ownership "+root+"/usr/local/bin/controller"),
 		q("chown "+root+"/usr/local/bin/controller root:root"),
 		"reload",
 	)
 }
 
-func TestSetupR3ApplyReloadFailureRollsBackEveryNewPath(t *testing.T) {
+func TestSetupR3ApplyReloadFailureRollsBackOnlyNewFiles(t *testing.T) {
 	root := t.TempDir()
 	bundle := setupR3Bundle()
 	writeAt(t, root, bundle.Files[1].Path, bundle.Files[1].Mode, string(bundle.Files[1].Content))
-	operations := &setupR3RecordingHost{reloadErr: errors.New("systemd unavailable"), reloadErrOnce: true, previousOwner: "operator:staff"}
+	operations := &setupR3RecordingHost{reloadErr: errors.New("systemd unavailable")}
 	setupR3Apply(t, root, bundle, operations, "systemd daemon reload failed; newly installed files were removed")
 	q := regexp.QuoteMeta
 	setupR3MatchCalls(t, operations.calls,
 		q("ensure gameserver-controller "+root+"/var/lib/gsc"),
 		q("chown "+root+"/var/lib/gsc gameserver-controller:gameserver-controller"),
 		setupR3Temporary(root+"/etc/gsc", "root:gameserver-controller"),
-		q("ownership "+root+"/usr/local/bin/controller"),
 		q("chown "+root+"/usr/local/bin/controller root:root"),
 		"reload",
-		q("chown "+root+"/usr/local/bin/controller operator:staff"), // the previous ownership is restored
 		"reload", // the unit files are reloaded again after the rollback
 	)
-	// Only the pre-existing identical file and its directories remain:
-	// every directory and file this apply created is removed.
-	setupR3AssertDeepEqual(t, "root entries", setupR3Entries(t, root), []string{"usr"})
-	setupR3AssertDeepEqual(t, "/usr/local/bin entries", setupR3Entries(t, mapRootPath(root, "/usr/local/bin")), []string{"controller"})
-	setupR3AssertModes(t, root, map[string]fs.FileMode{"/usr/local/bin/controller": 0o755})
+	if setupR3Exists(mapRootPath(root, bundle.Files[0].Path)) {
+		t.Fatal("the newly installed file survived the rollback")
+	}
+	// The pre-existing identical file and the created directories are kept.
+	setupR3AssertModes(t, root, map[string]fs.FileMode{
+		"/usr/local/bin/controller": 0o755, "/var/lib/gsc": fs.ModeDir | 0o750, "/etc/gsc": fs.ModeDir | 0o755,
+	})
 }
 
 func TestSetupR3ApplyFileFailureLeavesNoTemporaryFiles(t *testing.T) {
@@ -353,9 +344,8 @@ func TestSetupR3ApplyFileFailureLeavesNoTemporaryFiles(t *testing.T) {
 		setupR3Temporary(root+"/etc/gsc", "root:gameserver-controller"),
 		setupR3Temporary(root+"/usr/local/bin", "root:root"),
 	)
-	// The temporary copies are gone, and so are the installed file and
-	// every directory this apply created.
-	setupR3AssertDeepEqual(t, "root entries", setupR3Entries(t, root), []string{})
+	setupR3AssertDeepEqual(t, "/etc/gsc entries", setupR3Entries(t, mapRootPath(root, "/etc/gsc")), []string{})
+	setupR3AssertDeepEqual(t, "/usr/local/bin entries", setupR3Entries(t, mapRootPath(root, "/usr/local/bin")), []string{})
 }
 
 func TestSetupR3ApplyServiceAccountFailureChangesNoFiles(t *testing.T) {
@@ -377,9 +367,7 @@ func TestSetupR3ApplyAcceptsExistingDirectoryWithTheExactMode(t *testing.T) {
 	}
 	operations := &setupR3RecordingHost{}
 	setupR3Apply(t, root, setupR3Bundle(), operations, "")
-	setupR3AssertDeepEqual(t, "second and third calls", operations.calls[1:3], []string{
-		"ownership " + state, "chown " + state + " gameserver-controller:gameserver-controller",
-	})
+	setupR3AssertDeepEqual(t, "second call", operations.calls[1], "chown "+state+" gameserver-controller:gameserver-controller")
 }
 
 func TestSetupR3ApplyDuplicateDirectoryWithAnotherMode(t *testing.T) {

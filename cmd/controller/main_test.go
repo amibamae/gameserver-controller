@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -24,8 +25,21 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
+// Windows cannot represent the Unix private-key mode required at startup.
+// Exercise the same TLS listener with the fixture certificate on that platform.
 func serveTestHTTPS(ctx context.Context, value config.Config, configPath string, out io.Writer) error {
-	return serve(ctx, value, configPath, out)
+	if runtime.GOOS != "windows" {
+		return serve(ctx, value, configPath, out)
+	}
+	api := value.Controller.ManagementAPI
+	pair, err := tls.LoadX509KeyPair(api.TLSCertificate, api.TLSPrivateKey)
+	if err != nil {
+		return err
+	}
+	// These listener tests inspect operations only. Submission and its systemd
+	// credential are exercised through the production startup path on Unix.
+	value.Controller.IdempotencyKeys = config.IdempotencyKeys{}
+	return serveHTTPS(ctx, value, configPath, out, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}})
 }
 
 func startTestHTTPS(t *testing.T, value config.Config, configPath string) *http.Client {
@@ -33,7 +47,7 @@ func startTestHTTPS(t *testing.T, value config.Config, configPath string) *http.
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	client := testHTTPSClient(t, value.Controller.ManagementAPI.TLSCertificate)
-	go func() { done <- serve(ctx, value, configPath, io.Discard) }()
+	go func() { done <- serveTestHTTPS(ctx, value, configPath, io.Discard) }()
 	t.Cleanup(func() {
 		client.CloseIdleConnections()
 		cancel()
@@ -68,6 +82,13 @@ func TestServeRunsOnlyConfiguredAuthenticatedHTTPSListener(t *testing.T) {
 
 func TestServeDefinesServerWithSystemdCredential(t *testing.T) {
 	value, configPath := servingConfig(t)
+	if runtime.GOOS == "windows" {
+		err := serve(context.Background(), value, configPath, io.Discard)
+		if err == nil || err.Error() != "TLS private key permissions must deny group write/execute and all other-user access" {
+			t.Fatalf("serve with unsupported key file permissions: %v", err)
+		}
+		return
+	}
 	issued := issueTestKey(t, value.Controller.StateStore.Path)
 	client := startTestHTTPS(t, value, configPath)
 	base := "https://" + value.Controller.ManagementAPI.ListenAddress
@@ -220,5 +241,4 @@ func writeServerCertificate(t *testing.T, certificatePath, privateKeyPath string
 	if err := os.WriteFile(privateKeyPath, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	protectTestManagementKey(t, privateKeyPath)
 }

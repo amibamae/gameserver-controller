@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -86,7 +85,7 @@ func (b *FileServerBackupTransferBroker) planStreamIssue(
 		return nil, errors.New("stream invocation deadline has expired")
 	}
 	return &streamIssue{
-		operation: operation, step: step, expectations: slices.Clone(expectations),
+		operation: operation, step: step, expectations: expectations,
 		direction: direction, sink: sink, now: now, expiresAt: expiresAt,
 	}, nil
 }
@@ -290,7 +289,7 @@ func (b *FileServerBackupTransferBroker) openSinkStream(
 		closeAbandoned(file)
 		return adapter.StreamTransfer{}, err
 	}
-	return adapter.StreamTransfer{Reference: target.reference, Sink: writer, Verify: b.invocationVerifier(issue, expectation)}, nil
+	return adapter.StreamTransfer{Reference: target.reference, Sink: writer, Verify: b.invocationVerifier(issue, expectation, true)}, nil
 }
 
 // openSourceStream opens the verified staged bytes of the step's source.
@@ -316,7 +315,7 @@ func (b *FileServerBackupTransferBroker) openSourceStream(
 		closeAbandoned(readerFile)
 		return adapter.StreamTransfer{}, err
 	}
-	return adapter.StreamTransfer{Reference: target.reference, Source: reader, Verify: b.invocationVerifier(issue, expectation)}, nil
+	return adapter.StreamTransfer{Reference: target.reference, Source: reader, Verify: b.invocationVerifier(issue, expectation, false)}, nil
 }
 
 // recordOpenedStream writes a stream's initial record. If that fails, it
@@ -335,17 +334,10 @@ func recordOpenedStream(file *os.File, target streamTarget, discard ...string) e
 
 // invocationVerifier binds the running-step verification for one stream.
 func (b *FileServerBackupTransferBroker) invocationVerifier(
-	issue *streamIssue, expectation ServerBackupStreamExpectation,
+	issue *streamIssue, expectation ServerBackupStreamExpectation, storesBytes bool,
 ) func() error {
-	return func() error {
-		if !restoresBackupObjects(issue.operation.OperationType) {
-			return b.verifyInvocationStream(issue, expectation)
-		}
-		if b == nil || !restoreReadbackStep(issue.operation, issue.step, expectation, protocolstate.StepRunning) {
-			return errors.New("running restore storage readback and exact expectation are required")
-		}
-		return b.verifyMeasuredInvocationStream(issue, expectation)
-	}
+	operation, step, direction := issue.operation, issue.step, issue.direction
+	return func() error { return b.verifyInvocationStream(operation, step, expectation, direction, storesBytes) }
 }
 
 // abandon closes every stream opened so far, then removes the staging paths

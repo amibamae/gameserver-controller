@@ -1,6 +1,5 @@
 package io.github.amibamae.gsc.velocity;
 
-import com.velocitypowered.api.proxy.Player;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -12,8 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
 
 /**
  * Opaque, per-connection session IDs and waiting cohorts. Session IDs are
@@ -27,17 +24,17 @@ final class SessionRegistry {
   record SessionView(String sessionId, boolean connected, String backendId, String cohortId, Instant observedAt) {}
 
   /** A connected member of a waiting cohort, for the automatic mover only. */
-  record Waiting(String sessionId, String backendId, String cohortId, Instant waitingSince) {}
+  record Waiting(String sessionId, UUID player, String backendId, String cohortId, Instant waitingSince) {}
 
   private static final class Entry {
     final String sessionId;
-    Player player;
+    final UUID player;
     String backendId;
     String cohortId;
     Instant waitingSince;
     Instant disconnectedAt;
 
-    Entry(String sessionId, Player player) {
+    Entry(String sessionId, UUID player) {
       this.sessionId = sessionId;
       this.player = player;
     }
@@ -53,25 +50,24 @@ final class SessionRegistry {
   }
 
   /** Starts a new session for a player who just connected to the proxy. */
-  synchronized String connect(Player player) {
+  synchronized String connect(UUID player) {
     purge();
-    UUID account = player.getUniqueId();
-    Entry previous = byPlayer.get(account);
-    if (previous != null) {
-      endSession(previous);
+    Entry previous = byPlayer.remove(player);
+    if (previous != null && previous.disconnectedAt == null) {
+      previous.disconnectedAt = clock.instant();
     }
     byte[] bytes = new byte[16];
     random.nextBytes(bytes);
     String id = HexFormat.of().formatHex(bytes);
     Entry entry = new Entry(id, player);
     bySession.put(id, entry);
-    byPlayer.put(account, entry);
+    byPlayer.put(player, entry);
     return id;
   }
 
   /** Records the backend a player is now connected to. */
-  synchronized void connectedTo(Player player, String backendId, String fallbackId) {
-    Entry entry = activeEntry(player);
+  synchronized void connectedTo(UUID player, String backendId, String fallbackId) {
+    Entry entry = byPlayer.get(player);
     if (entry == null) {
       return;
     }
@@ -83,8 +79,8 @@ final class SessionRegistry {
     }
   }
 
-  synchronized void setCohort(Player player, String cohortId) {
-    Entry entry = activeEntry(player);
+  synchronized void setCohort(UUID player, String cohortId) {
+    Entry entry = byPlayer.get(player);
     if (entry != null) {
       if (cohortId == null || !cohortId.equals(entry.cohortId)) {
         entry.waitingSince = cohortId == null ? null : clock.instant();
@@ -93,27 +89,15 @@ final class SessionRegistry {
     }
   }
 
-  synchronized void disconnect(Player player) {
-    Entry entry = activeEntry(player);
+  synchronized void disconnect(UUID player) {
+    Entry entry = byPlayer.remove(player);
     if (entry != null) {
-      byPlayer.remove(player.getUniqueId());
-      endSession(entry);
+      entry.disconnectedAt = clock.instant();
+      entry.backendId = null;
+      entry.cohortId = null;
+      entry.waitingSince = null;
     }
     purge();
-  }
-
-  // Events from a replaced connection must not update its successor.
-  private Entry activeEntry(Player player) {
-    Entry entry = byPlayer.get(player.getUniqueId());
-    return entry != null && entry.player == player ? entry : null;
-  }
-
-  private void endSession(Entry entry) {
-    entry.disconnectedAt = clock.instant();
-    entry.player = null;
-    entry.backendId = null;
-    entry.cohortId = null;
-    entry.waitingSince = null;
   }
 
   synchronized Optional<SessionView> view(String sessionId) {
@@ -126,27 +110,10 @@ final class SessionRegistry {
     return Optional.of(new SessionView(entry.sessionId, connected, connected ? entry.backendId : null, connected ? entry.cohortId : null, clock.instant()));
   }
 
-  /** Returns the exact live connection for a session, for the transfer path only. */
-  synchronized Optional<Player> connectedPlayer(String sessionId) {
+  /** Returns the connected player for a session, for the transfer path only. */
+  synchronized Optional<UUID> connectedPlayer(String sessionId) {
     Entry entry = bySession.get(sessionId);
-    return entry == null ? Optional.empty() : Optional.ofNullable(entry.player);
-  }
-
-  synchronized Optional<CompletableFuture<ProxyOperations.TransferResult>> beginTransfer(
-      String sessionId, Function<Player, CompletableFuture<ProxyOperations.TransferResult>> begin) {
-    return connectedPlayer(sessionId).map(begin);
-  }
-
-  // Keep the connection and waiting intent stable through nonblocking dispatch.
-  // Callers must wait for the future after releasing the session monitor.
-  synchronized Optional<CompletableFuture<ProxyOperations.TransferResult>> beginWaitingTransfer(
-      String sessionId, String fallbackId, String cohortId,
-      Function<Player, CompletableFuture<ProxyOperations.TransferResult>> begin) {
-    Entry entry = bySession.get(sessionId);
-    if (entry == null || !fallbackId.equals(entry.backendId) || !cohortId.equals(entry.cohortId)) {
-      return Optional.empty();
-    }
-    return beginTransfer(sessionId, begin);
+    return entry == null || entry.disconnectedAt != null ? Optional.empty() : Optional.of(entry.player);
   }
 
   synchronized List<String> cohort(String cohortId) {
@@ -165,7 +132,7 @@ final class SessionRegistry {
     List<Waiting> members = new ArrayList<>();
     for (Entry entry : byPlayer.values()) {
       if (entry.disconnectedAt == null && entry.cohortId != null) {
-        members.add(new Waiting(entry.sessionId, entry.backendId, entry.cohortId, entry.waitingSince));
+        members.add(new Waiting(entry.sessionId, entry.player, entry.backendId, entry.cohortId, entry.waitingSince));
       }
     }
     return members;

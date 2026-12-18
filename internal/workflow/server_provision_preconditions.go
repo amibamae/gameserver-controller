@@ -14,9 +14,6 @@ func (w *ServerProvisionWorkflow) CheckPreconditions(ctx context.Context, operat
 	if err != nil {
 		return err
 	}
-	if isRestoreReadback(step) {
-		return w.checkProvisionReadback(ctx, operation, server, request, step)
-	}
 	switch step.StepID {
 	case provisionCompatibilityStep:
 		if request.RestoreBackup == "" {
@@ -67,22 +64,17 @@ func (w *ServerProvisionWorkflow) provisionPreconditionState(ctx context.Context
 // checkProvisionCreate allows the provider create only once, for a server
 // with no instance yet, and after a compatible backup when restoring.
 func (w *ServerProvisionWorkflow) checkProvisionCreate(ctx context.Context, operation store.OperationRecord, server store.LogicalServer, request provisionRequest, step store.OperationStep) error {
-	var profile ServerProvisionProfile
 	if request.RestoreBackup != "" {
-		var err error
-		profile, err = w.profiles.ResolveServerProvision(ctx, server, operation.RequestSnapshot.Parameters)
+		profile, err := w.profiles.ResolveServerProvision(ctx, server, operation.RequestSnapshot.Parameters)
 		if err != nil || !provisionCompatibilitySucceeded(operation, w.schemas, profile) {
 			return errors.New("provider create requires a complete compatible-backup result")
 		}
 	}
-	initial := server.LifecycleState == protocolstate.ServerProvisioning || provisionStartRefusal(server, request) == ""
+	initial := server.LifecycleState == protocolstate.ServerUnprovisioned || server.LifecycleState == protocolstate.ServerProvisioning
 	if !initial || len(server.InstanceRef) != 0 || step.Attempt != 0 {
 		return errors.New("provider create requires an unprovisioned logical server")
 	}
-	if err := w.checkProvisionStagedSources(ctx, operation); err != nil {
-		return err
-	}
-	return w.checkProvisionCapacity(operation, request, profile)
+	return nil
 }
 
 // provisionInstanceRef is the server's instance, or the one the provider
@@ -128,12 +120,6 @@ func (c provisionPrerequisiteCheck) succeeded(stepID string) bool {
 	return stepSucceeded(c.operation, stepID)
 }
 
-// installVerified reports whether game.install succeeded for the exact
-// target and installed every artifact the trusted release pins.
-func (c provisionPrerequisiteCheck) installVerified(profile ServerProvisionProfile) bool {
-	return c.succeeded(provisionInstallStep) && provisionInstallSucceeded(c.operation) && provisionInstallPinned(c.operation, profile)
-}
-
 // requirePrerequisite returns message as an error unless ok.
 func requirePrerequisite(ok bool, message string) error {
 	if ok {
@@ -159,19 +145,15 @@ var provisionPrerequisites = map[string]func(provisionPrerequisiteCheck) error{
 	},
 	provisionRestoreStep: func(c provisionPrerequisiteCheck) error {
 		profile, err := c.workflow.profiles.ResolveServerProvision(c.ctx, c.server, c.operation.RequestSnapshot.Parameters)
-		ok := err == nil && c.installVerified(profile) &&
+		ok := err == nil && c.succeeded(provisionInstallStep) && provisionInstallSucceeded(c.operation) &&
 			provisionCompatibilitySucceeded(c.operation, c.workflow.schemas, profile)
-		if !ok {
-			return errors.New("backup restore requires verified installation and a compatible exact backup")
-		}
-		return c.workflow.checkProvisionStagedSources(c.ctx, c.operation)
+		return requirePrerequisite(ok, "backup restore requires verified installation and a compatible exact backup")
 	},
 	provisionRestoreInspectStep: func(c provisionPrerequisiteCheck) error {
 		return requirePrerequisite(c.succeeded(provisionRestoreStep), "restore inspection requires the recorded restore call")
 	},
 	provisionCreateUnitStep: func(c provisionPrerequisiteCheck) error {
-		profile, err := c.workflow.profiles.ResolveServerProvision(c.ctx, c.server, c.operation.RequestSnapshot.Parameters)
-		if err != nil || !c.installVerified(profile) {
+		if !c.succeeded(provisionInstallStep) || !provisionInstallSucceeded(c.operation) {
 			return errors.New("execution unit creation requires verified installation of the pinned game release")
 		}
 		return requirePrerequisite(!c.restoring || provisionRestoreSucceeded(c.operation), "execution unit creation requires verified completion of the requested backup restore")

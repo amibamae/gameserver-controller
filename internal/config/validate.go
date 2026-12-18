@@ -14,8 +14,6 @@ func Validate(value Config) error {
 	var problems []string
 	requireConfig(&problems, value.SchemaVersion == SchemaVersion, "schema_version must be 1")
 	validateController(&problems, value.Controller)
-	validateBackupStaging(&problems, value.Controller.BackupStaging, referenceBackupConfigured(value.Servers))
-	validateProvisionRestoreStaging(&problems, value.Controller.BackupStaging, value.Servers)
 	requireConfig(&problems, len(value.Adapters) > 0, "at least one adapter profile is required")
 	requireConfig(&problems, len(value.Environments) > 0, "at least one environment is required")
 	requireConfig(&problems, len(value.Servers) > 0, "at least one server profile is required")
@@ -63,9 +61,6 @@ func validateServerProfiles(problems *[]string, servers []ServerProfile, environ
 		checkServerAdapter(problems, label+".adapters.integration", server.Adapters.Integration, "integration", adapterByID, false)
 		validateServerNetwork(problems, label, server, adapterByID)
 		validateServerLifecycleRules(problems, label, server.Lifecycle)
-		validateReferenceLifecycle(problems, label+".lifecycle.reference", server.Lifecycle.Reference)
-		validateProvisionFromBackup(problems, label, server, environmentByID[server.EnvironmentID])
-		validateStagingAttachment(problems, label, server, environmentByID[server.EnvironmentID])
 	}
 }
 

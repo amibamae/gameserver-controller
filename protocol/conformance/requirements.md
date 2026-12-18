@@ -1,6 +1,6 @@
 # Conformance and Interoperability Requirements
 
-**Status:** Protocol `1.0.0` release candidate. The [stabilization checklist](../../docs/PROTOCOL_STABILIZATION.md) and [conformance evidence map](../../docs/CONFORMANCE_EVIDENCE.md) track verification for the reference controller.
+**Status:** Draft, version 0.21.0-draft. The initial Go implementation and validation tools exist, but these requirements remain a future release gate; this document does not certify an implementation.
 
 ## 1. Purpose
 
@@ -35,7 +35,7 @@ Fixtures MUST contain synthetic identifiers and credentials only. They MUST NOT 
 - The local schema registry resolves every declared `$ref` without arbitrary network retrieval.
 - Every advertised adapter capability has registered input/output schemas.
 - Valid examples pass the correct JSON Schema 2020-12 validator.
-- Invalid types, missing required fields, and invalid timestamps fail. Reject unknown members in closed objects, including nested request and command objects, as specified in [Extensibility and unknown fields](../common-types.md#11-extensibility-and-unknown-fields).
+- Invalid types, missing required fields, invalid timestamps, and unknown critical fields fail.
 - Duplicate JSON object member names are rejected.
 - Identifiers remain opaque.
 - Secret values are rejected in secret-reference fields.
@@ -71,7 +71,7 @@ Fixtures MUST contain synthetic identifiers and credentials only. They MUST NOT 
 - Same key and changed request is conflict.
 - A matching actor/key with an expired operation record and retained tombstone returns `core.operation.idempotency_key_expired`; the old operation is not replayed and no new operation or side effect is created.
 - Unknown external outcome enters reconciliation.
-- Cancellation does not imply rollback. A controller that does not support cancellation answers a cancel request with 501 `core.api.not_implemented` ([management API overview section 3](../management-api/overview.md#3-initial-endpoints)). When a controller supports cancellation, an undispatched step with no possible external effect can be cancelled without a provider call. In either case, a mutating call that may have been dispatched without a definitive response remains `reconciling` or `needs_operator`, is not reported `cancelled`, and is not retried before reconciliation.
+- Cancellation does not imply rollback. An undispatched step with no possible external effect can be cancelled without a provider call; a mutating call that may have been dispatched without a definitive response remains `reconciling` or `needs_operator`, is not reported `cancelled`, and is not retried before reconciliation.
 - Controller restart preserves non-terminal operations and resource locks; an unresolved non-terminal operation restores its owned lock before conflicting work can dispatch, and elapsed time alone does not release that lock.
 - Partial effects remain visible.
 
@@ -86,7 +86,7 @@ Fixtures MUST contain synthetic identifiers and credentials only. They MUST NOT 
 - Hosting instance inspection is read-only and bound to the exact requested instance; `unknown` is not treated as `active` or `destroyed`. Start, stop, reboot, and destroy results bind the exact provider instance; accepted does not establish completion, completed requires the action's exact postcondition, reboot does not establish game readiness, and unknown requires inspection before retry. Before rebooting an instance with persistent or unknown data status, the core requires confirmed save or clean-stop evidence bound to the exact instance; bypass requires separate valid approval bound to the emergency reboot action and exact instance. Destroy is blocked unless the core confirms authorization, stopped state, and a verified backup for the current data generation. Any required approval MUST bind the exact action, logical server, environment, adapter, instance, plan fingerprint, expiry, and approver; expired or mismatched approvals produce no provider call. Provider waits bind the exact operation and instance, remain bounded, do not cancel provider work on timeout, and require the expected observed state before confirming the action; unknown outcomes, terminal failures, or mismatched instance/operation references require inspection before retry. Region, plan, and OS-offering catalog listings preserve opaque IDs, honor requested filters and page bounds, and never treat unknown availability as permission to create.
 - A new instance receives a secret over SSH only after the single-use host key handoff (hosting section 6.1). The controller connects with the host key it chose, the instance swaps it for a new ed25519 host key over that verified connection, and the controller pins the new key; secrets go only over a connection that presented the pinned key. A mismatched, expired, reused, malformed, or second single-use connection is refused, and nothing is sent.
 - Game readiness output is bound to the exact requested instance and release; every requested required check has exactly one result, and `unknown` never permits `ready`. Readiness for a start proves that start attempt: the start is dispatched only when unit inspection and readiness are declared at capability version 2, the aggregate and every check `observed_at` (evaluation time) are no earlier than the readiness dispatch less a 30-second clock-skew allowance, and the output `runtime_id` equals the `runtime_id` the unit inspection after that start reported; earlier, missing, or different values block `ready`.
-- Data-set descriptions are release-bound, use unique IDs and safe relative paths, and advertise supported consistency modes. Confirmed game saves require completion evidence; unknown save, backup preparation, or capture outcomes require reconciliation references. Backup capture binds exact preparation, target, release, data generation, data set, and stable capture ID; the one-use adapter-to-controller stream appears only in the transient invocation context, never the persisted step input or operation result. Its authorization scope expires within five minutes, respects its byte limit, and has independently verified byte count and SHA-256. A consumed or expired handle cannot be replayed, and game-native watermarks remain informational because Protocol 1.0.0 defines no interoperable verifier.
+- Data-set descriptions are release-bound, use unique IDs and safe relative paths, and advertise supported consistency modes. Confirmed game saves require completion evidence; unknown save, backup preparation, or capture outcomes require reconciliation references. Backup capture binds exact preparation, target, release, data generation, data set, and stable capture ID; the one-use adapter-to-controller stream appears only in the transient invocation context, never the persisted step input or operation result. Its authorization scope expires within five minutes, respects its byte limit, and has independently verified byte count and SHA-256. A consumed or expired handle cannot be replayed, and game-native watermarks remain informational because this draft defines no interoperable verifier.
 - Game health results bind to the exact release and instance, contain exactly one result per requested check, and do not promote unknown evidence to healthy. Game backup validation uses bounded streams for the exact manifest objects; `unknown` validation never verifies a backup.
 - Game compatibility checks bind the exact backup manifest and target release, contain exactly one result per requested check, and derive aggregate status from all results. Unknown or incomplete evidence cannot be compatible, and a compatibility result does not verify backup integrity or authorize restore.
 - Game migration requires an exactly bound verified backup, a `migration_required` result, exact approval, a distinct stopped target, bounded streams for every manifest object, and new target data generation. The source remains unchanged, all requested migration checks MUST pass, and an unknown outcome requires reconciliation before retry.
@@ -132,7 +132,7 @@ Fixtures MUST contain synthetic identifiers and credentials only. They MUST NOT 
 - A checksum-valid backup from an older data generation does not authorize destruction of the current instance.
 - Game backup capture is dispatched only for a schema-valid, completed preparation that exactly binds target, release, backup, generation, data set, and consistency mode.
 - A capture result is accepted only when its complete binding and bounded stream integrity are verified; any schema-invalid result after dispatch requires reconciliation. A valid exact-bound `rejected` result proves no capture side effect, while an invalid or mismatched rejection requires reconciliation.
-- A game-native write watermark without a standardized verifier contract cannot establish freshness or authorize destruction; game-native backups remain recovery-only for destructive decisions in Protocol 1.0.0.
+- A game-native write watermark without a standardized verifier contract cannot establish freshness or authorize destruction; game-native backups remain recovery-only for destructive decisions in this draft.
 - A forced stop request without an approval reference is rejected by schema/policy.
 - Incomplete upload cannot be marked verified.
 - Checksum/length mismatch blocks restore and destruction.
@@ -198,16 +198,11 @@ A contributed implementation SHOULD preserve the published protocol meaning. Gen
 - [backup-initial-state-resume-policy.json](test-vectors/backup-initial-state-resume-policy.json)
 - [typed-provision-backup-restore-destroy-target-mismatch.json](test-vectors/typed-provision-backup-restore-destroy-target-mismatch.json)
 - [typed-restore-data-generation-not-rotated.json](test-vectors/typed-restore-data-generation-not-rotated.json)
-- [typed-recover-result.json](test-vectors/typed-recover-result.json)
-- [typed-recover-same-runtime.json](test-vectors/typed-recover-same-runtime.json)
-- [typed-recover-register-before-readiness.json](test-vectors/typed-recover-register-before-readiness.json)
 - [typed-provision-backup-restore-readiness-binding.json](test-vectors/typed-provision-backup-restore-readiness-binding.json)
 - [typed-provision-backup-restore-readiness-freshness.json](test-vectors/typed-provision-backup-restore-readiness-freshness.json)
 - [unknown-provider-outcome.json](test-vectors/unknown-provider-outcome.json)
 - [staging-production-write-denied.json](test-vectors/staging-production-write-denied.json)
 - [backup-stale-generation-blocks-destroy.json](test-vectors/backup-stale-generation-blocks-destroy.json)
-- [backup-game-native-blocks-destroy.json](test-vectors/backup-game-native-blocks-destroy.json)
-- [restore-archive-entry-safety.json](test-vectors/restore-archive-entry-safety.json)
 - [operation-event-sequence.json](test-vectors/operation-event-sequence.json)
 - [operation-event-duplicate-delivery.json](test-vectors/operation-event-duplicate-delivery.json)
 - [operation-survives-client-session-expiry.json](test-vectors/operation-survives-client-session-expiry.json)
@@ -218,8 +213,6 @@ A contributed implementation SHOULD preserve the published protocol meaning. Gen
 - [readiness-required-before-transfer.json](test-vectors/readiness-required-before-transfer.json)
 - [readiness-target-mismatch-before-transfer.json](test-vectors/readiness-target-mismatch-before-transfer.json)
 - [readiness-server-mismatch-before-transfer.json](test-vectors/readiness-server-mismatch-before-transfer.json)
-- [readiness-not-yet-valid-before-transfer.json](test-vectors/readiness-not-yet-valid-before-transfer.json)
-- [readiness-invalid-window-before-transfer.json](test-vectors/readiness-invalid-window-before-transfer.json)
 - [game-readiness-unknown-blocks-ready.json](test-vectors/game-readiness-unknown-blocks-ready.json)
 - [game-readiness-start-bound-evidence.json](test-vectors/game-readiness-start-bound-evidence.json)
 - [game-release-install-configure-fail-closed.json](test-vectors/game-release-install-configure-fail-closed.json)
@@ -331,4 +324,4 @@ A contributed implementation SHOULD preserve the published protocol meaning. Gen
 
 ## 7. Certification status
 
-The project publishes test evidence for Protocol 1.0.0. The project may publish test tooling and self-reported results. A future governance process may define conformance marks, but passing tests MUST NOT be represented as a formal security certification.
+There is no central certification authority or certification program in this draft. The project may publish test tooling and self-reported results. A future governance process may define conformance marks, but passing tests MUST NOT be represented as a formal security certification.

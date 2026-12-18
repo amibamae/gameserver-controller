@@ -49,7 +49,7 @@ func (a *Adapter) uploadVerified(ctx context.Context, request adapter.InvokeRequ
 	defer stream.Close()
 	staged, err := stageVerifiedUpload(stream, input.ExpectedSizeBytes, input.ExpectedChecksum.Digest)
 	if err != nil {
-		return nil, errors.New("upload stream did not match its declared size and checksum")
+		return nil, errors.New("upload stream did not match its declared size and Checksum")
 	}
 	defer discardStaged(staged)
 	client, err := a.openClient(ctx, request)
@@ -64,10 +64,6 @@ func uploadStaged(ctx context.Context, client s3Client, input PutInput, staged *
 		u.PartSize = partSize(input.ExpectedSizeBytes)
 		u.Concurrency = 1
 		u.LeavePartsOnError = false
-		// An ambiguous write must return to the controller for reconciliation.
-		u.ClientOptions = append(u.ClientOptions, func(options *s3.Options) {
-			options.Retryer = aws.NopRetryer{}
-		})
 	})
 	result, err := uploader.Upload(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(input.Target.Container), Key: aws.String(input.Target.Key),
@@ -103,7 +99,7 @@ func stageVerifiedUpload(stream io.Reader, expectedSize int64, expectedDigest st
 	count, err := io.Copy(io.MultiWriter(file, hasher), io.LimitReader(stream, expectedSize+1))
 	if err != nil || count != expectedSize || !strings.EqualFold(hex.EncodeToString(hasher.Sum(nil)), expectedDigest) {
 		discardStaged(file)
-		return nil, errors.New("upload data does not match the declared size and checksum")
+		return nil, errors.New("upload data does not match the declared size and Checksum")
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		discardStaged(file)

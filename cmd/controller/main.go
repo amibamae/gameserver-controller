@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -40,30 +39,22 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) != 0 {
-		switch args[0] {
-		case "wasabi-backup":
-			return runWasabiBackup(ctx, args[1:], stderr)
-		case "staging-attach":
-			return runStagingAttach(ctx, args[1:], stdout, stderr)
-		case "operation-status":
-			return operationStatus(args[1:], stdout, stderr)
-		case "version":
-			if len(args) == 1 {
-				_, err := fmt.Fprint(stdout, versionText(debug.ReadBuildInfo()))
-				return err
-			}
-		case "doctor":
-			return runDoctor(args[1:], stdout, stderr)
-		case "serve":
-			return runServe(ctx, args[1:], stdout, stderr)
-		}
+	if len(args) > 0 && args[0] == "operation-status" {
+		return operationStatus(args[1:], stdout, stderr)
 	}
-	fmt.Fprintln(stderr, "usage: controller serve --config PATH\n       controller version\n       controller doctor [--config PATH]")
-	fmt.Fprintln(stderr, "       controller operation-status --store PATH OPERATION_ID")
-	fmt.Fprintln(stderr, "       controller wasabi-backup promote|restore --help")
-	fmt.Fprintln(stderr, "       controller staging-attach --config PATH --server ID [--status | --confirm CONFIRMATION]")
-	return errors.New("unsupported command")
+	if len(args) == 1 && args[0] == "version" {
+		_, err := fmt.Fprintln(stdout, buildIdentity)
+		return err
+	}
+	if len(args) > 0 && args[0] == "doctor" {
+		return runDoctor(args[1:], stdout, stderr)
+	}
+	if len(args) == 0 || args[0] != "serve" {
+		fmt.Fprintln(stderr, "usage: controller serve --config PATH\n       controller version\n       controller doctor [--config PATH]")
+		fmt.Fprintln(stderr, "       controller operation-status --store PATH OPERATION_ID")
+		return errors.New("unsupported command")
+	}
+	return runServe(ctx, args[1:], stdout, stderr)
 }
 
 func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -185,7 +176,7 @@ func reportStartup(stdout io.Writer, inventory startupInventory, address string)
 func awaitServerExit(ctx context.Context, server *http.Server, serveResult <-chan error) error {
 	select {
 	case err := <-serveResult:
-		if serveEndedCleanly(err) {
+		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
 		return fmt.Errorf("serve management API: %w", err)
@@ -196,17 +187,12 @@ func awaitServerExit(ctx context.Context, server *http.Server, serveResult <-cha
 			_ = server.Close()
 			return fmt.Errorf("shut down management API: %w", err)
 		}
-		if err := <-serveResult; !serveEndedCleanly(err) {
+		err := <-serveResult
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("serve management API: %w", err)
 		}
 		return nil
 	}
-}
-
-// serveEndedCleanly reports whether a serve result means the server stopped
-// without failing: it returned nothing, or it was closed or shut down.
-func serveEndedCleanly(err error) bool {
-	return err == nil || errors.Is(err, http.ErrServerClosed)
 }
 
 // controllerLog writes monitor events as one JSON object per line, which

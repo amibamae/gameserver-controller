@@ -41,8 +41,6 @@ type fakeCloudflare struct {
 	records   map[string]dnsRecord
 	next      int
 	mutations []string
-	// requests counts every call, reads included.
-	requests int
 	// failMutation makes the Nth mutating call (1-based) reply with status.
 	failMutation int
 	failStatus   int
@@ -76,7 +74,6 @@ func (f *fakeCloudflare) values(name, recordType string) []string {
 func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.requests++
 	if r.Header.Get("Authorization") != "Bearer "+testToken {
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -178,7 +175,16 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) invoke(capability string, input any) (adapter.InvokeResponse, map[string]any, error) {
 	h.t.Helper()
-	request := h.request(capability, input)
+	encoded, err := json.Marshal(input)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	request := adapter.InvokeRequest{JSONRPC: "2.0", ID: "request-1", Method: "adapter.invoke", Params: adapter.InvokeParams{
+		ProtocolVersion: "0.21.0-draft", Capability: capability, Input: encoded,
+		RequestContext: adapter.RequestContext{RequestID: "request-1", CorrelationID: "correlation-1", EnvironmentID: "test",
+			OperationID: "operation-1", StepID: "step-1", Deadline: time.Now().Add(time.Minute).UTC(),
+			SecretRefs: []adapter.SecretReference{{SecretRef: tokenRef, Purpose: "Cloudflare DNS edit"}}},
+	}}
 	response, err := h.registry.Invoke(context.Background(), "integration.cloudflare-dns", request)
 	if err != nil {
 		return response, nil, err
@@ -188,22 +194,6 @@ func (h *harness) invoke(capability string, input any) (adapter.InvokeResponse, 
 		h.t.Fatal(err)
 	}
 	return response, output, nil
-}
-
-// request builds an adapter.invoke request carrying the token reference.
-func (h *harness) request(capability string, input any) adapter.InvokeRequest {
-	h.t.Helper()
-	encoded, err := json.Marshal(input)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	request := adapter.InvokeRequest{JSONRPC: "2.0", ID: "request-1", Method: "adapter.invoke", Params: adapter.InvokeParams{
-		ProtocolVersion: "1.0.0", Capability: capability, Input: encoded,
-		RequestContext: adapter.RequestContext{RequestID: "request-1", CorrelationID: "correlation-1", EnvironmentID: "test",
-			OperationID: "operation-1", StepID: "step-1", Deadline: time.Now().Add(time.Minute).UTC(),
-			SecretRefs: []adapter.SecretReference{{SecretRef: tokenRef, Purpose: "Cloudflare DNS edit"}}},
-	}}
-	return request
 }
 
 func (h *harness) mustInvoke(capability string, input any) (adapter.InvokeResponse, map[string]any) {
@@ -281,11 +271,11 @@ func TestNewRejectsInvalidConfig(t *testing.T) {
 	for name, mutate := range cases {
 		config := base
 		mutate(&config)
-		if _, err := New(config, "1.0.0", staticCredential("x"), nil); err == nil {
+		if _, err := New(config, "0.21.0-draft", staticCredential("x"), nil); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := New(base, "1.0.0", staticCredential("x"), nil); err != nil {
+	if _, err := New(base, "0.21.0-draft", staticCredential("x"), nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -324,7 +314,7 @@ func TestRequestsOutsideTheManagedScopeAreRefused(t *testing.T) {
 	}
 	// The token reference must be authorized in the request context.
 	encoded, _ := json.Marshal(inspectInput{Record: h.target("play.example.com"), EnvironmentID: "test"})
-	request := adapter.InvokeRequest{JSONRPC: "2.0", ID: "r", Method: "adapter.invoke", Params: adapter.InvokeParams{ProtocolVersion: "1.0.0",
+	request := adapter.InvokeRequest{JSONRPC: "2.0", ID: "r", Method: "adapter.invoke", Params: adapter.InvokeParams{ProtocolVersion: "0.21.0-draft",
 		Capability: "integration.dns.record.inspect", Input: encoded, RequestContext: adapter.RequestContext{RequestID: "r", CorrelationID: "c", EnvironmentID: "test", Deadline: time.Now().Add(time.Minute)}}}
 	if _, err := h.registry.Invoke(context.Background(), "integration.cloudflare-dns", request); err == nil {
 		t.Fatal("invocation without an authorized token reference was accepted")

@@ -1,6 +1,6 @@
 # Shared Protocol Types
 
-**Status:** Protocol `1.0.0` release candidate. This document defines the shared terms and constraints for the JSON protocol profile.
+**Status:** Draft, version 0.21.0-draft. This document defines the shared terms and constraints for the JSON protocol profile.
 
 Adapter contracts, lifecycle operations, and the management API use these terms. Implementations in every language MUST preserve their meaning.
 
@@ -94,12 +94,12 @@ A deadline is an absolute timestamp by which an operation or request SHOULD stop
 
 The protocol has a version independent of the software release version.
 
-Protocol releases use the SemVer compatibility model:
+The draft uses a SemVer-shaped compatibility model:
 - Major: incompatible contract or behavior change.
 - Minor: backward-compatible additions.
 - Patch: clarifications or corrections that do not change interoperability.
 
-Implementations advertise supported exact protocol versions and negotiate one exact mutually supported version during initialization. The [compatibility policy](COMPATIBILITY.md) governs published versions starting at `1.0.0`, including exact negotiation and recovery under the recorded contract.
+The 0.21.0-draft protocol version is a SemVer 2.0.0 identifier with the `-draft` prerelease label. Implementations advertise supported exact protocol versions and negotiate one exact mutually supported version during initialization. For the 0.x draft series, no implicit compatibility across versions is assumed. A stable 1.x compatibility rule will be finalized before 1.0. Stable 1.0 compatibility rules require review.
 
 ### 4.2 Schema version
 
@@ -248,8 +248,8 @@ Schemas MUST state whether an object is closed or extensible. A minor revision M
 - **Identifier generation:** The protocol does not standardize a generator. Implementations MUST keep identifiers opaque, choose collision-resistant values, and document their uniqueness scope. Generator selection is implementation-specific.
 - **Idempotency retention:** Management operation-key format, retention, and expired-key behavior are normative in [operations §7](operations.md#7-idempotency-and-duplicate-requests). Provider idempotency tokens remain capability-specific.
 - **Capability versions:** A capability is matched by its exact name and version. Version ranges, implicit fallback, and assuming a newer version is compatible are not supported. A deprecated capability declaration MUST document its replacement, if any, and the earliest planned removal version. A stable major version MUST NOT remove a capability absent an urgent security or data-loss correction.
-- **Error codes:** Core codes use the reserved `core.*` namespace and are governed by [RPC error rules](rpc/errors.md). Adapter and domain codes MUST use documented namespaces. Consumers MUST use the category for broad handling and MUST NOT branch on message text; an unknown code does not change its category's handling. A `core.*` code that the RPC error rules do not register is implementation-defined.
+- **Error codes:** Core codes use the reserved `core.*` namespace and are governed by [RPC error rules](rpc/errors.md). Adapter and domain codes MUST use documented namespaces. Consumers MUST use the category for broad handling and MUST NOT branch on message text; an unknown code does not change its category's handling.
 - **Lengths and history retention:** Field lengths are defined by their owning schemas; the common protocol sets no universal history-size or retention limit. Each implementation MUST document retention and deletion rules for operations, events, and audit history. It MUST preserve non-terminal operations, unresolved external outcomes, and recovery-critical lock state for as long as recovery is possible or required by policy.
 - **Remote adapters:** Remote adapter authentication and a remote adapter transport are out of scope for the initial 1.0 profile. The initial adapter bindings are local in-process and optional local stdio. A future remote adapter binding requires a separately versioned specification and conformance tests; this does not constrain authentication for the separately specified management API.
 
-These common-type decisions apply to Protocol 1.0.0. Implementations MUST NOT vary these semantics by programming language.
+These choices close the common-type decisions for the draft. Implementations MUST NOT vary these semantics by programming language.

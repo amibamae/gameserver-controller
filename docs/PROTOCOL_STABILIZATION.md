@@ -1,7 +1,8 @@
 # Protocol 1.0 stabilization
 
-**Status:** Protocol `1.0.0` release candidate assessment. This document records
-acceptance evidence and the checks required before publication.
+**Status:** Release-readiness assessment, not a stable release or certification.
+The current wire version remains `0.21.0-draft`. This document records gaps and
+acceptance evidence; it does not add product features or relax existing gates.
 
 ## Reviewed baseline
 
@@ -53,44 +54,33 @@ which optional capabilities are not claimed.
 | Independent implementability | Rust consumer described in the interoperability plan; limited profile, not full controller | Ensure a human can implement the contract from the pinned package without consulting Go or AI; review examples, public fixtures, error semantics and transport bindings. Independent implementation is welcome but not mandatory. |
 | Compatibility and release | No stable release authorized by this assessment | Verify exact-version negotiation and recovery, review breaking changes and migrate or safely suspend old operations, prepare immutable package, review release notes and obtain my approval. |
 
-## Evidence added on main through a858b38c
+## Concrete follow-up work
 
-- Package validation passed for 168 schemas, 145 examples, and 193 fixtures. With Git configured to convert working-tree files to CRLF, a fresh export after the checkout fix preserved LF in all 363 schema, fixture, and manifest JSON files. The Go validator regenerated the exact published manifest. [PR #628](https://github.com/amibamae/gameserver-controller/pull/628)
-- Two separately built controller test executables embed different protocol packages. The first accepts provision and is interrupted during create. The second reopens the same bbolt store, preserves the accepted request and fingerprint, exact create input, adapter capability, server lock, and capacity reservation, and suspends before another provider call. The alternate build uses a synthetic version namespace for the candidate schemas. [PR #640](https://github.com/amibamae/gameserver-controller/pull/640), [AMD64 test log](https://github.com/amibamae/gameserver-controller/actions/runs/48434887411/job/148770929627)
-- A restarted controller restores the pending provision lock before admitting new work. It rejects a competing request for the same server, accepts an unrelated definition, and discovers and completes the original provision with one provider create. [PR #627](https://github.com/amibamae/gameserver-controller/pull/627)
-- The published management submit-decision vector includes expired-key cases for both routes. The restarted controller rejects a modeled expired key for define and per-server start without recording another operation. For an opted-out start, the handler refuses the unsupported operation before checking replay. [PR #598](https://github.com/amibamae/gameserver-controller/pull/598), [PR #603](https://github.com/amibamae/gameserver-controller/pull/603), [PR #610](https://github.com/amibamae/gameserver-controller/pull/610)
-- After losing the acceptance response for define, a client using a rotated key for the same actor recovers the original operation URL after restart. A changed request with the same idempotency key receives a conflict. This proves lost-response recovery for define. [PR #584](https://github.com/amibamae/gameserver-controller/pull/584)
-- With a start reply withheld after the execution unit starts, a restarted controller inspects the exact unit, verifies readiness for the new runtime, and completes without dispatching a second start. [PR #630](https://github.com/amibamae/gameserver-controller/pull/630)
-- The bounded local process transport landed with scripted tests for negotiation, transfer in both directions, and session cleanup. [PR #601](https://github.com/amibamae/gameserver-controller/pull/601)
-- Normal startup registers streamed backup when the reference profile opts in. A new controller resumes the original operation from a committed upload, reads back the exact version, and verifies the backup without another upload. Same-length corrupt bytes fail verification. Backup submission and replay also enforce the exact server and environment write scope. [PR #632](https://github.com/amibamae/gameserver-controller/pull/632)
-
-- Restore component tests select a durable verified backup, reopen bbolt and exact staged readback bytes, and retry a read interrupted before its reply. Wrong-version or corrupt staging blocks the game write. Only the active storage read receives the current trusted read-only references. [PR #634](https://github.com/amibamae/gameserver-controller/pull/634), [PR #635](https://github.com/amibamae/gameserver-controller/pull/635), [PR #636](https://github.com/amibamae/gameserver-controller/pull/636), [PR #639](https://github.com/amibamae/gameserver-controller/pull/639)
-- Destroy component tests select the completed offline result for the exact current instance, generation, and trusted storage scope. A backup verified by the workflow permits one scripted destroy. A same-length corrupt readback blocks the destroy plan before approval or hosting. [PR #637](https://github.com/amibamae/gameserver-controller/pull/637), [PR #638](https://github.com/amibamae/gameserver-controller/pull/638)
-- Normal startup registers `server.destroy` for a reference profile with `allow_destroy: true`. Each destroy needs a verified offline backup and a durable approval for its exact plan. A missing or mismatched approval is refused before any adapter call. The management API now binds a destroy target to `expected_instance_ref`; before this, no destroy could be planned through it. [PR #646](https://github.com/amibamae/gameserver-controller/pull/646), [PR #648](https://github.com/amibamae/gameserver-controller/pull/648)
-- Normal startup registers `server.restore` for a reference profile with a `restore` block. The backup is read back through durable, read-scoped storage steps and the exact bytes are streamed to the game. Every restore needs `replace_existing_data` and an exact approval, which is checked and bound immediately before `game.restore`. [PR #649](https://github.com/amibamae/gameserver-controller/pull/649)
-- One normally built controller runs define, provision, stop, start, stop, backup, restore, backup and destroy through the management API. After a restart, every submission replays its recorded operation without an adapter call. A named Go validation step fails if this test or the restore and destroy tests are skipped; all three pass on amd64 and ARM64. [PR #650](https://github.com/amibamae/gameserver-controller/pull/650), [test log](https://github.com/amibamae/gameserver-controller/actions/runs/48645839013)
-- A lost destroy reply is reconciled after a restart by inspecting the exact instance, with one destroy call. A lost restore reply carries no execution reference, so the restarted controller suspends it for an operator and never restores again. A destroyed reference server refuses re-provision before any adapter call. [PR #652](https://github.com/amibamae/gameserver-controller/pull/652), [test log](https://github.com/amibamae/gameserver-controller/actions/runs/48673057334)
-
-## Final draft baseline and candidate verification
-
-The last draft baseline was `6fee75fc9d9e2b670331317681f788f5fbe6ac23`, the
-[approval CLI merge](https://github.com/amibamae/gameserver-controller/pull/647).
-The validator checked 168 schemas, 145 examples, and 193 fixtures. Native Go
-and race jobs passed on AMD64 and ARM64. Their named tests cover all seven
-operations, restart replay, interrupted destroy, and suspension after a lost
-restore reply. The AMD64 cross-build test confirms suspension when the recorded
-protocol package is unavailable. [Baseline CI](https://github.com/amibamae/gameserver-controller/actions/runs/48929166274)
-
-1. Confirm the approved scope in the [reference profile](PROTOCOL_1_0_PROFILE.md).
-   Destroy is final in the reference runtime. The configured controller binds
-   required approvals for restore and destroy, and verifies their targets.
-2. On the exact `1.0.0` candidate, validate schemas, local references, examples,
-   fixture behavior, OpenAPI, version labels, and the regenerated manifest.
-3. Repeat the native seven-operation, interruption and cross-build recovery
-   checks on the exact candidate. Record the evidence for readiness, storage
-   integrity, destructive approvals, isolation and privacy at that commit.
-4. Review compatibility and release notes, verify the immutable package source,
-   and obtain owner approval before publishing a tag or package.
+1. Extend the published management submit-decision fixture with expired-key
+   cases for both authorized routes. The existing operation-level expired-key
+   fixture covers tombstone behavior; the new Go evaluator regression test
+   checks the HTTP decision mapping. Also test the actual handler and
+   unauthorized/unsupported precedence. Regenerate the manifest with the
+   repository command and update independent consumers where applicable.
+2. Verify lost acceptance-response handling through the management API:
+   known reference polling, replay with identical actor/key/request when
+   reference is unknown, changed request conflict, tombstone rejection and
+   denial after authorization changes. Assert no duplicate side effects.
+3. Build the minimal composition using the existing scripted adapters and
+   workflow definitions, not production fake adapters. Exercise durable
+   acceptance, dispatch and results through the controller boundary, including
+   crash recovery, queue saturation, retries and uncertain effects.
+4. Record the evidence at the exact candidate commit. Review the mandatory
+   conformance groups, including readiness, storage integrity, destructive
+   approvals, isolation and privacy. Keep missing or failing requirements
+   visible; do not treat passing a subset as a full pass.
+5. After independent review and the existing gate passes, prepare a single
+   coherent 1.0 version update: VERSION, version-scoped schema IDs and
+   references, fixtures, examples, API metadata, compatibility prose and
+   implementation constants. Check the entire package for stale draft-version
+   references, preserving intentional historical examples. Regenerate the
+   manifest and run the full checks on the exact candidate. Publish an
+   immutable tag/package only with my approval.
 
 Use the existing coordination registry and separate worktrees for follow-up
 changes. Keep the basic standalone implementation simple; optional

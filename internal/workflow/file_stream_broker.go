@@ -98,13 +98,6 @@ func (b *FileServerBackupTransferBroker) IssueStepStreamTransfers(
 	if b == nil || !activeBackupStreamStep(ctx, operation, step, expectations) {
 		return nil, errors.New("active server.backup stream step and context are required")
 	}
-	return b.issueStepStreams(ctx, operation, step, expectations, direction)
-}
-
-func (b *FileServerBackupTransferBroker) issueStepStreams(
-	ctx context.Context, operation store.OperationRecord, step store.OperationStep,
-	expectations []ServerBackupStreamExpectation, direction string,
-) ([]adapter.StreamTransfer, error) {
 	issue, err := b.planStreamIssue(ctx, operation, step, expectations, direction)
 	if err != nil {
 		return nil, err
@@ -145,20 +138,15 @@ func (b *FileServerBackupTransferBroker) VerifyStepStreams(
 // step is still running. The later completion validator repeats these checks
 // against the durable, succeeded step record.
 func (b *FileServerBackupTransferBroker) verifyInvocationStream(
-	issue *streamIssue, expectation ServerBackupStreamExpectation,
+	operation store.OperationRecord, step store.OperationStep,
+	expectation ServerBackupStreamExpectation, direction string, storesBytes bool,
 ) error {
-	operation, step := issue.operation, issue.step
 	if b == nil || !runningInvocationStream(operation, step, expectation) {
 		return errors.New("running server.backup stream and trusted expectation are required")
 	}
-	return b.verifyMeasuredInvocationStream(issue, expectation)
-}
-
-func (b *FileServerBackupTransferBroker) verifyMeasuredInvocationStream(issue *streamIssue, expectation ServerBackupStreamExpectation) error {
-	operation, step := issue.operation, issue.step
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if err := b.validateOperationInput(operation, step, issue.expectations); err != nil {
+	if err := b.validateOperationInput(operation, step, []ServerBackupStreamExpectation{expectation}); err != nil {
 		return err
 	}
 	dataPath, metaPath, err := b.streamPaths(operation.OperationID, step.StepID, step.Attempt, expectation.DataSetID)
@@ -166,12 +154,12 @@ func (b *FileServerBackupTransferBroker) verifyMeasuredInvocationStream(issue *s
 		return err
 	}
 	record, err := readStagedStreamRecord(metaPath)
-	streams := stepStreams{operation: operation, step: step, direction: issue.direction, storesBytes: issue.sink}
+	streams := stepStreams{operation: operation, step: step, direction: direction, storesBytes: storesBytes}
 	if err != nil || !stagedRecordMatches(record, streams, expectation) ||
 		!invocationRecordComplete(record, expectation.MaximumBytes) {
 		return errors.New("backup stream was not fully consumed or did not match its exact integrity expectation")
 	}
-	if issue.sink && !stagedBytesMatch(dataPath, expectation.MaximumBytes, record.ActualSize, record.ActualSHA256) {
+	if storesBytes && !stagedBytesMatch(dataPath, expectation.MaximumBytes, record.ActualSize, record.ActualSHA256) {
 		return errors.New("staged backup bytes failed independent size or checksum verification")
 	}
 	return nil

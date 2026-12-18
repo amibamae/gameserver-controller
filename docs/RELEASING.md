@@ -17,28 +17,21 @@ production credentials, or live infrastructure.
    module contents against their recorded checksums.
 5. Record the source commit and Go toolchain version with each binary. Publish
    checksums for release artifacts and retain the exact source revision used to
-   build them. Build from a clean checkout with `go build`, so the binary
-   records its source revision, then check that `controller version` prints
-   that revision, `vcs.modified: false` and the expected `go:` toolchain. A
-   binary built outside a checkout or with `go run` prints `unknown` for the
-   revision and cannot be released.
+   build them.
 6. Create an immutable version tag from the reviewed commit. Never move or
    replace a published tag. Correct a release by publishing a new version.
 
 ## Protocol draft releases
 
-Each published draft snapshot is immutable. Draft `0.21.0-draft` preceded
-Protocol `1.0.0`. For any draft series, increment the draft minor version for
-each snapshot, update schema IDs and examples together, and validate the
-complete package before publication. Retain the manifest and exact source
-revision with the published package.
+The current protocol is `0.21.0-draft`. Each published draft snapshot is
+immutable. Increment the pre-1.0 minor version for the next snapshot, update
+version-scoped schema IDs and examples together, and validate the complete
+schema, example, OpenAPI, and conformance package before tagging it. Keep the
+published package digest or equivalent manifest with the release so independent
+implementations can reproduce the exact package.
 
-## Stable protocol release
-
-Protocol `1.0.0` requires the reviewed Go reference controller to pass the
-published behavioral suite with scripted adapters and a durable store. Use the
-exact candidate commit, validate the package and reproduce its manifest, and
-verify native Go and race CI plus the lifecycle and recovery evidence described
-in the [stabilization checklist](PROTOCOL_STABILIZATION.md). Independent
-implementations may run the same suite. Obtain owner approval before publishing
-the immutable protocol tag and package.
+Draft tags do not claim stable interoperability. Stable `1.0` requires the
+reviewed Go controller to pass the published behavioral suite with scripted
+fake adapters and no production credentials or live infrastructure. Other
+language implementations may contribute by running the same suite, but they
+are not a release prerequisite.

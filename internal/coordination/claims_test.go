@@ -51,6 +51,26 @@ func TestClaimRejections(t *testing.T) {
 	}
 }
 
+// TestClaimRejectionsForRetiredAgents verifies retired agents cannot claim work.
+func TestClaimRejectionsForRetiredAgents(t *testing.T) {
+	s, _ := newTestStore(t)
+	mustApply(t, s, Claim("a1", "T1"))
+
+	// Set agent a1 as retired
+	editRegistry(t, s, func(st *State) { st.Agent("a1").Status = AgentRetired })
+
+	cases := []struct {
+		name string
+		m    Mutation
+		want string
+	}{
+		{"retired agent cannot claim", Claim("a1", "T2"), `agent "a1" is retired and cannot act`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) { wantApplyErr(t, s, tc.m, tc.want) })
+	}
+}
+
 func TestClaimRejectsUnknownStatusAndBadExpiry(t *testing.T) {
 	s, _ := newTestStore(t)
 	editRegistry(t, s, func(st *State) { st.Task("T1").Status = "parked" })

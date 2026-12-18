@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -97,7 +96,7 @@ func startSSHD(t *testing.T, dir, name, hostKey, authorizedKeys string) int {
 	sshd, err := exec.LookPath("sshd")
 	if err != nil {
 		if _, statErr := os.Stat("/usr/sbin/sshd"); statErr != nil {
-			missingSSHTool(t, "sshd is not installed")
+			t.Skip("sshd is not installed")
 		}
 		sshd = "/usr/sbin/sshd"
 	}
@@ -126,7 +125,7 @@ LogLevel ERROR
 	var logs strings.Builder
 	cmd.Stderr = &logs
 	if err := cmd.Start(); err != nil {
-		missingSSHTool(t, "could not start sshd: %v", err)
+		t.Skipf("could not start sshd: %v", err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
 	for i := 0; i < 100; i++ {
@@ -137,7 +136,7 @@ LogLevel ERROR
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	missingSSHTool(t, "sshd did not start: %s", logs.String())
+	t.Skipf("sshd did not start: %s", logs.String())
 	return 0
 }
 
@@ -156,9 +155,8 @@ type world struct {
 // presenting servedPinned while the swap script reports swapKey.
 func newWorld(t *testing.T, impostorFirst, impostorAfter bool) *world {
 	t.Helper()
-	requireLinuxSSHD(t)
 	if _, err := exec.LookPath("ssh"); err != nil {
-		missingSSHTool(t, "ssh is not installed")
+		t.Skip("ssh is not installed")
 	}
 	dir := t.TempDir()
 	current, err := user.Current()
@@ -221,15 +219,6 @@ func newWorld(t *testing.T, impostorFirst, impostorAfter bool) *world {
 		},
 	}
 	return w
-}
-
-func requireLinuxSSHD(t *testing.T) {
-	t.Helper()
-	// The private daemon fixture uses a POSIX login, forced shell commands,
-	// Linux sshd configuration and POSIX key-file permissions.
-	if runtime.GOOS != "linux" {
-		missingSSHTool(t, "the private sshd integration fixture requires Linux")
-	}
 }
 
 func reserveHandoffFixture(t *testing.T, repository *store.BoltStore, oneTimePublic ed25519.PublicKey) {

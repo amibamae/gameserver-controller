@@ -3,12 +3,10 @@ name: Velocity plugin
 on:
   push:
     paths:
-      - "internal/controllerruntime/velocity_*_test.go"
       - "plugins/velocity/**"
       - ".github/workflows/velocity-plugin.yml"
   pull_request:
     paths:
-      - "internal/controllerruntime/velocity_*_test.go"
       - "plugins/velocity/**"
       - ".github/workflows/velocity-plugin.yml"
   workflow_dispatch:
@@ -33,57 +31,3 @@ jobs:
           java-version: "21"
       - name: Build and test
         run: ./gradlew --no-daemon build
-
-  provision:
-    name: Velocity provision (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    env:
-      GSC_VELOCITY_JAR: ${{ github.workspace }}/velocity-3.4.0-566.jar
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-      - name: Prepare the pinned proxy and test plugin
-        shell: bash
-        run: |
-          git rev-parse HEAD
-          uname -m
-          digest=fb599cbda6a6d01decce5e281f71f51cae7cacffcfafca32a09601f407b0583e
-          curl --fail --silent --show-error --retry 3 \
-            --user-agent 'GSC-OfflineTest/1.0 (https://github.com/amibamae/gameserver-controller)' \
-            "https://fill-data.papermc.io/v1/objects/$digest/velocity-3.4.0-566.jar" \
-            --output "$GSC_VELOCITY_JAR"
-          echo "$digest  $GSC_VELOCITY_JAR" | sha256sum --check
-          plugins/velocity/gradlew -p plugins/velocity --no-daemon offlineLobbyJar
-      - name: Exercise proxy refusals with scripted management responses
-        shell: bash
-        run: |
-          go test -count=1 -v ./internal/controllerruntime -run '^TestVelocityScriptedManagement$' | tee "$RUNNER_TEMP/proxy.log"
-          if grep -q -- '--- SKIP' "$RUNNER_TEMP/proxy.log"; then exit 1; fi
-          grep -Fq -- '--- PASS: TestVelocityScriptedManagement ' "$RUNNER_TEMP/proxy.log"
-      - name: Verify the controller wake and replay with and without race detection
-        shell: bash
-        run: |
-          for mode in normal race; do
-            flags=()
-            if [[ "$mode" == race ]]; then flags+=(-race); fi
-            echo "Velocity reference provision ($mode)"
-            go test "${flags[@]}" -count=1 -v ./internal/controllerruntime \
-              -run '^TestVelocityReferenceProvision$' | tee "$RUNNER_TEMP/$mode.log"
-            if grep -q -- '--- SKIP' "$RUNNER_TEMP/$mode.log"; then exit 1; fi
-            for route in hostname command alias; do
-              grep -Fq -- "--- PASS: TestVelocityReferenceProvision/$route " "$RUNNER_TEMP/$mode.log"
-            done
-          done

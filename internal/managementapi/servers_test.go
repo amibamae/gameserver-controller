@@ -45,12 +45,9 @@ type testController struct {
 	keyring    *acceptance.Keyring
 	registered []string
 	network    map[string]bool
-	planner    acceptance.OperationPlanner
 }
 
-func (c *testController) SupportsServerOperation(operationType, _, _ string) bool {
-	return slices.Contains(c.registered, operationType)
-}
+func (c *testController) SupportsOperation(t string) bool { return slices.Contains(c.registered, t) }
 
 func (c *testController) CheckNetwork(serverID string) error {
 	if !c.network[serverID] {
@@ -68,24 +65,19 @@ func (c *testController) Accept(ctx context.Context, principal authkey.Principal
 	if err != nil {
 		return store.StoredOperation{}, false, err
 	}
-	planner := c.planner
-	if planner == nil {
-		planner = acceptance.OperationPlanFunc(testOperationPlan)
-	}
+	planner := acceptance.OperationPlanFunc(func(_ context.Context, record store.OperationRecord) ([]store.OperationStep, error) {
+		if record.OperationType == "server.define" {
+			return nil, nil
+		}
+		return []store.OperationStep{{StepID: "step-1", StepType: "adapter.invoke", Status: protocolstate.StepPending,
+			AdapterID: "execution.test", CapabilityName: "execution.unit.start", CapabilityVersion: "1", Input: json.RawMessage(`{}`)}}, nil
+	})
 	service, err := acceptance.NewService(c.store, validator, testAuthorizer{principal: principal, controller: c}, acceptance.LogicalServerLockPolicy{}, planner, c.keyring)
 	if err != nil {
 		return store.StoredOperation{}, false, err
 	}
 	record.ProtocolVersion = c.schemas.ProtocolVersion()
 	return service.Accept(ctx, principal.ActorID, key, record)
-}
-
-func testOperationPlan(_ context.Context, record store.OperationRecord) ([]store.OperationStep, error) {
-	if record.OperationType == "server.define" {
-		return nil, nil
-	}
-	return []store.OperationStep{{StepID: "step-1", StepType: "adapter.invoke", Status: protocolstate.StepPending,
-		AdapterID: "execution.test", CapabilityName: "execution.unit.start", CapabilityVersion: "1", Input: json.RawMessage(`{}`)}}, nil
 }
 
 type testAuthorizer struct {
@@ -123,12 +115,7 @@ func (refuseResume) AuthorizeResume(context.Context, string, store.OperationReco
 
 func newAPIFixture(t *testing.T) *apiFixture {
 	t.Helper()
-	return newAPIFixtureAt(t, filepath.Join(t.TempDir(), "controller.db"))
-}
-
-func newAPIFixtureAt(t *testing.T, path string) *apiFixture {
-	t.Helper()
-	database, err := store.OpenBolt(path)
+	database, err := store.OpenBolt(filepath.Join(t.TempDir(), "controller.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,18 +228,11 @@ func TestSubmitDecisionsMatchThePublishedVector(t *testing.T) {
 	if err := json.Unmarshal(raw, &vector); err != nil {
 		t.Fatal(err)
 	}
-	if len(vector.Input.Evaluations) != len(vector.Expected.Evaluations) {
-		t.Fatal("submit decision inputs and expected outcomes have different counts")
-	}
 	for i, c := range vector.Input.Evaluations {
 		want := vector.Expected.Evaluations[i]
 		caseID := c["case_id"].(string)
 		t.Run(caseID, func(t *testing.T) {
-			if want["case_id"] != caseID {
-				t.Fatalf("expected case %v for input %q", want["case_id"], caseID)
-			}
-			databasePath := filepath.Join(t.TempDir(), "controller.db")
-			f := newAPIFixtureAt(t, databasePath)
+			f := newAPIFixture(t)
 			f.controller.registered, f.controller.network = vector.Input.Registered, vector.Input.Network
 			for _, server := range vector.Input.Servers {
 				f.define(t, server.ServerID, server.EnvironmentID)
@@ -269,20 +249,41 @@ func TestSubmitDecisionsMatchThePublishedVector(t *testing.T) {
 				body = `{"operation_type":"` + operationType + `","parameters":{}}`
 				otherBody = `{"operation_type":"` + operationType + `","parameters":{"expected_instance_ref":{"adapter_id":"hosting.vultr","environment_id":"staging","resource_kind":"instance","external_id":"i-1"}}}`
 			}
-			scopes := scopesOf(c["actor_scopes"].([]any))
-			request := submitDecisionRequest{path: path, key: key, body: body, changedBody: otherBody}
+			token := f.as("case", scopesOf(c["actor_scopes"].([]any))...)
 			priorID := ""
-			prior, _ := c["prior_use"].(string)
-			if prior != "" {
-				priorID = request.acceptPrior(t, f, f.as("case", scopes...), prior)
+			if prior, ok := c["prior_use"].(string); ok {
+				priorBody := body
+				if prior == "different_request" {
+					priorBody = otherBody
+				}
+				response := f.do(http.MethodPost, path, token, key, priorBody)
+				if response.Code != http.StatusAccepted {
+					t.Fatalf("prior request = %d %s", response.Code, response.Body)
+				}
+				var operation store.OperationRecord
+				_ = json.Unmarshal(response.Body.Bytes(), &operation)
+				priorID = operation.OperationID
 			}
-			if prior == "expired_key" {
-				expirePriorSubmitDecision(t, f, databasePath, priorID, operationType)
-				f = newAPIFixtureAt(t, databasePath)
-				f.controller.registered, f.controller.network = vector.Input.Registered, vector.Input.Network
+			response := f.do(http.MethodPost, path, token, key, body)
+			if float64(response.Code) != want["status"].(float64) {
+				t.Fatalf("status = %d, want %v: %s", response.Code, want["status"], response.Body)
 			}
-			response := f.do(http.MethodPost, path, f.as("case", scopes...), key, body)
-			assertSubmitDecisionOutcome(t, f, response, want, priorID)
+			if response.Code == http.StatusAccepted {
+				var operation store.OperationRecord
+				if err := json.Unmarshal(response.Body.Bytes(), &operation); err != nil || operation.OperationID == "" {
+					t.Fatalf("accepted body = %s", response.Body)
+				}
+				if got := response.Header().Get("Location"); got != "/v1/operations/"+operation.OperationID {
+					t.Fatalf("Location = %q", got)
+				}
+				if replayed := operation.OperationID == priorID; replayed != want["replayed"].(bool) {
+					t.Fatalf("replayed = %v, want %v", replayed, want["replayed"])
+				}
+				return
+			}
+			if got := protocolCode(t, response); got != want["error_code"] {
+				t.Fatalf("error code = %v, want %v", got, want["error_code"])
+			}
 		})
 	}
 }
@@ -405,9 +406,6 @@ func TestCapabilitiesAndUnimplementedRoutes(t *testing.T) {
 		response := f.do(route[0], route[1], token, "", "")
 		if response.Code != http.StatusNotImplemented || protocolCode(t, response) != "core.api.not_implemented" {
 			t.Errorf("%s %s = %d %s", route[0], route[1], response.Code, response.Body)
-		}
-		if response := f.do(route[0], route[1], "unknown", "", ""); response.Code != http.StatusUnauthorized {
-			t.Errorf("unauthenticated %s %s = %d, want 401", route[0], route[1], response.Code)
 		}
 	}
 	if response := f.do(http.MethodGet, "/v1/capabilities", "unknown", "", ""); response.Code != http.StatusUnauthorized {

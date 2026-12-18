@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -20,19 +19,14 @@ import (
 
 // Velocity proxy integration adapter (`implementation: velocity`).
 
-const (
-	velocityBridgeTokenSecret = "bridge_token"
-	velocityBridgeCertSecret  = "bridge_client_cert"
-	velocityBridgeKeySecret   = "bridge_client_key"
-	velocityBridgeCASecret    = "bridge_server_ca"
-)
+const velocityBridgeTokenSecret = "bridge_token"
 
 // hostingTokenSecret is the secret_refs name a hosting profile uses for its
 // Vultr API token. Instance-IP backends need it to look up the instance's IP.
 const hostingTokenSecret = "api_token"
 
-// VelocitySettings is the `velocity:` block. The bridge token and TLS
-// credentials come from secret_refs.
+// VelocitySettings is the `velocity:` block. The bridge token comes from
+// secret_refs.
 type VelocitySettings struct {
 	EnvironmentID   string `yaml:"environment_id"`
 	BridgeURL       string `yaml:"bridge_url"`
@@ -44,13 +38,7 @@ func (v *VelocitySettings) BoundEnvironment() string { return v.EnvironmentID }
 
 func (v *VelocitySettings) Validate(check config.SettingsCheck) {
 	check.Require(check.KnownEnvironment(v.EnvironmentID), "environment_id must name a configured environment")
-	urlValid := validBridgeURL(v.BridgeURL)
-	check.Require(urlValid, "bridge_url must be an https URL, or http to a loopback address, with no path, query, or user information")
-	if urlValid {
-		if _, err := velocityBridgeTLSRefs(v.BridgeURL, check.Profile.SecretRefs); err != nil {
-			check.Require(false, err.Error())
-		}
-	}
+	check.Require(validBridgeURL(v.BridgeURL), "bridge_url must be an https URL, or http to a loopback address, with no path, query, or user information")
 	check.Require(strings.TrimSpace(v.ProxyInstanceID) != "" && len(v.ProxyInstanceID) <= 1024, "proxy_instance_id is required")
 	if v.Timeout != "" {
 		timeout, err := time.ParseDuration(v.Timeout)
@@ -58,78 +46,36 @@ func (v *VelocitySettings) Validate(check config.SettingsCheck) {
 	}
 }
 
+// validBridgeURL mirrors velocityproxy.NewHTTPBridge: https anywhere, plain
+// http only to loopback, and no user information, path, query, or fragment.
 // isBareOrigin reports whether u names a host with no credentials, query,
 // fragment or path beyond "/".
 func isBareOrigin(u *url.URL) bool {
 	return u.User == nil && u.RawQuery == "" && u.Fragment == "" && u.Hostname() != "" && (u.Path == "" || u.Path == "/")
 }
 
-// validBridgeURL checks the bridge origin before validating credential scope.
 func validBridgeURL(value string) bool {
 	u, err := url.Parse(value)
-	return err == nil && validBridgeOrigin(u)
-}
-
-func validBridgeOrigin(u *url.URL) bool {
-	if !isBareOrigin(u) {
+	if err != nil || !isBareOrigin(u) {
 		return false
 	}
 	switch u.Scheme {
 	case "https":
 		return true
 	case "http":
-		return velocityLoopback(u.Hostname())
+		ip := net.ParseIP(u.Hostname())
+		return (ip != nil && ip.IsLoopback()) || strings.EqualFold(u.Hostname(), "localhost")
 	}
 	return false
 }
 
-func velocityLoopback(host string) bool {
-	ip := net.ParseIP(host)
-	return (ip != nil && ip.IsLoopback()) || strings.EqualFold(host, "localhost")
-}
-
-func velocityBridgeTLSRefs(value string, refs map[string]config.SecretReference) (*velocityproxy.BridgeTLSCredentials, error) {
-	token, hasToken := refs[velocityBridgeTokenSecret]
-	if !hasToken {
-		return nil, errors.New("secret_refs must define exactly bridge_token for loopback HTTP and also the client identity and bridge CA for mTLS")
-	}
-	origin, err := url.Parse(value)
-	if err != nil || !validBridgeOrigin(origin) {
-		return nil, errors.New("bridge_url is invalid")
-	}
-	if len(refs) == 1 {
-		if !velocityLoopback(origin.Hostname()) {
-			return nil, errors.New("off-host Velocity bridge requires bridge_client_cert, bridge_client_key and bridge_server_ca secret_refs")
-		}
-		return nil, nil
-	}
-	if origin.Scheme != "https" {
-		return nil, errors.New("Velocity bridge TLS credentials require an HTTPS bridge_url")
-	}
-	return configuredVelocityTLSRefs(token, refs)
-}
-
-func configuredVelocityTLSRefs(token config.SecretReference, refs map[string]config.SecretReference) (*velocityproxy.BridgeTLSCredentials, error) {
-	clientCert := refs[velocityBridgeCertSecret].SecretRef
-	clientKey := refs[velocityBridgeKeySecret].SecretRef
-	serverCA := refs[velocityBridgeCASecret].SecretRef
-	if len(refs) != 4 || clientCert == "" || clientKey == "" || serverCA == "" {
-		return nil, errors.New("secret_refs must define exactly bridge_token, bridge_client_cert, bridge_client_key and bridge_server_ca for mTLS")
-	}
-	identities := map[string]bool{token.SecretRef: true, clientCert: true, clientKey: true, serverCA: true}
-	if len(identities) != 4 {
-		return nil, errors.New("Velocity bridge token, client certificate, client key and server CA must use distinct credentials")
-	}
-	return &velocityproxy.BridgeTLSCredentials{ClientCertRef: clientCert, ClientKeyRef: clientKey, ServerCARef: serverCA}, nil
-}
-
 func init() {
 	registerAdapter(config.Implementation{
-		Name: "velocity", Category: "integration",
+		Name: "velocity", Category: "integration", Secrets: []string{velocityBridgeTokenSecret},
 		NewSettings: func() config.ImplementationSettings { return &VelocitySettings{} },
 	}, adapterBuilder{
 		check: func(b adapterBuild) error {
-			_, err := prepareVelocity(b.value, b.profile, b.protocolVersion, unavailableCredentials{}, false)
+			_, err := buildVelocity(b.value, b.profile, b.protocolVersion, unavailableCredentials{})
 			return err
 		},
 		build: func(b adapterBuild) (builtAdapter, error) {
@@ -166,24 +112,15 @@ type velocityParts struct {
 }
 
 func buildVelocity(value config.Config, profile config.AdapterProfile, protocolVersion string, credentials credentialResolver) (velocityParts, error) {
-	return prepareVelocity(value, profile, protocolVersion, credentials, true)
-}
-
-// prepareVelocity validates without opening credentials when called by config-check.
-func prepareVelocity(value config.Config, profile config.AdapterProfile, protocolVersion string, credentials credentialResolver, loadTLS bool) (velocityParts, error) {
 	v, ok := config.SettingsOf[*VelocitySettings](profile)
 	if !ok {
 		return velocityParts{}, errors.New("velocity settings are missing")
 	}
 	timeout, _ := time.ParseDuration(v.Timeout)
-	client, err := velocityBridgeClient(v.BridgeURL, profile.SecretRefs, credentials, loadTLS, timeout)
-	if err != nil {
-		return velocityParts{}, err
-	}
 	http, err := velocityproxy.NewHTTPBridge(velocityproxy.HTTPBridgeConfig{
 		BaseURL: v.BridgeURL, TokenRef: profile.SecretRefs[velocityBridgeTokenSecret].SecretRef,
 		ProxyInstanceID: v.ProxyInstanceID, Timeout: timeout,
-	}, credentials, client)
+	}, credentials, nil)
 	if err != nil {
 		return velocityParts{}, err
 	}
@@ -202,14 +139,6 @@ func prepareVelocity(value config.Config, profile config.AdapterProfile, protoco
 		return velocityParts{}, err
 	}
 	return velocityParts{adapter: adapter, bridge: bridge}, nil
-}
-
-func velocityBridgeClient(bridgeURL string, refs map[string]config.SecretReference, credentials credentialResolver, loadTLS bool, timeout time.Duration) (*http.Client, error) {
-	tlsRefs, err := velocityBridgeTLSRefs(bridgeURL, refs)
-	if err != nil || !loadTLS || tlsRefs == nil {
-		return nil, err
-	}
-	return velocityproxy.NewMutualTLSClient(*tlsRefs, credentials, timeout)
 }
 
 // velocityAddresses collects the backends of every server routed through this

@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
@@ -20,19 +19,7 @@ func (e *Engine) updateOperation(expectedRevision uint64, next store.OperationRe
 	if !projects {
 		return e.store.UpdateOperation(expectedRevision, next)
 	}
-	updated, err := e.updateWithLifecycleProjection(expectedRevision, next, projector)
-	if err == nil && protocolstate.IsTerminalOperation(updated.Record.Status) {
-		if cleaner, ok := projector.(terminalOperationCleaner); ok {
-			cleaner.cleanupTerminalOperation(updated.Record)
-		}
-	}
-	return updated, err
-}
-
-// A terminalOperationCleaner releases workflow-owned local resources only
-// after the operation and its lifecycle projection have committed.
-type terminalOperationCleaner interface {
-	cleanupTerminalOperation(store.OperationRecord)
+	return e.updateWithLifecycleProjection(expectedRevision, next, projector)
 }
 
 // lifecycleProjectorFor returns the registered lifecycle projector for an

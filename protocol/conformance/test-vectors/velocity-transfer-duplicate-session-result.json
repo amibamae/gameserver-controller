@@ -1,6 +1,6 @@
 {
   "fixture_id": "velocity-transfer-duplicate-session-result",
-  "protocol_version": "1.0.0",
+  "protocol_version": "0.21.0-draft",
   "contract_area": "integration.velocity.players.transfer",
   "purpose": "A transfer result must contain exactly one outcome for each requested proxy session.",
   "input": {

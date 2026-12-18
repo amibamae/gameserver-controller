@@ -143,14 +143,7 @@
           },
           "server_id": "server-1"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/preparation_id",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/preparation_id"
-        }
-      ]
+      }
     },
     {
       "step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -167,19 +160,7 @@
           "key": "server-1/backup-plan-false/world",
           "storage_profile_id": "storage-profile"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        }
-      ]
+      }
     },
     {
       "step_id": "readback-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -188,24 +169,15 @@
       "adapter_id": "storage.fake",
       "capability_name": "storage.object.get",
       "capability_version": "1",
-      "input": {},
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        },
-        {
-          "target_pointer": "/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
+      "input": {
+        "object_ref": {
+          "adapter_id": "storage.fake",
+          "container": "backups",
+          "environment_id": "staging",
+          "key": "server-1/backup-plan-false/world",
+          "storage_profile_id": "storage-profile"
         }
-      ]
+      }
     },
     {
       "step_id": "validate-backup",
@@ -234,7 +206,14 @@
           "manifest_version": "2",
           "objects": [
             {
-              "checksum_algorithm": "sha256"
+              "data_set_id": "world",
+              "object_ref": {
+                "adapter_id": "storage.fake",
+                "container": "backups",
+                "environment_id": "staging",
+                "key": "server-1/backup-plan-false/world",
+                "storage_profile_id": "storage-profile"
+              }
             }
           ],
           "server_id": "server-1",
@@ -247,39 +226,20 @@
           "source_operation_id": "backup-plan-false"
         },
         "object_streams": [
-          {}
+          {
+            "object_ref": {
+              "adapter_id": "storage.fake",
+              "container": "backups",
+              "environment_id": "staging",
+              "key": "server-1/backup-plan-false/world",
+              "storage_profile_id": "storage-profile"
+            }
+          }
         ],
         "required_check_ids": [
           "paper.backup.archive"
         ]
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/manifest/consistency/evidence",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/consistency_evidence"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum/digest"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        },
-        {
-          "target_pointer": "/object_streams/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        }
-      ]
+      }
     },
     {
       "step_id": "verify-stopped",
@@ -442,14 +402,7 @@
           },
           "server_id": "server-1"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/preparation_id",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/preparation_id"
-        }
-      ]
+      }
     },
     {
       "step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -466,19 +419,7 @@
           "key": "server-1/backup-plan-true/world",
           "storage_profile_id": "storage-profile"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        }
-      ]
+      }
     },
     {
       "step_id": "readback-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -487,24 +428,15 @@
       "adapter_id": "storage.fake",
       "capability_name": "storage.object.get",
       "capability_version": "1",
-      "input": {},
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        },
-        {
-          "target_pointer": "/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
+      "input": {
+        "object_ref": {
+          "adapter_id": "storage.fake",
+          "container": "backups",
+          "environment_id": "staging",
+          "key": "server-1/backup-plan-true/world",
+          "storage_profile_id": "storage-profile"
         }
-      ]
+      }
     },
     {
       "step_id": "validate-backup",
@@ -533,7 +465,14 @@
           "manifest_version": "2",
           "objects": [
             {
-              "checksum_algorithm": "sha256"
+              "data_set_id": "world",
+              "object_ref": {
+                "adapter_id": "storage.fake",
+                "container": "backups",
+                "environment_id": "staging",
+                "key": "server-1/backup-plan-true/world",
+                "storage_profile_id": "storage-profile"
+              }
             }
           ],
           "server_id": "server-1",
@@ -546,39 +485,20 @@
           "source_operation_id": "backup-plan-true"
         },
         "object_streams": [
-          {}
+          {
+            "object_ref": {
+              "adapter_id": "storage.fake",
+              "container": "backups",
+              "environment_id": "staging",
+              "key": "server-1/backup-plan-true/world",
+              "storage_profile_id": "storage-profile"
+            }
+          }
         ],
         "required_check_ids": [
           "paper.backup.archive"
         ]
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/manifest/consistency/evidence",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/consistency_evidence"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum/digest"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        },
-        {
-          "target_pointer": "/object_streams/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        }
-      ]
+      }
     },
     {
       "step_id": "start-runtime",
@@ -783,14 +703,7 @@
           },
           "server_id": "server-1"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/preparation_id",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/preparation_id"
-        }
-      ]
+      }
     },
     {
       "step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -807,19 +720,7 @@
           "key": "server-1/backup-plan-false/world",
           "storage_profile_id": "storage-profile"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        }
-      ]
+      }
     },
     {
       "step_id": "readback-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -828,24 +729,15 @@
       "adapter_id": "storage.fake",
       "capability_name": "storage.object.get",
       "capability_version": "1",
-      "input": {},
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        },
-        {
-          "target_pointer": "/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
+      "input": {
+        "object_ref": {
+          "adapter_id": "storage.fake",
+          "container": "backups",
+          "environment_id": "staging",
+          "key": "server-1/backup-plan-false/world",
+          "storage_profile_id": "storage-profile"
         }
-      ]
+      }
     },
     {
       "step_id": "validate-backup",
@@ -874,7 +766,14 @@
           "manifest_version": "2",
           "objects": [
             {
-              "checksum_algorithm": "sha256"
+              "data_set_id": "world",
+              "object_ref": {
+                "adapter_id": "storage.fake",
+                "container": "backups",
+                "environment_id": "staging",
+                "key": "server-1/backup-plan-false/world",
+                "storage_profile_id": "storage-profile"
+              }
             }
           ],
           "server_id": "server-1",
@@ -887,39 +786,20 @@
           "source_operation_id": "backup-plan-false"
         },
         "object_streams": [
-          {}
+          {
+            "object_ref": {
+              "adapter_id": "storage.fake",
+              "container": "backups",
+              "environment_id": "staging",
+              "key": "server-1/backup-plan-false/world",
+              "storage_profile_id": "storage-profile"
+            }
+          }
         ],
         "required_check_ids": [
           "paper.backup.archive"
         ]
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/manifest/consistency/evidence",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/consistency_evidence"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum/digest"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        },
-        {
-          "target_pointer": "/object_streams/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        }
-      ]
+      }
     },
     {
       "step_id": "verify-stopped",
@@ -1082,14 +962,7 @@
           },
           "server_id": "server-1"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/preparation_id",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/preparation_id"
-        }
-      ]
+      }
     },
     {
       "step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -1106,19 +979,7 @@
           "key": "server-1/backup-plan-false/world",
           "storage_profile_id": "storage-profile"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        }
-      ]
+      }
     },
     {
       "step_id": "readback-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -1127,24 +988,15 @@
       "adapter_id": "storage.fake",
       "capability_name": "storage.object.get",
       "capability_version": "1",
-      "input": {},
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        },
-        {
-          "target_pointer": "/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
+      "input": {
+        "object_ref": {
+          "adapter_id": "storage.fake",
+          "container": "backups",
+          "environment_id": "staging",
+          "key": "server-1/backup-plan-false/world",
+          "storage_profile_id": "storage-profile"
         }
-      ]
+      }
     },
     {
       "step_id": "validate-backup",
@@ -1173,7 +1025,14 @@
           "manifest_version": "2",
           "objects": [
             {
-              "checksum_algorithm": "sha256"
+              "data_set_id": "world",
+              "object_ref": {
+                "adapter_id": "storage.fake",
+                "container": "backups",
+                "environment_id": "staging",
+                "key": "server-1/backup-plan-false/world",
+                "storage_profile_id": "storage-profile"
+              }
             }
           ],
           "server_id": "server-1",
@@ -1186,39 +1045,20 @@
           "source_operation_id": "backup-plan-false"
         },
         "object_streams": [
-          {}
+          {
+            "object_ref": {
+              "adapter_id": "storage.fake",
+              "container": "backups",
+              "environment_id": "staging",
+              "key": "server-1/backup-plan-false/world",
+              "storage_profile_id": "storage-profile"
+            }
+          }
         ],
         "required_check_ids": [
           "paper.backup.archive"
         ]
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/manifest/consistency/evidence",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/consistency_evidence"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum/digest"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        },
-        {
-          "target_pointer": "/object_streams/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        }
-      ]
+      }
     },
     {
       "step_id": "verify-stopped",
@@ -1381,14 +1221,7 @@
           },
           "server_id": "server-1"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/preparation_id",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/preparation_id"
-        }
-      ]
+      }
     },
     {
       "step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -1405,19 +1238,7 @@
           "key": "server-1/backup-plan-true/world",
           "storage_profile_id": "storage-profile"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        }
-      ]
+      }
     },
     {
       "step_id": "readback-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -1426,24 +1247,15 @@
       "adapter_id": "storage.fake",
       "capability_name": "storage.object.get",
       "capability_version": "1",
-      "input": {},
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        },
-        {
-          "target_pointer": "/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
+      "input": {
+        "object_ref": {
+          "adapter_id": "storage.fake",
+          "container": "backups",
+          "environment_id": "staging",
+          "key": "server-1/backup-plan-true/world",
+          "storage_profile_id": "storage-profile"
         }
-      ]
+      }
     },
     {
       "step_id": "validate-backup",
@@ -1472,7 +1284,14 @@
           "manifest_version": "2",
           "objects": [
             {
-              "checksum_algorithm": "sha256"
+              "data_set_id": "world",
+              "object_ref": {
+                "adapter_id": "storage.fake",
+                "container": "backups",
+                "environment_id": "staging",
+                "key": "server-1/backup-plan-true/world",
+                "storage_profile_id": "storage-profile"
+              }
             }
           ],
           "server_id": "server-1",
@@ -1485,39 +1304,20 @@
           "source_operation_id": "backup-plan-true"
         },
         "object_streams": [
-          {}
+          {
+            "object_ref": {
+              "adapter_id": "storage.fake",
+              "container": "backups",
+              "environment_id": "staging",
+              "key": "server-1/backup-plan-true/world",
+              "storage_profile_id": "storage-profile"
+            }
+          }
         ],
         "required_check_ids": [
           "paper.backup.archive"
         ]
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/manifest/consistency/evidence",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/consistency_evidence"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum/digest"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        },
-        {
-          "target_pointer": "/object_streams/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        }
-      ]
+      }
     },
     {
       "step_id": "start-runtime",
@@ -1722,14 +1522,7 @@
           },
           "server_id": "server-1"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/preparation_id",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/preparation_id"
-        }
-      ]
+      }
     },
     {
       "step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -1746,19 +1539,7 @@
           "key": "server-1/backup-plan-false/world",
           "storage_profile_id": "storage-profile"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        }
-      ]
+      }
     },
     {
       "step_id": "readback-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -1767,24 +1548,15 @@
       "adapter_id": "storage.fake",
       "capability_name": "storage.object.get",
       "capability_version": "1",
-      "input": {},
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        },
-        {
-          "target_pointer": "/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
+      "input": {
+        "object_ref": {
+          "adapter_id": "storage.fake",
+          "container": "backups",
+          "environment_id": "staging",
+          "key": "server-1/backup-plan-false/world",
+          "storage_profile_id": "storage-profile"
         }
-      ]
+      }
     },
     {
       "step_id": "validate-backup",
@@ -1813,7 +1585,14 @@
           "manifest_version": "2",
           "objects": [
             {
-              "checksum_algorithm": "sha256"
+              "data_set_id": "world",
+              "object_ref": {
+                "adapter_id": "storage.fake",
+                "container": "backups",
+                "environment_id": "staging",
+                "key": "server-1/backup-plan-false/world",
+                "storage_profile_id": "storage-profile"
+              }
             }
           ],
           "server_id": "server-1",
@@ -1826,39 +1605,20 @@
           "source_operation_id": "backup-plan-false"
         },
         "object_streams": [
-          {}
+          {
+            "object_ref": {
+              "adapter_id": "storage.fake",
+              "container": "backups",
+              "environment_id": "staging",
+              "key": "server-1/backup-plan-false/world",
+              "storage_profile_id": "storage-profile"
+            }
+          }
         ],
         "required_check_ids": [
           "paper.backup.archive"
         ]
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/manifest/consistency/evidence",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/consistency_evidence"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum/digest"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        },
-        {
-          "target_pointer": "/object_streams/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        }
-      ]
+      }
     },
     {
       "step_id": "start-runtime",
@@ -2024,14 +1784,7 @@
           },
           "server_id": "server-1"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/preparation_id",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/preparation_id"
-        }
-      ]
+      }
     },
     {
       "step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -2048,19 +1801,7 @@
           "key": "server-1/backup-plan-true/world",
           "storage_profile_id": "storage-profile"
         }
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        }
-      ]
+      }
     },
     {
       "step_id": "readback-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -2069,24 +1810,15 @@
       "adapter_id": "storage.fake",
       "capability_name": "storage.object.get",
       "capability_version": "1",
-      "input": {},
-      "input_bindings": [
-        {
-          "target_pointer": "/expected_size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/expected_checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum"
-        },
-        {
-          "target_pointer": "/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
+      "input": {
+        "object_ref": {
+          "adapter_id": "storage.fake",
+          "container": "backups",
+          "environment_id": "staging",
+          "key": "server-1/backup-plan-true/world",
+          "storage_profile_id": "storage-profile"
         }
-      ]
+      }
     },
     {
       "step_id": "validate-backup",
@@ -2115,7 +1847,14 @@
           "manifest_version": "2",
           "objects": [
             {
-              "checksum_algorithm": "sha256"
+              "data_set_id": "world",
+              "object_ref": {
+                "adapter_id": "storage.fake",
+                "container": "backups",
+                "environment_id": "staging",
+                "key": "server-1/backup-plan-true/world",
+                "storage_profile_id": "storage-profile"
+              }
             }
           ],
           "server_id": "server-1",
@@ -2128,39 +1867,20 @@
           "source_operation_id": "backup-plan-true"
         },
         "object_streams": [
-          {}
+          {
+            "object_ref": {
+              "adapter_id": "storage.fake",
+              "container": "backups",
+              "environment_id": "staging",
+              "key": "server-1/backup-plan-true/world",
+              "storage_profile_id": "storage-profile"
+            }
+          }
         ],
         "required_check_ids": [
           "paper.backup.archive"
         ]
-      },
-      "input_bindings": [
-        {
-          "target_pointer": "/manifest/consistency/evidence",
-          "source_step_id": "prepare-backup",
-          "source_pointer": "/consistency_evidence"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/size_bytes",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/size_bytes"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/checksum",
-          "source_step_id": "capture-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/checksum/digest"
-        },
-        {
-          "target_pointer": "/manifest/objects/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        },
-        {
-          "target_pointer": "/object_streams/0/object_ref",
-          "source_step_id": "upload-486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
-          "source_pointer": "/object_ref"
-        }
-      ]
+      }
     },
     {
       "step_id": "verify-stopped",

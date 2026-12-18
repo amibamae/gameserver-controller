@@ -38,7 +38,6 @@ func writePreflightCredential(t *testing.T, root, name string, mode os.FileMode,
 const preflightPrefix = "store these configured credentials with `controller-setup credentials set` or `credentials generate` before installing; each must be a non-empty regular file with no group or other permissions in /etc/credstore.encrypted: "
 
 func TestVerifyStoredCredentialsAcceptsEveryStoredCredential(t *testing.T) {
-	requireLinuxSetupFilesystem(t)
 	root := t.TempDir()
 	writePreflightCredential(t, root, "alpha", 0o600, "sealed")
 	writePreflightCredential(t, root, "beta", 0o600, "sealed")
@@ -51,7 +50,6 @@ func TestVerifyStoredCredentialsAcceptsEveryStoredCredential(t *testing.T) {
 }
 
 func TestVerifyStoredCredentialsListsEveryUnusableCredential(t *testing.T) {
-	requireLinuxSetupFilesystem(t)
 	root := t.TempDir()
 	writePreflightCredential(t, root, "good", 0o600, "sealed")
 	writePreflightCredential(t, root, "empty", 0o600, "")

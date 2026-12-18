@@ -19,7 +19,7 @@ import (
 
 const (
 	childModeEnv  = "GSC_ADAPTERPROCESS_CHILD"
-	refSchema     = "urn:gameserver-controller:1.0.0:common:external-resource-ref"
+	refSchema     = "urn:gameserver-controller:0.21.0-draft:common:external-resource-ref"
 	capabilityRef = "hosting.fake.inspect"
 	instanceRef   = `{"adapter_id":"hosting.fake","environment_id":"test","resource_kind":"instance","external_id":"vm-1"}`
 )
@@ -186,17 +186,9 @@ func TestProcessFailuresAreUncertainForMutatingCalls(t *testing.T) {
 	}
 }
 
-// TestServeHidesStreamCapabilitiesWithoutStreamProfile starts a storage
-// child without stream negotiation: Serve must not advertise put, so the
-// controller never sees a streamed capability it cannot dispatch.
-func TestServeHidesStreamCapabilitiesWithoutStreamProfile(t *testing.T) {
-	process, err := startChild(t, loadSchemas(t), "storage")
-	if err != nil {
-		t.Fatal(err)
-	}
-	descriptor := process.Descriptor()
-	if len(descriptor.Capabilities) != 0 || len(descriptor.StreamTransportProfiles) != 0 {
-		t.Fatalf("stdio-only storage child advertised %+v", descriptor.Capabilities)
+func TestProcessRejectsStreamCapabilitiesWithoutStreamProfile(t *testing.T) {
+	if _, err := startChild(t, loadSchemas(t), "storage"); err == nil || !strings.Contains(err.Error(), "local-unix-stream-v1") {
+		t.Fatalf("want stream-profile rejection, got %v", err)
 	}
 }
 
@@ -282,7 +274,7 @@ func TestServeNegotiatesVersionAndRejectsStreamsAndMismatchedVersions(t *testing
 	responses := serveLines(t, scriptedFake(t, version, 0),
 		`{"jsonrpc":"2.0","id":"init0","method":"adapter.initialize","params":{"protocol_versions":["0.0.1-draft"],"controller":{"implementation_id":"test","implementation_version":"1"}}}`,
 		initializeLine(version), string(ok), string(badVersion))
-	if responses[0].Error == nil || !bytes.Contains(responses[0].Error.Data, []byte(`"code":"core.compatibility.unsupported_version"`)) {
+	if responses[0].Error == nil || !bytes.Contains(responses[0].Error.Data, []byte("adapterprocess.unsupported_protocol_version")) {
 		t.Fatalf("unsupported version not rejected: %+v", responses[0])
 	}
 	if responses[1].Error != nil || responses[2].Error != nil || !bytes.Contains(responses[2].Result, []byte("vm-1")) {

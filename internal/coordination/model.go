@@ -91,7 +91,6 @@ type Agent struct {
 	SessionID     string   `json:"sessionId,omitempty"`
 	Version       string   `json:"version,omitempty"`
 	RegisteredAt  string   `json:"registeredAt,omitempty"`
-	RetiredAt     string   `json:"retiredAt,omitempty"`
 }
 
 // AgentRegistry is .agents.json.

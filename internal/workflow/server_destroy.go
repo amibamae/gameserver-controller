@@ -18,12 +18,11 @@ const (
 	destroyVerifyInstanceStep  = "verify-instance-absence"
 )
 
-// ServerDestroyProfile contains trusted runtime and storage policy selected
-// from controller-owned deployment metadata.
+// ServerDestroyProfile contains trusted execution references selected from
+// controller-owned deployment metadata. Client parameters cannot choose the
+// unit inspected before destruction.
 type ServerDestroyProfile struct {
-	UnitRef                  json.RawMessage
-	StorageAdapterID         string
-	StorageVersioningEnabled bool
+	UnitRef json.RawMessage
 }
 
 // ServerDestroyProfileResolver resolves the exact configured runtime unit for
@@ -35,8 +34,7 @@ type ServerDestroyProfileResolver interface {
 // VerifiedServerBackup is returned only after the resolver has checked the
 // immutable manifest, every object and checksum, environment ownership, and
 // current data generation. SourceInstanceRef binds the backup to the exact
-// managed instance being destroyed. ConsistencyMode is the manifest's
-// consistency mode; only an offline backup can authorize destruction.
+// managed instance being destroyed.
 type VerifiedServerBackup struct {
 	BackupID          string
 	ServerID          string
@@ -45,7 +43,6 @@ type VerifiedServerBackup struct {
 	DataGenerationID  string
 	SourceInstanceRef json.RawMessage
 	IntegrityVerified bool
-	ConsistencyMode   string
 }
 
 // ServerDestroyBackupResolver must return a durable, integrity-verified
@@ -228,22 +225,17 @@ func (w *ServerDestroyWorkflow) verifiedBackup(ctx context.Context, server store
 	if !verifiedBackupBindsServer(backup, server, parameters) {
 		return VerifiedServerBackup{}, errors.New("verified backup does not bind the exact server, environment, storage profile, instance, and current data generation")
 	}
-	// Without an interoperable write-watermark verifier, only an offline
-	// backup proves the current data generation (lifecycle.md, data generations).
-	if backup.ConsistencyMode != "offline" {
-		return VerifiedServerBackup{}, errors.New("verified backup was not captured offline; a game-native or online snapshot cannot authorize server.destroy")
-	}
 	return backup, nil
 }
 
-// verifiedBackupBindsServer reports whether the requested backup belongs to the
-// server's configured storage profile, current data generation, and instance.
+// verifiedBackupBindsServer reports whether the resolved backup is the exact
+// verified backup for the server's current data generation and instance.
 func verifiedBackupBindsServer(backup VerifiedServerBackup, server store.LogicalServer, parameters serverDestroyParameters) bool {
 	if !backup.IntegrityVerified || backup.BackupID != parameters.VerifiedBackupID || backup.ServerID != server.ServerID {
 		return false
 	}
 	if backup.EnvironmentID != server.EnvironmentID || backup.StorageProfile != parameters.BackupProfile ||
-		backup.StorageProfile != server.StorageProfile || backup.DataGenerationID != server.DataGenerationID {
+		backup.DataGenerationID != server.DataGenerationID {
 		return false
 	}
 	return equalJSON(backup.SourceInstanceRef, server.InstanceRef)
@@ -257,11 +249,7 @@ func (w *ServerDestroyWorkflow) CheckPreconditions(ctx context.Context, operatio
 	if err != nil {
 		return err
 	}
-	resolveBackup := w.destructionBackup
-	if step.StepID == destroyVerifyInstanceStep {
-		resolveBackup = w.verifiedBackup
-	}
-	backup, err := resolveBackup(ctx, server, parameters)
+	backup, err := w.verifiedBackup(ctx, server, parameters)
 	if err != nil {
 		return err
 	}

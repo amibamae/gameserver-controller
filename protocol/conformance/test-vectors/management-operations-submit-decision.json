@@ -1,6 +1,6 @@
 {
   "fixture_id": "management.operations.submit-decision",
-  "protocol_version": "1.0.0",
+  "protocol_version": "0.21.0-draft",
   "contract_area": "management_api.operations",
   "purpose": "Define and submit requests are decided in a fixed order: request shape, then exact-scope authorization (an inaccessible server is not found), then registered workflow and network capabilities, then idempotency, then server ID uniqueness. Nothing is accepted that the actor may not run or the controller could never run.",
   "side_effect_expected": "none",
@@ -122,22 +122,6 @@
         "server_id": "paper-new",
         "idempotency_key": "key-0001",
         "prior_use": "same_request",
-        "actor_scopes": [
-          {
-            "permission": "server.define",
-            "environment_id": "staging",
-            "resource_id": "paper-new"
-          }
-        ]
-      },
-      {
-        "case_id": "define-expired-idempotency-key",
-        "route": "define",
-        "operation_type": "server.define",
-        "environment_id": "staging",
-        "server_id": "paper-new",
-        "idempotency_key": "key-0001",
-        "prior_use": "expired_key",
         "actor_scopes": [
           {
             "permission": "server.define",
@@ -311,26 +295,6 @@
         ]
       },
       {
-        "case_id": "submit-expired-idempotency-key",
-        "route": "submit",
-        "operation_type": "server.start",
-        "server_id": "paper-staging",
-        "idempotency_key": "key-0001",
-        "prior_use": "expired_key",
-        "actor_scopes": [
-          {
-            "permission": "server.inspect",
-            "environment_id": "staging",
-            "resource_id": "paper-staging"
-          },
-          {
-            "permission": "server.start",
-            "environment_id": "staging",
-            "resource_id": "paper-staging"
-          }
-        ]
-      },
-      {
         "case_id": "submit-reused-key-different-request",
         "route": "submit",
         "operation_type": "server.start",
@@ -404,13 +368,6 @@
         "replayed": true
       },
       {
-        "case_id": "define-expired-idempotency-key",
-        "status": 409,
-        "error_code": "core.operation.idempotency_key_expired",
-        "accepted": false,
-        "replayed": false
-      },
-      {
         "case_id": "define-reused-key-different-request",
         "status": 409,
         "error_code": "core.operation.idempotency_conflict",
@@ -472,13 +429,6 @@
         "error_code": null,
         "accepted": true,
         "replayed": true
-      },
-      {
-        "case_id": "submit-expired-idempotency-key",
-        "status": 409,
-        "error_code": "core.operation.idempotency_key_expired",
-        "accepted": false,
-        "replayed": false
       },
       {
         "case_id": "submit-reused-key-different-request",

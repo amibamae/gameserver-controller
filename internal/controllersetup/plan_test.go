@@ -1,7 +1,7 @@
 package controllersetup
 
 import (
-	"path"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,24 +56,6 @@ func TestBuildPlanRejectsStateDatabaseOutsidePrivateDirectory(t *testing.T) {
 	}
 }
 
-func TestBuildPlanKeepsDebianPathSyntaxOnWindowsHost(t *testing.T) {
-	value := loadExample(t)
-	layout := testLayout()
-	for _, configured := range []string{"./nested/controller.db", layout.StateDir + "/nested/controller.db"} {
-		value.Controller.StateStore.Path = configured
-		plan, err := BuildPlan(value, Host{OSReleaseID: "windows"}, layout)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if plan.TargetSupported || len(plan.Blockers) != 2 {
-			t.Fatalf("expected Linux installer to be unsupported, got %+v", plan)
-		}
-		if got, want := plan.Layout.StateDatabaseFile, layout.StateDir+"/nested/controller.db"; got != want {
-			t.Fatalf("Debian state path = %q, want %q", got, want)
-		}
-	}
-}
-
 func loadExample(t *testing.T) config.Config {
 	t.Helper()
 	value, err := config.Load(filepath.Join("..", "..", "configs", "controller.example.yaml"))
@@ -84,12 +66,12 @@ func loadExample(t *testing.T) config.Config {
 }
 
 func testLayout() Layout {
-	const root = "/tmp/controller-setup-test"
+	root := filepath.Join(string(os.PathSeparator), "tmp", "controller-setup-test")
 	return Layout{
-		ConfigFile:    path.Join(root, "controller.yaml"),
-		ServiceFile:   path.Join(root, "service.unit"),
-		BinaryFile:    path.Join(root, "controller"),
-		StateDir:      path.Join(root, "state"),
-		CredentialDir: path.Join(root, "credentials"),
+		ConfigFile:    filepath.Join(root, "controller.yaml"),
+		ServiceFile:   filepath.Join(root, "service.unit"),
+		BinaryFile:    filepath.Join(root, "controller"),
+		StateDir:      filepath.Join(root, "state"),
+		CredentialDir: filepath.Join(root, "credentials"),
 	}
 }

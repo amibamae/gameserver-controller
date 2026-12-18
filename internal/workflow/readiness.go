@@ -109,15 +109,6 @@ func buildReadinessAssertionAt(schemas schemaRuntime, operation store.OperationR
 	return encoded, nil
 }
 
-// readinessOperationTypes lists the operations whose plan ends in a game
-// readiness check that may support a readiness assertion.
-var readinessOperationTypes = map[string]bool{
-	"server.start": true, "server.provision": true, "server.restore": true, "server.recover": true,
-	// A backup that resumes a ready server ends with readiness evidence
-	// (server-backup-result requires it when final_lifecycle_state is ready).
-	"server.backup": true,
-}
-
 // validateReadinessRequest checks the arguments and that the operation may
 // carry a readiness assertion for this existing managed instance.
 func validateReadinessRequest(schemas schemaRuntime, operation store.OperationRecord, server store.LogicalServer, ttl time.Duration, now time.Time) error {
@@ -127,8 +118,8 @@ func validateReadinessRequest(schemas schemaRuntime, operation store.OperationRe
 	if now.IsZero() {
 		return errors.New("readiness assertion clock is required")
 	}
-	if !readinessOperationTypes[operation.OperationType] {
-		return errors.New("readiness assertions are only valid for start, provision, restore, recover, and backup operations")
+	if operation.OperationType != "server.start" && operation.OperationType != "server.provision" && operation.OperationType != "server.restore" {
+		return errors.New("readiness assertions are only valid for start, provision, and restore operations")
 	}
 	if operation.ProtocolVersion == "" || operation.ProtocolVersion != schemas.ProtocolVersion() {
 		return errors.New("readiness operation protocol version is not loaded by the schema registry")

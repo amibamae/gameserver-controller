@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	targetpath "path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,20 +20,12 @@ type fakeInstallerHost struct {
 	reloadErr   error
 }
 
-func (f *fakeInstallerHost) EnsureServiceAccount(_ context.Context, name, home string) (bool, error) {
+func (f *fakeInstallerHost) EnsureServiceAccount(_ context.Context, name, home string) error {
 	f.ensureCalls++
 	if name != serviceAccount || !filepath.IsAbs(home) {
-		return false, errors.New("unexpected account configuration")
+		return errors.New("unexpected account configuration")
 	}
-	return false, nil
-}
-
-func (f *fakeInstallerHost) RemoveServiceAccount(context.Context, string) error {
-	return errors.New("no service account was created")
-}
-
-func (f *fakeInstallerHost) Ownership(context.Context, string) (string, string, error) {
-	return "root", "root", nil
+	return nil
 }
 
 func (f *fakeInstallerHost) Chown(_ context.Context, path, owner, group string) error {
@@ -94,19 +85,18 @@ func TestBuildInstallBundleRendersPrivateConfigAndCredentialUnit(t *testing.T) {
 func TestBuildInstallBundleRejectsFilesInsideWritableOrCredentialDirectories(t *testing.T) {
 	value := loadExampleConfig(t)
 	layout := buildTestPlan(t, value).Layout
-	layout.BinaryFile = targetpath.Join(layout.StateDir, "controller")
+	layout.BinaryFile = filepath.Join(layout.StateDir, "controller")
 	if _, err := BuildInstallBundle(value, layout, []byte("binary")); err == nil {
 		t.Fatal("accepted a controller executable inside the service-writable state directory")
 	}
 	layout = buildTestPlan(t, value).Layout
-	layout.ConfigFile = targetpath.Join(layout.CredentialDir, "controller.yaml")
+	layout.ConfigFile = filepath.Join(layout.CredentialDir, "controller.yaml")
 	if _, err := BuildInstallBundle(value, layout, []byte("binary")); err == nil {
 		t.Fatal("accepted a configuration file inside the encrypted credential directory")
 	}
 }
 
 func TestApplyInstallBundleIsIdempotentAndDoesNotReplaceFiles(t *testing.T) {
-	requireLinuxSetupFilesystem(t)
 	value := loadExampleConfig(t)
 	layout := buildTestPlan(t, value).Layout
 	bundle, err := BuildInstallBundle(value, layout, []byte("test-controller-binary"))
@@ -121,12 +111,6 @@ func TestApplyInstallBundleIsIdempotentAndDoesNotReplaceFiles(t *testing.T) {
 	if operations.ensureCalls != 1 || operations.reloadCalls != 1 {
 		t.Fatalf("host operation counts after install: %#v", operations)
 	}
-	assertInstalledBundleFiles(t, root, bundle)
-	assertInstallBundleReapply(t, root, bundle, operations)
-}
-
-func assertInstalledBundleFiles(t *testing.T, root string, bundle InstallBundle) {
-	t.Helper()
 	for _, file := range bundle.Files {
 		path := mapRootPath(root, file.Path)
 		content, err := os.ReadFile(path)
@@ -141,10 +125,6 @@ func assertInstalledBundleFiles(t *testing.T, root string, bundle InstallBundle)
 			t.Fatalf("installed mode at %s = %v, err=%v", file.Path, info.Mode().Perm(), err)
 		}
 	}
-}
-
-func assertInstallBundleReapply(t *testing.T, root string, bundle InstallBundle, operations *fakeInstallerHost) {
-	t.Helper()
 	if err := ApplyInstallBundle(context.Background(), root, Host{OSReleaseID: "debian", Systemd: true}, bundle, operations); err != nil {
 		t.Fatalf("idempotent apply: %v", err)
 	}
@@ -161,7 +141,6 @@ func assertInstallBundleReapply(t *testing.T, root string, bundle InstallBundle,
 }
 
 func TestApplyInstallBundlePreflightsSymlinksAndRollsBackReloadFailure(t *testing.T) {
-	requireLinuxSetupFilesystem(t)
 	value := loadExampleConfig(t)
 	layout := buildTestPlan(t, value).Layout
 	bundle, err := BuildInstallBundle(value, layout, []byte("test-controller-binary"))
@@ -217,7 +196,6 @@ func TestApplyInstallBundleRejectsUnsupportedHostAndCanceledContext(t *testing.T
 }
 
 func TestApplyInstallBundleRejectsUnsafeModesBeforeHostMutation(t *testing.T) {
-	requireLinuxSetupFilesystem(t)
 	value := loadExampleConfig(t)
 	layout := buildTestPlan(t, value).Layout
 	bundle, err := BuildInstallBundle(value, layout, []byte("test-controller-binary"))
@@ -253,13 +231,23 @@ func buildTestPlan(t *testing.T, value config.Config) Plan {
 }
 
 func TestBuildInstallBundleKeepsAdapterFilesSeparate(t *testing.T) {
-	value, moved := exampleWithSeparatePaper(t)
+	value := loadExampleConfig(t)
+	var moved string
+	for i := range value.Adapters {
+		if value.Adapters[i].ID == "game.paper" {
+			value.Adapters[i].Source = "30-paper.yaml"
+			moved = value.Adapters[i].ID
+		}
+	}
+	if moved == "" {
+		t.Fatal("example config has no game.paper adapter")
+	}
 	layout := buildTestPlan(t, value).Layout
 	bundle, err := BuildInstallBundle(value, layout, []byte("test-controller-binary"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapterPath := targetpath.Join(targetpath.Dir(layout.ConfigFile), config.AdapterDirectoryName, "30-paper.yaml")
+	adapterPath := filepath.Join(filepath.Dir(layout.ConfigFile), config.AdapterDirectoryName, "30-paper.yaml")
 	files := map[string]InstallFile{}
 	for _, file := range bundle.Files {
 		files[file.Path] = file
@@ -277,54 +265,30 @@ func TestBuildInstallBundleKeepsAdapterFilesSeparate(t *testing.T) {
 			t.Fatal("the adapters.d profile was also written into the main config")
 		}
 	}
-	assertInstallBundleDirectory(t, bundle, targetpath.Dir(adapterPath))
-	assertRenderedAdapterRoundTrip(t, files[layout.ConfigFile].Content, adapterFile.Content, moved, len(value.Adapters))
-}
-
-func assertInstallBundleDirectory(t *testing.T, bundle InstallBundle, expected string) {
-	t.Helper()
+	foundDir := false
 	for _, directory := range bundle.Directories {
-		if directory.Path == expected {
-			return
-		}
+		foundDir = foundDir || directory.Path == filepath.Dir(adapterPath)
 	}
-	t.Fatalf("missing installation directory %q", expected)
-}
+	if !foundDir {
+		t.Fatal("adapters.d directory is not created")
+	}
 
-func exampleWithSeparatePaper(t *testing.T) (config.Config, string) {
-	t.Helper()
-	value := loadExampleConfig(t)
-	var moved string
-	for i := range value.Adapters {
-		if value.Adapters[i].ID == "game.paper" {
-			value.Adapters[i].Source = "30-paper.yaml"
-			moved = value.Adapters[i].ID
-		}
-	}
-	if moved == "" {
-		t.Fatal("example config has no game.paper adapter")
-	}
-	return value, moved
-}
-
-func assertRenderedAdapterRoundTrip(t *testing.T, configBytes, adapterBytes []byte, moved string, adapterCount int) {
-	t.Helper()
 	// The installed files load back to the same adapters.
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, config.AdapterDirectoryName), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "controller.yaml"), configBytes, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "controller.yaml"), files[layout.ConfigFile].Content, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, config.AdapterDirectoryName, "30-paper.yaml"), adapterBytes, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, config.AdapterDirectoryName, "30-paper.yaml"), adapterFile.Content, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	reloaded, err := config.Load(filepath.Join(dir, "controller.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reloaded.Adapters) != adapterCount || reloaded.Adapters[len(reloaded.Adapters)-1].ID != moved {
+	if len(reloaded.Adapters) != len(value.Adapters) || reloaded.Adapters[len(reloaded.Adapters)-1].ID != moved {
 		t.Fatalf("reloaded adapters = %+v", reloaded.Adapters)
 	}
 }

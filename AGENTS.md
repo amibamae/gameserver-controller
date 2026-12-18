@@ -22,6 +22,16 @@ This file is for agents that read `AGENTS.md`, such as ChatGPT Codex. Claude ses
 - Contains 177 test vector fixtures covering lifecycle, operations, adapter capabilities, proxy routing, storage security, etc.
 - No changes required to the document itself; it's a specification document
 
+### Task PR #502 (coordination retirement enforcement) - VERIFIED ✅ [COMPLETED]
+- PR https://github.com/amibamae/gameserver-controller/pull/502 
+- Head SHA: 398cf5a61748ca7589d80a6078a5f73726d72d67
+- Implementation adds AgentRetired constant and requiresAgent() validation in ownership.go
+- CLI report hides retired agents from active roster
+- **Test coverage added:** TestClaimRejectionsForRetiredAgents (20 lines) at commit 398cf5a
+- All coordination tests pass with new test included
+- Protocol check passes with 186 conformance fixtures
+- **Note:** cmd/controller-setup and internal/*/capturestage etc. fail on main - pre-existing infrastructure issues unrelated to PR #502
+
 ## Next Steps
 
 For all development tasks in this repository:

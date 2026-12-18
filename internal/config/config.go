@@ -69,12 +69,11 @@ type Environment struct {
 }
 
 type ServerProfile struct {
-	ID                string             `yaml:"id"`
-	EnvironmentID     string             `yaml:"environment_id"`
-	Adapters          ServerAdapters     `yaml:"adapters"`
-	Lifecycle         ServerLifecycle    `yaml:"lifecycle"`
-	Network           *ServerNetwork     `yaml:"network"`
-	StagingAttachment *StagingAttachment `yaml:"staging_attachment,omitempty"`
+	ID            string          `yaml:"id"`
+	EnvironmentID string          `yaml:"environment_id"`
+	Adapters      ServerAdapters  `yaml:"adapters"`
+	Lifecycle     ServerLifecycle `yaml:"lifecycle"`
+	Network       *ServerNetwork  `yaml:"network"`
 }
 
 type ServerAdapters struct {
@@ -90,7 +89,6 @@ type ServerLifecycle struct {
 	RequireVerifiedBackupBeforeDestroy bool                `yaml:"require_verified_backup_before_destroy"`
 	RequireApprovalForDestroy          bool                `yaml:"require_approval_for_destroy"`
 	Backups                            backuppolicy.Policy `yaml:"backups"`
-	Reference                          *ReferenceLifecycle `yaml:"reference,omitempty"`
 	// Scaling times scale-up and scale-down to the provider's billing
 	// increment; see internal/scalingpolicy.
 	Scaling scalingpolicy.Settings `yaml:"scaling"`

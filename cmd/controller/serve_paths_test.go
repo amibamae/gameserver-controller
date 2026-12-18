@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
@@ -63,7 +62,7 @@ func TestRunCommandLine(t *testing.T) {
 		wantStdout string
 		wantStderr string
 	}{
-		{"version", []string{"version"}, "", versionText(debug.ReadBuildInfo()), ""},
+		{"version", []string{"version"}, "", buildIdentity + "\n", ""},
 		{"no command", nil, "unsupported command", "", "usage: controller serve --config PATH"},
 		{"unknown command", []string{"start"}, "unsupported command", "", "usage: controller serve --config PATH"},
 		{"version with arguments", []string{"version", "--verbose"}, "unsupported command", "", "usage:"},

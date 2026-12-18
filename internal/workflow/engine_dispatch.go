@@ -32,27 +32,12 @@ func (e *Engine) dispatch(ctx context.Context, running store.StoredOperation, st
 	request := newInvokeRequest(running.Record, step, deadline, secretRefs, streams)
 	response, invokeErr := e.invokeStep(ctx, step.AdapterID, request, deadline, streams, capability.Mutating)
 	if invokeErr != nil {
-		if leaveInterruptedRead(ctx, running.Record, step, definition, capability) {
-			return running, ctx.Err()
-		}
 		return e.recordInvokeFailure(ctx, running, stepIndex, definition, invokeErr)
 	}
 	if code, message := e.responseProblem(response, request.ID, capability); code != "" {
 		return e.markOutcomeUnknown(running, stepIndex, reconcileRequired(code, message, running.Record.OperationID))
 	}
-	if !validReadOnlyStepResult(definition, step, capability, response) {
-		failure := protocolError("core.workflow.step_postcondition_failed", "safety_blocked", "The read-only adapter result did not confirm the step's exact postconditions.", running.Record.OperationID, false, "inspect_operation", true)
-		return e.failStep(ctx, running, stepIndex, definition, failure)
-	}
 	return e.applyAdapterResult(ctx, running, stepIndex, definition, response)
-}
-
-func validReadOnlyStepResult(definition Definition, step store.OperationStep, capability adapter.Capability, response adapter.InvokeResponse) bool {
-	validator, ok := definition.(ReadOnlyStepResultValidator)
-	if !ok || capability.Mutating {
-		return true
-	}
-	return validator.ValidateReadOnlyStepResult(step, response.Result) == nil
 }
 
 // dispatchRefusal names why a step was stopped before its adapter call.
@@ -186,14 +171,8 @@ func responseAnswers(response adapter.InvokeResponse, requestID string) bool {
 }
 
 // applyAdapterResult records a valid response: the step's external
-// reference, then its completion, wait or unknown outcome. An unknown
-// outcome whose envelope and capability output name different references is
-// untrusted and goes to operator review.
+// reference, then its completion, wait or unknown outcome.
 func (e *Engine) applyAdapterResult(ctx context.Context, running store.StoredOperation, stepIndex int, definition Definition, response adapter.InvokeResponse) (store.StoredOperation, error) {
-	response, consistent := normalizeUnknownReference(response)
-	if !consistent {
-		return e.suspend(running, "core.adapter.reference_conflict", "The adapter envelope and capability output named different reconciliation references.")
-	}
 	updated := running.Record
 	updated.Error = nil
 	updated.CurrentStepID = nil

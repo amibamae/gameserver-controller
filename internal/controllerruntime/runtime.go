@@ -20,6 +20,11 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/workflow"
 )
 
+// RegisteredOperationTypes lists the workflows this runtime can execute.
+// Other lifecycle workflows need hosting, execution, and game adapters that
+// do not exist yet; their operations are not run.
+var RegisteredOperationTypes = []string{"server.define"}
+
 // Options carries process-level inputs that are not part of the config file.
 type Options struct {
 	// CredentialDirectory is systemd's CREDENTIALS_DIRECTORY. It is required
@@ -31,14 +36,12 @@ type Options struct {
 
 // Runtime owns the services built from configuration. Close releases them.
 type Runtime struct {
-	definitions       *workflow.Definitions
-	referenceProfiles *referenceProfiles
-	Store             *store.BoltStore
-	Schemas           *schemaregistry.Registry
-	Registry          *adapter.Registry
-	Engine            *workflow.Engine
-	processes         []*adapterprocess.Process
-	adapters          []string
+	Store     *store.BoltStore
+	Schemas   *schemaregistry.Registry
+	Registry  *adapter.Registry
+	Engine    *workflow.Engine
+	processes []*adapterprocess.Process
+	adapters  []string
 	// unreachableProxies are Velocity adapters whose bridge did not answer at
 	// startup. They are registered, but every proxy call is refused until the
 	// bridge passes its identity check.
@@ -96,10 +99,13 @@ func Validate(value config.Config) error {
 	return nil
 }
 
-// Build loads schemas, opens the store, and verifies retained idempotency key
-// versions before it starts adapters or recovers work (see runtimeBuildSteps).
-// It closes the resources it already built after any failure. Recovery marks
-// interrupted steps outcome_unknown without calling adapters.
+// Build composes the runtime: schemas, store, adapter registry, monitoring
+// policy, adapters (creating the credential resolver when one first needs
+// it), workflow definitions, engine, recovery, and the idempotency keyring,
+// in that order (see runtimeBuildSteps). On any failure it closes what it
+// already built. Startup recovery marks steps left running by a previous
+// process as outcome_unknown; it makes no adapter calls. A recovery failure
+// stops startup, because serving with unrecoverable durable state is unsafe.
 func Build(ctx context.Context, value config.Config, configPath string, options Options) (*Runtime, error) {
 	if ctx == nil || options.ControllerVersion == "" {
 		return nil, errors.New("context and controller version are required")

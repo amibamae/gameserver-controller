@@ -105,11 +105,9 @@ func writeConfigDir(t *testing.T, files map[string]string) string {
 		}
 	}
 	for name, content := range files {
-		profile := filepath.Join(dir, AdapterDirectoryName, name)
-		if err := os.WriteFile(profile, []byte(content), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, AdapterDirectoryName, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		setAdapterFixtureAccess(t, profile, false)
 	}
 	return path
 }
@@ -142,12 +140,6 @@ func TestLoadAddsOneAdapterPerFile(t *testing.T) {
 }
 
 func TestLoadRejectsUnsafeAdapterFiles(t *testing.T) {
-	runInvalidAdapterDocumentCases(t)
-	runUnsafeAdapterFileCases(t)
-}
-
-func runInvalidAdapterDocumentCases(t *testing.T) {
-	t.Helper()
 	t.Run("duplicate id", func(t *testing.T) {
 		path := writeConfigDir(t, map[string]string{"a.yaml": paperFile, "b.yaml": paperFile})
 		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "duplicate adapter ID: game.paper") {
@@ -166,13 +158,11 @@ func runInvalidAdapterDocumentCases(t *testing.T) {
 			t.Fatalf("Load = %v", err)
 		}
 	})
-}
-
-func runUnsafeAdapterFileCases(t *testing.T) {
-	t.Helper()
 	t.Run("group writable", func(t *testing.T) {
 		path := writeConfigDir(t, map[string]string{"a.yaml": paperFile})
-		setAdapterFixtureAccess(t, filepath.Join(filepath.Dir(path), AdapterDirectoryName, "a.yaml"), true)
+		if err := os.Chmod(filepath.Join(filepath.Dir(path), AdapterDirectoryName, "a.yaml"), 0o660); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "writable by group or others") {
 			t.Fatalf("Load = %v", err)
 		}
@@ -196,7 +186,9 @@ func runUnsafeAdapterFileCases(t *testing.T) {
 	})
 	t.Run("reads every file before decoding", func(t *testing.T) {
 		path := writeConfigDir(t, map[string]string{"a.yaml": "not: [valid\n", "b.yaml": paperFile})
-		setAdapterFixtureAccess(t, filepath.Join(filepath.Dir(path), AdapterDirectoryName, "b.yaml"), true)
+		if err := os.Chmod(filepath.Join(filepath.Dir(path), AdapterDirectoryName, "b.yaml"), 0o660); err != nil {
+			t.Fatal(err)
+		}
 		_, err := Load(path)
 		if err == nil || !strings.Contains(err.Error(), "b.yaml: must not be writable") {
 			t.Fatalf("Load = %v, want later file read error to precede earlier decode error", err)

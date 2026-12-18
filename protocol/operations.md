@@ -1,6 +1,6 @@
 # Durable Operation Protocol
 
-**Status:** Protocol `1.0.0` release candidate. These operation rules are language-neutral. The schema package and RPC and management bindings specify the corresponding messages.
+**Status:** Draft, version 0.21.0-draft. These operation rules remain language-neutral. The Go operation store and durable acceptance path exist; full workflow dispatch and reconciliation are still unimplemented. Schemas and RPC/management bindings are published separately.
 
 The controller, adapters, CLI, and future management clients share these rules. Implementations in every language MUST preserve the behavior defined here.
 
@@ -179,7 +179,7 @@ The controller MUST determine whether cancellation is safe for the current opera
 
 When cancellation is requested, status becomes `cancellation_requested` while the controller evaluates and applies the operation-specific rules. It becomes `cancelled` only after the controller confirms that no further work will be performed by that operation and records any remaining external state. If the external outcome is uncertain, the operation enters `reconciling` or `needs_operator`, not `cancelled`. In particular, if a mutating call may have been dispatched but its response is missing, the controller MUST keep the operation non-terminal in `reconciling` (or `needs_operator` when reconciliation is unavailable), preserve the step intent and any resource lock, and reconcile before retrying or ending cancellation. If durable state proves the step was never dispatched and no external effect is possible, the controller MAY cancel it without a provider call.
 
-The protocol MUST define cancellation behavior and any point of no return for each operation type. Implementations MUST NOT promise that all operations are cancellable. Protocol 1.0.0 does not yet define them for any operation type. Until it does, a controller does not support cancellation and answers a cancel request with 501 `core.api.not_implemented` ([management API overview section 3](management-api/overview.md#3-initial-endpoints)).
+The protocol MUST define cancellation behavior and any point of no return for each operation type. Implementations MUST NOT promise that all operations are cancellable.
 
 ## 10. Recovery and reconciliation
 
@@ -234,15 +234,13 @@ The terminal operation record carries its final status and `completed_at` timest
 - Related audit event IDs.
 - A `partial` flag indicating whether only part of the requested outcome was achieved.
 
-The immutable request snapshot's `operation_type` MUST match the enclosing operation. Each result identifies its `operation_type`, which MUST also match the enclosing operation, including partial results on failed or cancelled operations. Successful definition, provisioning, start, stop, backup, restore, and destruction results MUST include `operation_data` validated against the corresponding registered result schema: [define](schemas/operations/server-define-result.schema.json), [provision](schemas/operations/server-provision-result.schema.json), [start](schemas/operations/server-start-result.schema.json), [stop](schemas/operations/server-stop-result.schema.json), [backup](schemas/operations/server-backup-result.schema.json), [restore](schemas/operations/server-restore-result.schema.json), or [destroy](schemas/operations/server-destroy-result.schema.json). These schemas add operation-specific facts while preserving the canonical result envelope. A controller that offers the optional `server.recover` operation MUST likewise validate its successful result against [recover](schemas/operations/server-recover-result.schema.json).
+The immutable request snapshot's `operation_type` MUST match the enclosing operation. Each result identifies its `operation_type`, which MUST also match the enclosing operation, including partial results on failed or cancelled operations. Successful definition, provisioning, start, stop, backup, restore, and destruction results MUST include `operation_data` validated against the corresponding registered result schema: [define](schemas/operations/server-define-result.schema.json), [provision](schemas/operations/server-provision-result.schema.json), [start](schemas/operations/server-start-result.schema.json), [stop](schemas/operations/server-stop-result.schema.json), [backup](schemas/operations/server-backup-result.schema.json), [restore](schemas/operations/server-restore-result.schema.json), or [destroy](schemas/operations/server-destroy-result.schema.json). These schemas add operation-specific facts while preserving the canonical result envelope.
 
 A failed operation MUST include a structured operation-level `error`. When known side effects or partial completion exist, the operation SHOULD also retain a result with `partial: true`. A successful operation MUST include a result and completion timestamp. A cancelled operation MUST include a completion timestamp and preserve any known external state.
 
-The canonical [operation.schema.json](schemas/operations/operation.schema.json) requires the trusted `actor_id` and immutable `request_snapshot`. The snapshot MUST contain validated request parameters and secret references only; resolved secret values MUST NOT be stored. A request fingerprint MAY be stored to support deterministic duplicate-request checks. When an implementation runs from an untagged source tree, it SHOULD preserve the exact source/specification revision in protected operation metadata; a released implementation SHOULD populate `schema_package_revision` with the immutable package/tag identity.
+The canonical [operation.schema.json](schemas/operations/operation.schema.json) requires the trusted `actor_id` and immutable `request_snapshot`. The snapshot MUST contain validated request parameters and secret references only; resolved secret values MUST NOT be stored. A request fingerprint MAY be stored to support deterministic duplicate-request checks. When an implementation runs from an untagged draft, it SHOULD preserve the exact source/specification revision in protected operation metadata; a released implementation SHOULD populate `schema_package_revision` with the immutable package/tag identity.
 
 An adapter step MAY include immutable `input_bindings` when its complete input depends on output from an earlier step. Each binding names a target JSON Pointer in the step's input template, a prior `source_step_id`, and a source JSON Pointer in that step's schema-validated output. Sources MUST be earlier steps in the same operation and MUST have succeeded. Target fields MUST be absent from the template, and target paths MUST NOT overlap. Before dispatch, the controller MUST resolve every binding, validate the fully materialized input against the exact recorded capability input schema, and persist that input as `resolved_input`. This persistence MUST happen before the step enters `running` or any adapter call. The resolved input MUST remain immutable across retries, reconciliation, and restart recovery. If resolution or schema validation fails, the controller MUST NOT dispatch the step and MUST suspend the operation for safe handling.
-
-A step may declare up to 257 input bindings. This allows backup validation to bind preparation evidence and four object fields for each of the 64 streams permitted in one invocation. A target pointer may address an absent member of an object inside an existing array. It cannot replace or append an array element.
 
 For `failed` or `needs_operator` operations, the record MUST preserve known side effects and partial completion. For example, if provisioning created a VM but game preparation failed, the operation record MUST retain the VM reference and its observed state.
 
@@ -282,7 +280,7 @@ Audit data MUST be protected from unauthorized modification and MUST redact secr
 
 ## 15. Legal operation status transitions
 
-The following transitions are permitted for the operation status values in Protocol 1.0.0. Any unlisted transition MUST be rejected.
+The following transitions are permitted for the operation status values in this draft. Any unlisted transition MUST be rejected.
 
 | From | To | Rule |
 |---|---|---|
@@ -361,7 +359,7 @@ This is the required pattern for any mutating external call whose result may be 
 - **Locks and recovery:** Durable operation-owned locks survive controller restart and are restored before conflicting dispatch. A conflicting request is rejected with `core.operation.conflict` unless an explicit durable queue policy is declared. Worker failure or elapsed time alone does not release a lock. Unresolved external effects keep the lock until reconciled and the operation is terminal. Multi-resource locks use a stable documented order. Storage mechanism is out of scope.
 - **Acceptance:** The initial management HTTP binding accepts mutating requests asynchronously and returns `202 Accepted` only after durable commit. An adapter RPC call is request-response at the transport layer; an adapter result of `accepted` means provider work is pending and does not mean the durable management operation is complete.
 
-These operation decisions apply to Protocol 1.0.0. Transport-specific bindings MUST preserve them.
+These choices close the operation decisions for the draft. Transport-specific bindings MUST preserve them.
 
 ## Related specifications
 

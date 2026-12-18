@@ -16,7 +16,7 @@ import (
 
 const (
 	destroyTestBackupID   = "backup-destroy-test-001"
-	destroyTestProfile    = "test-storage" // selected by seedStoppedStartTestServer
+	destroyTestProfile    = "wasabi-test"
 	destroyTestApproval   = "approval-destroy-test-001"
 	destroyTestGeneration = "generation-destroy-test-001"
 )
@@ -67,7 +67,7 @@ func newServerDestroyFixture(t *testing.T) serverDestroyFixture {
 	backups := &staticDestroyBackupResolver{backup: VerifiedServerBackup{
 		BackupID: destroyTestBackupID, ServerID: startTestServerID, EnvironmentID: startTestEnvID,
 		StorageProfile: destroyTestProfile, DataGenerationID: destroyTestGeneration,
-		SourceInstanceRef: json.RawMessage(startTestInstance), IntegrityVerified: true, ConsistencyMode: "offline",
+		SourceInstanceRef: json.RawMessage(startTestInstance), IntegrityVerified: true,
 	}}
 	authorizer := &testServerDestroyAuthorizer{}
 	workflow, err := NewServerDestroyWorkflow(base.store, base.registry, base.schemas, profiles, backups, authorizer)
@@ -91,12 +91,6 @@ func newServerDestroyFixture(t *testing.T) serverDestroyFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := newDestroyTestEngine(t, base, workflow)
-	return serverDestroyFixture{base: base, workflow: workflow, engine: engine, operation: accepted, backups: backups, authorizer: authorizer}
-}
-
-func newDestroyTestEngine(t *testing.T, base serverStartFixture, workflow *ServerDestroyWorkflow) *Engine {
-	t.Helper()
 	definitions := NewDefinitions()
 	if err := definitions.Register("server.destroy", workflow); err != nil {
 		t.Fatal(err)
@@ -105,7 +99,7 @@ func newDestroyTestEngine(t *testing.T, base serverStartFixture, workflow *Serve
 	if err != nil {
 		t.Fatal(err)
 	}
-	return engine
+	return serverDestroyFixture{base: base, workflow: workflow, engine: engine, operation: accepted, backups: backups, authorizer: authorizer}
 }
 
 func TestServerDestroyRequiresVerifiedCurrentBackupAndApproval(t *testing.T) {
@@ -292,7 +286,7 @@ func instanceInspectionOutput(instanceRef json.RawMessage, state string, observe
 
 func seedKnownDestroyGeneration(operationStore *store.BoltStore, protocolVersion string) error {
 	operation := store.OperationRecord{
-		OperationID: destroyTestBackupID, OperationType: "server.backup", ProtocolVersion: protocolVersion,
+		OperationID: "destroy-test-generation", OperationType: "server.backup", ProtocolVersion: protocolVersion,
 		Target:  store.OperationTarget{ServerID: startTestServerID, EnvironmentID: startTestEnvID, InstanceRef: json.RawMessage(startTestInstance)},
 		ActorID: "operator-1", IdempotencyKey: "destroy-test-generation-key", RequestFingerprint: "sha256:" + strings.Repeat("e", 64),
 		RequestSnapshot: store.RequestSnapshot{OperationType: "server.backup", Parameters: json.RawMessage(`{}`)},

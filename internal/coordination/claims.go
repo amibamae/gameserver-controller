@@ -95,8 +95,11 @@ func (s *State) DependencyWarnings(t *Task) []string {
 // to another registered agent that holds no other task.
 func Handoff(agent, task, to, reason string) Mutation {
 	return func(st *State, now time.Time) (Outcome, error) {
-		_, t, err := liveClaim(st, agent, task, now)
+		t, err := st.requireTask(task)
 		if err != nil {
+			return Outcome{}, err
+		}
+		if err := requireLiveOwner(t, agent, now); err != nil {
 			return Outcome{}, err
 		}
 		if to == agent {

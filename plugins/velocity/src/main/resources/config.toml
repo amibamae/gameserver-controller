@@ -45,9 +45,9 @@ auto-move-interval-seconds = 5
 # Reject start-up when the token file is readable by group or others.
 # Disable to read a token from a file that cannot be made owner-only.
 enforce-token-permissions = true
-# Reject non-loopback binds by default. For off-host access, bind to a private
-# address and set this to false. Mutual TLS remains mandatory, and the
-# firewall must restrict both address families to the authorized controller.
+# Reject start-up when bridge.bind is not a loopback address. Disable to
+# expose the bridge API on a non-loopback address; firewall the port to the
+# controller host if you do.
 enforce-loopback-bind = true
 # Reject start-up when routing.fallback names a server that is not already
 # in velocity.toml. Off by default because the controller registers managed
@@ -63,8 +63,10 @@ enforce-fallback = false
 # at startup and refuses to start the bridge if they cannot be loaded.
 # Restart the proxy after rotating the certificates or key.
 [tls]
-# Terminate TLS on the bridge port. Disabling TLS is supported only on
-# loopback, where the bearer token is still required.
+# Terminate TLS on the bridge port. Setting this to false disables the TLS
+# layer entirely and logs a warning at start-up; the bearer token still
+# applies. Keep it true unless you can firewall the port to the controller
+# host and accept the loss of certificate checking.
 enabled = true
 # Absolute path to the server certificate (PEM). A public CA certificate
 # (e.g. Let's Encrypt) or a manual one both work.

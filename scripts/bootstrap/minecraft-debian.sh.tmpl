@@ -476,14 +476,46 @@ EOF_RESTORE
 
 chmod 0755 /usr/local/sbin/minecraft-restore.sh
 
-section "Disabling legacy Wasabi mirroring"
+section "Creating Wasabi sync script"
 
 cat > /usr/local/sbin/minecraft-sync.sh <<'EOF_SYNC'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-echo "ERROR: in-place Wasabi mirroring is disabled. Submit a versioned backup for controller verification." >&2
-exit 1
+MINECRAFT_DIR="/opt/minecraft/vanilla_no_grief"
+RCLONE_CONFIG="/root/.config/rclone/rclone.conf"
+WASABI_REMOTE="wasabi:@@WASABI_REMOTE_PATH@@"
+RESTORE_MARKER="/var/lib/minecraft-bootstrap/restore-complete"
+
+# rclone sync deletes Wasabi files that are missing locally. Until the
+# restore has completed, the local copy is empty or partial.
+if [[ ! -f "$RESTORE_MARKER" ]]; then
+    echo "ERROR: the Wasabi restore has not completed on this VM." >&2
+    echo "Synchronizing now would replace the Wasabi copy with incomplete local data." >&2
+    exit 1
+fi
+
+echo "Checking Minecraft service state..."
+
+if systemctl is-active --quiet minecraft-vanilla.service; then
+    echo "ERROR: minecraft-vanilla.service is still active." >&2
+    echo "Stop Minecraft before synchronizing to Wasabi." >&2
+    exit 1
+fi
+
+[[ -d "$MINECRAFT_DIR" ]]
+[[ -s "$RCLONE_CONFIG" ]]
+
+echo "Testing Wasabi configuration..."
+rclone lsd     --config "$RCLONE_CONFIG"     $WASABI_REMOTE     >/dev/null
+
+echo "Synchronizing Minecraft data to Wasabi..."
+rclone sync     --config "$RCLONE_CONFIG"     "$MINECRAFT_DIR/"     "$WASABI_REMOTE/"     --checksum
+
+echo "Verifying Wasabi synchronization..."
+rclone check     --config "$RCLONE_CONFIG"     "$MINECRAFT_DIR/"     "$WASABI_REMOTE/"     --checksum
+
+echo "Wasabi synchronization completed and verified successfully."
 EOF_SYNC
 
 chmod 0755 /usr/local/sbin/minecraft-sync.sh
@@ -657,6 +689,7 @@ minecraft-admin ALL=(root) NOPASSWD: /usr/bin/systemctl is-active minecraft-vani
 minecraft-admin ALL=(root) NOPASSWD: /usr/bin/systemctl start minecraft-restore.service
 minecraft-admin ALL=(root) NOPASSWD: /usr/bin/systemctl status minecraft-restore.service
 minecraft-admin ALL=(root) NOPASSWD: /usr/bin/systemctl is-active minecraft-restore.service
+minecraft-admin ALL=(root) NOPASSWD: /usr/local/sbin/minecraft-sync.sh
 EOF_SUDO
 
 chmod 0440 /etc/sudoers.d/minecraft-admin
@@ -763,10 +796,10 @@ section "BOOTSTRAP COMPLETE"
 echo "The VM is intentionally NOT running Minecraft yet."
 echo "Next steps (gsc-pilot handoff does steps 1-5):"
 echo "1. Verify this VM by its single-use host key and swap it for a new one."
-echo "2. Transfer the read-only Wasabi bootstrap seed config to the pinned host key only."
+echo "2. Transfer the Vultr-only Wasabi rclone config to the pinned host key only."
 echo "3. Run the security finalizer."
 echo "4. Run the rclone installer; it will automatically start the Wasabi restore."
 echo "5. Wait for minecraft-restore.service to complete successfully."
 echo "6. Start Minecraft with: sudo -n /usr/bin/systemctl start minecraft-vanilla.service"
 echo "7. Verify Paper reaches Done."
-echo "8. Use a controller-managed verified backup or submit an isolated versioned backup for supervised promotion."
+echo "8. After gameplay, stop Minecraft and run: sudo -n /usr/local/sbin/minecraft-sync.sh"

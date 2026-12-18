@@ -23,7 +23,6 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/managementauth"
 	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
 	"github.com/amibamae/gameserver-controller/internal/store"
-	"github.com/amibamae/gameserver-controller/internal/workflow"
 )
 
 // Repository is the read side of the state store the routes use.
@@ -36,7 +35,7 @@ type Repository interface {
 // implemented by *controllerruntime.Runtime.
 type Controller interface {
 	Accept(ctx context.Context, principal authkey.Principal, idempotencyKey string, record store.OperationRecord) (store.StoredOperation, bool, error)
-	SupportsServerOperation(operationType, serverID, environmentID string) bool
+	SupportsOperation(operationType string) bool
 	CheckNetwork(serverID string) error
 	Descriptors() []adapter.Descriptor
 }
@@ -153,7 +152,7 @@ func (a *api) getServer(w http.ResponseWriter, r *http.Request) {
 	server, found, err := a.findServer(principal, r.PathValue("server_id"))
 	switch {
 	case err != nil:
-		writeStoreProblem(w, err)
+		writeProblem(w, http.StatusInternalServerError, "Internal Server Error")
 	case !found:
 		writeProblem(w, http.StatusNotFound, "Not Found")
 	default:
@@ -200,10 +199,14 @@ func (a *api) listServers(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	environment := query.Get("environment_id")
-	limit, validLimit := listLimit(query.Get("limit"))
-	if !validLimit {
-		writeProtocolProblem(w, http.StatusBadRequest, "Bad Request", problemInvalidRequest)
-		return
+	limit := 50
+	if text := query.Get("limit"); text != "" {
+		value, err := strconv.Atoi(text)
+		if err != nil || value < 1 || value > 200 {
+			writeProtocolProblem(w, http.StatusBadRequest, "Bad Request", problemInvalidRequest)
+			return
+		}
+		limit = value
 	}
 	after := ""
 	if text := query.Get("cursor"); text != "" {
@@ -216,38 +219,9 @@ func (a *api) listServers(w http.ResponseWriter, r *http.Request) {
 	}
 	servers, err := a.config.Store.ListLogicalServers()
 	if err != nil {
-		writeStoreProblem(w, err)
+		writeProblem(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
-	visible := visibleServers(servers, principal, environment, after)
-	items := []any{}
-	for i := 0; i < len(visible) && i < limit; i++ {
-		items = append(items, serverView(visible[i]))
-	}
-	page := map[string]any{"items": items}
-	if len(visible) > limit {
-		page["next_cursor"] = a.encodeCursor(cursor{Actor: principal.ActorID, Environment: environment, After: visible[limit-1].ServerID})
-	}
-	writeJSON(w, http.StatusOK, page)
-}
-
-// listLimit parses a list page size: 50 when text is empty, otherwise an
-// integer from 1 to 200.
-func listLimit(text string) (int, bool) {
-	if text == "" {
-		return 50, true
-	}
-	value, err := strconv.Atoi(text)
-	if err != nil || value < 1 || value > 200 {
-		return 0, false
-	}
-	return value, true
-}
-
-// visibleServers returns, sorted by server ID, the servers after the cursor
-// position that match the environment filter (empty matches every
-// environment) and that the principal may inspect.
-func visibleServers(servers []store.StoredLogicalServer, principal authkey.Principal, environment, after string) []store.LogicalServer {
 	var visible []store.LogicalServer
 	for _, server := range servers {
 		record := server.Record
@@ -257,7 +231,15 @@ func visibleServers(servers []store.StoredLogicalServer, principal authkey.Princ
 		}
 	}
 	sort.Slice(visible, func(i, j int) bool { return visible[i].ServerID < visible[j].ServerID })
-	return visible
+	items := []any{}
+	for i := 0; i < len(visible) && i < limit; i++ {
+		items = append(items, serverView(visible[i]))
+	}
+	page := map[string]any{"items": items}
+	if len(visible) > limit {
+		page["next_cursor"] = a.encodeCursor(cursor{Actor: principal.ActorID, Environment: environment, After: visible[limit-1].ServerID})
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 // operationRequest is the body of define and submit requests.
@@ -277,11 +259,6 @@ func readOperationRequest(r *http.Request) (operationRequest, bool) {
 		return operationRequest{}, false
 	}
 	return request, true
-}
-
-func readServerAction(r *http.Request) (operationRequest, bool) {
-	request, valid := readOperationRequest(r)
-	return request, valid && request.OperationType != "server.define" && strings.HasPrefix(request.OperationType, "server.")
 }
 
 func idempotencyKey(r *http.Request) (string, bool) {
@@ -331,15 +308,15 @@ func (a *api) submitOperation(w http.ResponseWriter, r *http.Request) {
 	}
 	server, found, err := a.findServer(principal, r.PathValue("server_id"))
 	if err != nil {
-		writeStoreProblem(w, err)
+		writeProblem(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 	if !found {
 		writeProblem(w, http.StatusNotFound, "Not Found")
 		return
 	}
-	request, validBody := readServerAction(r)
-	if !validBody {
+	request, validBody := readOperationRequest(r)
+	if !validBody || request.OperationType == "server.define" || !strings.HasPrefix(request.OperationType, "server.") {
 		writeProtocolProblem(w, http.StatusBadRequest, "Bad Request", problemInvalidRequest)
 		return
 	}
@@ -347,7 +324,7 @@ func (a *api) submitOperation(w http.ResponseWriter, r *http.Request) {
 		writeProtocolProblem(w, http.StatusForbidden, "Forbidden", problemDenied)
 		return
 	}
-	if !a.config.Controller.SupportsServerOperation(request.OperationType, server.ServerID, server.EnvironmentID) {
+	if !a.config.Controller.SupportsOperation(request.OperationType) {
 		writeProtocolProblem(w, http.StatusUnprocessableEntity, "Unprocessable Content", problemUnsupported)
 		return
 	}
@@ -382,13 +359,11 @@ func (a *api) accept(w http.ResponseWriter, r *http.Request, principal authkey.P
 		writeProtocolProblem(w, http.StatusConflict, "Conflict", problemIdempotency)
 	case errors.Is(err, store.ErrIdempotencyExpired):
 		writeProtocolProblem(w, http.StatusConflict, "Conflict", problemIdempotencyExpired)
-	case errors.Is(err, store.ErrLogicalServerAlreadyExists),
-		errors.Is(err, store.ErrResourceConflict),
-		errors.Is(err, workflow.ErrLifecycleConflict):
+	case errors.Is(err, store.ErrLogicalServerAlreadyExists), errors.Is(err, store.ErrResourceConflict):
 		writeProtocolProblem(w, http.StatusConflict, "Conflict", problemConflict)
 	case errors.Is(err, store.ErrLogicalServerNotFound):
 		writeProblem(w, http.StatusNotFound, "Not Found")
 	default:
-		writeStoreProblem(w, err)
+		writeProblem(w, http.StatusInternalServerError, "Internal Server Error")
 	}
 }

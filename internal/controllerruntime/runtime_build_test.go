@@ -160,7 +160,7 @@ func runtimeR6AcceptDefine(t *testing.T, operations *store.BoltStore, protocolVe
 	record := store.OperationRecord{OperationID: "define-operation", OperationType: "server.define", ProtocolVersion: protocolVersion,
 		Target: store.OperationTarget{ServerID: "server-define", EnvironmentID: "staging"}, ActorID: "operator-1", IdempotencyKey: "define-key",
 		RequestFingerprint: "sha256:" + strings.Repeat("a", 64), RequestSnapshot: store.RequestSnapshot{OperationType: "server.define", Parameters: parameters}}
-	proof := store.IdempotencyProof{ActiveKeyVersion: "v1", Candidates: []store.IdempotencyVerifier{{KeyVersion: "v1",
+	proof := store.IdempotencyProof{ActiveKeyVersion: "test-v1", Candidates: []store.IdempotencyVerifier{{KeyVersion: "test-v1",
 		Digest: bytes.Repeat([]byte{1}, 32), BindingDigest: bytes.Repeat([]byte{2}, 32)}}}
 	if _, _, err := operations.AcceptOperation(record, proof, []string{store.LogicalServerLockScope("staging", "server-define")}); err != nil {
 		t.Fatal(err)
@@ -229,16 +229,7 @@ func TestRuntimeR6BuildStoreFailureStartsNoAdapter(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime, err := f.build(t, value, f.credentials)
-	if runtime != nil {
-		t.Fatal("a failed build returned a runtime")
-	}
-	var pathErr *os.PathError
-	if !errors.As(err, &pathErr) || !strings.HasPrefix(err.Error(), "create operation store directory: ") {
-		t.Fatalf("Build error = %v, want a wrapped operation-store directory error", err)
-	}
-	if pathErr.Op != "mkdir" || pathErr.Path != blocker {
-		t.Fatalf("Build error = %v, want mkdir failure at %q", pathErr, blocker)
-	}
+	runtimeR6AssertBuildError(t, runtime, err, "create operation store directory: mkdir "+blocker+": not a directory")
 	if exits := runtimeR6Exits(t, f); exits != "" {
 		t.Fatalf("processes ran before the store opened: %q", exits)
 	}
@@ -283,11 +274,13 @@ func TestRuntimeR6BuildFailuresReleaseEverythingBuilt(t *testing.T) {
 			mutate:      runtimeR6IdempotencyKeys,
 			credentials: func(f fixture) string { return filepath.Join(f.dir, "absent") },
 			want:        "controller.idempotency_keys need systemd credentials: systemd credential directory is unavailable",
+			exits:       "execution.local\n",
 		},
 		"idempotency key credential missing": {
 			processes: []runtimeR6Process{local},
 			mutate:    runtimeR6IdempotencyKeys,
 			want:      "idempotency key v1 is unavailable",
+			exits:     "execution.local\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -314,8 +307,6 @@ func TestRuntimeR6BuildRecoveryFailureReleasesTheStore(t *testing.T) {
 	f := newFixture(t)
 	value := f.load(t, runtimeR6ConfigText(f, runtimeR6ExitLog(f)))
 	runtimeR6SeedOperation(t, f)
-	runtimeR6IdempotencyKeys(&value)
-	writeStartupKey(t, f, "v1")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	runtime, err := Build(ctx, value, f.configPath, Options{CredentialDirectory: f.credentials, ControllerVersion: "test-build"})

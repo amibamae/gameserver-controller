@@ -1,6 +1,6 @@
 {
   "fixture_id": "management.pagination.cursor-scope",
-  "protocol_version": "1.0.0",
+  "protocol_version": "0.21.0-draft",
   "contract": "management_api.pagination",
   "input": {
     "cursor": {

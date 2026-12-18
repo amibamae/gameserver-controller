@@ -99,19 +99,9 @@ func setupR3Err(err error) string {
 // setupR3CmdHost records installer host operations.
 type setupR3CmdHost struct{ calls []string }
 
-func (h *setupR3CmdHost) EnsureServiceAccount(_ context.Context, name, home string) (bool, error) {
+func (h *setupR3CmdHost) EnsureServiceAccount(_ context.Context, name, home string) error {
 	h.calls = append(h.calls, "ensure "+name+" "+home)
-	return false, nil
-}
-
-func (h *setupR3CmdHost) RemoveServiceAccount(_ context.Context, name string) error {
-	h.calls = append(h.calls, "remove account "+name)
 	return nil
-}
-
-func (h *setupR3CmdHost) Ownership(_ context.Context, path string) (string, string, error) {
-	h.calls = append(h.calls, "ownership "+filepath.Base(path))
-	return "root", "root", nil
 }
 
 func (h *setupR3CmdHost) Chown(_ context.Context, path, owner, group string) error {
@@ -276,7 +266,6 @@ func TestSetupR3LoadControllerBinaryBuildChecks(t *testing.T) {
 }
 
 func TestSetupR3ApplyInstallOutcomes(t *testing.T) {
-	requireLinuxSetupFilesystem(t)
 	binary := setupR3Build(t, "./cmd/controller", "linux")
 	example := setupR3ExampleConfig(t)
 	args := []string{"--config", example, "--binary", binary, "--confirm", "INSTALL-GAMESERVER-CONTROLLER"}
@@ -321,7 +310,6 @@ func TestSetupR3DefaultLayout(t *testing.T) {
 }
 
 func TestSetupR3InspectHostMatchesThisMachine(t *testing.T) {
-	requireLinuxSetupFilesystem(t)
 	host := inspectHost()
 	_, err := os.Stat("/run/systemd/system")
 	if host.Systemd != (err == nil) {
@@ -342,7 +330,6 @@ func TestSetupR3InspectHostMatchesThisMachine(t *testing.T) {
 }
 
 func TestSetupR3RunDispatch(t *testing.T) {
-	requireLinuxSetupFilesystem(t)
 	type result struct{ err, stdout, stderr string }
 	tests := []struct {
 		name string
@@ -418,7 +405,6 @@ func TestSetupR3MainExitBogus(t *testing.T) {
 }
 
 func TestSetupR3MainExitApply(t *testing.T) {
-	requireLinuxSetupFilesystem(t)
 	code, stdout, stderr := setupR3RunMain(t, "apply")
 	if code != 1 || stdout != "" || stderr != "error: apply requires --config and --binary\n" {
 		t.Fatalf("apply: code=%d stdout=%q stderr=%q", code, stdout, stderr)
@@ -426,7 +412,6 @@ func TestSetupR3MainExitApply(t *testing.T) {
 }
 
 func TestSetupR3MainExitHelp(t *testing.T) {
-	requireLinuxSetupFilesystem(t)
 	code, stdout, stderr := setupR3RunMain(t, "apply", "-h")
 	if code != 0 || stdout != "" || stderr != setupR3ApplyUsage {
 		t.Fatalf("apply -h: code=%d stdout=%q stderr=%q", code, stdout, stderr)

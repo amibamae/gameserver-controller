@@ -2,8 +2,6 @@
 
 The pilot is a local CLI for inspecting the existing server, running its backup service, and creating a controller-owned Vultr VM under a hard capacity limit. It does not install or replace the existing `minecraft-backup.service` or the script it runs. Neither is stored in this repository; the server setup remains the source of truth.
 
-For my first Minecraft rehearsal without billable cloud compute, use the separate [Proxmox and Wasabi staging plan](MINECRAFT_STAGING.md). This guide describes the Vultr pilot and does not establish Proxmox support.
-
 ## Commands and remote effects
 
 - `gsc-pilot status --host <ssh-alias>` makes read-only `systemctl show` calls for `minecraft-vanilla.service`, `minecraft-backup.service`, and `minecraft-backup.timer`.
@@ -40,7 +38,7 @@ The [capacity policy](../internal/pilotcapacity/capacity-policy.json) sets a sou
 
 ### Production-like trial and production rollout
 
-The two owned slots support a staged rollout. When validating the cloud path, first use the shared staging/testing slot with the less expensive Vultr plan (separate from the initial Proxmox rehearsal) to validate the intended production setup against disposable or staging data. Keep the existing live production server running and unmanaged during this test. The policy allows one controller-owned VM in each slot at the same time, so the final production VM can be provisioned while the test VM still occupies staging/testing.
+The two owned slots support a staged rollout. First use the shared staging/testing slot with the less expensive Vultr plan to validate the intended production setup against disposable or staging data. Keep the existing live production server running and unmanaged during this test. The policy allows one controller-owned VM in each slot at the same time, so the final production VM can be provisioned while the test VM still occupies staging/testing.
 
 After the trial passes, take a fresh backup from the current live server of the world you intend to migrate, verify the backup and its contents, and restore it onto a newly created VM using the more expensive production plan. Keep the existing live server untouched until the new VM is ready and an operator approves the traffic cutover. Only controller-owned VMs count toward the two-slot cap; the existing unmanaged production server does not. You do not need to adopt the old server as part of this rollout.
 
@@ -193,7 +191,7 @@ A new VM needs the Wasabi credentials for its restore. The controller sends them
    ```
 
 3. Create a Vultr firewall group in the web panel with one inbound rule: TCP port 22 from the controller's IP address, `/32`. Add your game and voice ports as needed. Provisioning refuses a group that admits SSH from anywhere else.
-4. Store the VM's read-only Wasabi bootstrap seed key. Scope it by policy to the separate seed prefix. Keep per-instance ingest credentials and the controller's promotion and recovery keys separate from this handoff. See [Wasabi backup isolation](WASABI_BACKUP_ISOLATION.md).
+4. Store the VM's Wasabi key: a separate Wasabi access key for the VMs, limited by Wasabi policy to the backup bucket or prefix. Do not use the controller's own storage key.
 
    ```sh
    controller-setup credentials set --pilot --name gsc-pilot-vm-wasabi-access-key-id

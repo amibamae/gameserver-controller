@@ -76,17 +76,6 @@ operation for reconciliation. `Resume` requires an injected authorizer for the
 exact persisted operation and resumes through reconciliation, never by
 directly replaying an uncertain action.
 
-A read-only call that fails because the controller is stopping normally fails
-its step. A definition that implements `InterruptedReadRetrier` can keep the
-step instead: the engine writes nothing, so the step stays `running` as after a
-crash, and the next run reconciles it. `server.provision` keeps its read-only
-steps once the provider create has succeeded and repeats them on restart, so a
-stop while the new VM boots does not leave the VM in a failed operation. Each
-repeat uses one step attempt, so with `retry_limit: 0`, or after more stops
-than the limit allows, the operation instead suspends for an operator with
-`core.operation.retry_limit`, still holding the VM. A mutating call is never
-kept this way.
-
 The current bbolt deployment supports one controller process per database
 file. The engine has an in-process dispatcher guard and the store uses
 revision-checked updates; there is no distributed worker lease. Multiple

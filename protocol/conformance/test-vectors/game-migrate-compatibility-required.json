@@ -1,6 +1,6 @@
 {
   "fixture_id": "game.migrate.compatibility-required",
-  "protocol_version": "1.0.0",
+  "protocol_version": "0.21.0-draft",
   "contract_area": "game.migrate",
   "purpose": "A migration call is not dispatched unless the exact compatibility check requires migration.",
   "input": {

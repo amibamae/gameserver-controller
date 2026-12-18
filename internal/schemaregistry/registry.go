@@ -191,9 +191,6 @@ func decodeStrictJSON(data []byte, destination any) error {
 }
 
 func parseJSON(data []byte) (any, error) {
-	if err := checkWireText(data); err != nil {
-		return nil, err
-	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	value, err := parseJSONValue(decoder)
@@ -223,7 +220,7 @@ func parseJSONValue(decoder *json.Decoder) (any, error) {
 	}
 	delim, isDelim := token.(json.Delim)
 	if !isDelim {
-		return scalarValue(token)
+		return token, nil
 	}
 	switch delim {
 	case '{':

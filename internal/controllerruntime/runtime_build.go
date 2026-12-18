@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -32,13 +30,13 @@ type runtimeBuild struct {
 var runtimeBuildSteps = []func(*runtimeBuild) error{
 	(*runtimeBuild).loadSchemas,
 	(*runtimeBuild).openStore,
-	(*runtimeBuild).loadKeyring,
 	(*runtimeBuild).newRegistry,
 	(*runtimeBuild).loadMonitorPolicy,
 	(*runtimeBuild).registerAdapters,
 	(*runtimeBuild).registerDefinitions,
 	(*runtimeBuild).newEngine,
 	(*runtimeBuild).recoverOperations,
+	(*runtimeBuild).loadKeyring,
 }
 
 // newRuntimeBuild starts a build with an empty runtime that knows the
@@ -90,31 +88,14 @@ func (b *runtimeBuild) registerAdapters() error {
 	return b.runtime.registerAdapters(b.ctx, b.value, b.options)
 }
 
-// registerDefinitions installs the workflow definitions used for planning and recovery.
+// registerDefinitions registers the workflows in RegisteredOperationTypes.
 func (b *runtimeBuild) registerDefinitions() error {
 	b.definitions = workflow.NewDefinitions()
-	b.runtime.definitions = b.definitions
 	define, err := workflow.NewServerDefineDefinition(b.runtime.Store)
 	if err != nil {
 		return err
 	}
-	if err := b.definitions.Register("server.define", define); err != nil {
-		return err
-	}
-	manifest, err := loadReleaseManifest(b.value.Controller.ReleaseManifest, b.configPath, b.runtime.Schemas)
-	if err != nil {
-		return err
-	}
-	profiles, err := newReferenceProfiles(b.runtime, b.value, manifest)
-	if err != nil {
-		return err
-	}
-	b.runtime.referenceProfiles = profiles
-	broker, err := newReferenceBackupBroker(b.value.Controller.BackupStaging, b.configPath)
-	if err != nil {
-		return err
-	}
-	return registerReferenceOperations(b.definitions, b.runtime, profiles, broker)
+	return b.definitions.Register("server.define", define)
 }
 
 func (b *runtimeBuild) newEngine() (err error) {
@@ -150,15 +131,7 @@ func (b *runtimeBuild) recoverOperations() error {
 	return nil
 }
 
-func (b *runtimeBuild) loadKeyring() error {
-	configured := b.value.Controller.IdempotencyKeys
-	keyring, err := buildKeyring(configured, b.options.CredentialDirectory)
-	if err != nil {
-		return err
-	}
-	if err := b.runtime.Store.RequireIdempotencyKeyVersions(slices.Collect(maps.Keys(configured.Versions))); err != nil {
-		return fmt.Errorf("check retained idempotency key versions: %w", err)
-	}
-	b.runtime.keyring = keyring
-	return nil
+func (b *runtimeBuild) loadKeyring() (err error) {
+	b.runtime.keyring, err = buildKeyring(b.value.Controller.IdempotencyKeys, b.options.CredentialDirectory)
+	return err
 }

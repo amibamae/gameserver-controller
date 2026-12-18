@@ -1,11 +1,8 @@
 package workflow
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -30,26 +27,14 @@ func (w *ServerStartWorkflow) ProjectLifecycle(operation store.OperationRecord, 
 }
 
 // projectStartFromStopped moves a stopped server to starting once the start
-// step has left pending. The engine commits this before it dispatches the
-// start, so the runtime only ever writes under the new data generation and
-// an earlier backup stops being current (protocol/lifecycle.md section 6).
-// The generation status is unchanged: the new epoch is established even when
-// the start fails, so a degraded server can still be backed up.
+// step has left pending.
 func projectStartFromStopped(next store.LogicalServer, operation store.OperationRecord) (store.LogicalServer, bool, error) {
 	if operationStep(operation, startRuntimeStep).Status == protocolstate.StepPending {
 		return next, false, nil
 	}
 	next.LifecycleState = protocolstate.ServerStarting
 	next.DesiredState = "running"
-	next.DataGenerationID = startNextGenerationID(operation.OperationID, next.DataGenerationID)
 	return next, true, nil
-}
-
-// startNextGenerationID is the generation a server.start operation assigns
-// in place of previous.
-func startNextGenerationID(operationID, previous string) string {
-	digest := sha256.Sum256([]byte("server.start\x00" + operationID + "\x00" + previous))
-	return "generation-" + hex.EncodeToString(digest[:16])
 }
 
 // projectStartFromStarting fails a starting server when the operation failed
@@ -95,14 +80,14 @@ func startVerificationObservedFailure(operation store.OperationRecord) (bool, er
 func (w *ServerStartWorkflow) projectStartFromValidating(next store.LogicalServer, operation store.OperationRecord) (store.LogicalServer, bool, error) {
 	return projectTerminal(next, operation.Status, terminalProjection{
 		validResult: func() bool {
-			return hasValidStartResult(operation.Result, operation.Target, next.InstanceRef, w.schemas, time.Now().UTC())
+			return hasValidStartResult(operation.Result, operation.Target, next.InstanceRef, w.schemas)
 		},
 		invalidResult: "terminal server.start result lacks its exact readiness assertion",
 		succeeded:     protocolstate.ServerReady, desired: "running", failed: protocolstate.ServerDegraded,
 	})
 }
 
-func hasValidStartResult(raw json.RawMessage, target store.OperationTarget, instanceRef json.RawMessage, schemas schemaRuntime, at time.Time) bool {
+func hasValidStartResult(raw json.RawMessage, target store.OperationTarget, instanceRef json.RawMessage, schemas schemaRuntime) bool {
 	var result lifecycleResultDocument
 	if json.Unmarshal(raw, &result) != nil || !resultNamesTarget(result, "server.start", protocolstate.ServerReady, target) ||
 		!isObject(result.OperationData.Assertion) {
@@ -111,19 +96,5 @@ func hasValidStartResult(raw json.RawMessage, target store.OperationTarget, inst
 	if !resultBindsInstance(result.OperationData.InstanceRef, target.InstanceRef, instanceRef) {
 		return false
 	}
-	if schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":lifecycle:readiness-assertion", result.OperationData.Assertion) != nil {
-		return false
-	}
-	var assertion readinessAssertion
-	if json.Unmarshal(result.OperationData.Assertion, &assertion) != nil ||
-		assertion.ServerID != target.ServerID || assertion.EnvironmentID != target.EnvironmentID {
-		return false
-	}
-	return equalJSON(assertion.InstanceRef, instanceRef) && startReadinessIsCurrent(assertion, at)
-}
-
-func startReadinessIsCurrent(assertion readinessAssertion, at time.Time) bool {
-	observed, observedErr := time.Parse(time.RFC3339Nano, assertion.ObservedAt)
-	expires, expiresErr := time.Parse(time.RFC3339Nano, assertion.ExpiresAt)
-	return observedErr == nil && expiresErr == nil && !observed.After(at) && expires.After(at)
+	return schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":lifecycle:readiness-assertion", result.OperationData.Assertion) == nil
 }

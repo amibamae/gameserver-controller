@@ -53,7 +53,7 @@ func getOperation(w http.ResponseWriter, r *http.Request, repository OperationRe
 		return
 	}
 	if err != nil {
-		writeStoreProblem(w, err)
+		writeProblem(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 	if !hasScope(principal, authkey.Scope{

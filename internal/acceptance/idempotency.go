@@ -13,7 +13,6 @@ import (
 
 	"github.com/gowebpki/jcs"
 
-	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
@@ -50,16 +49,10 @@ func NewKeyring(activeVersion string, keys map[string][]byte) (*Keyring, error) 
 }
 
 // RequestFingerprint returns the SHA-256 digest of RFC 8785 canonical JSON
-// request parameters. The protocol defines parameters as a JSON object. The
-// parameters are first parsed under the protocol's wire rules, so duplicate
-// members, unsafe integers and invalid Unicode are rejected rather than
-// canonicalized.
+// request parameters. The protocol defines parameters as a JSON object.
 func RequestFingerprint(parameters json.RawMessage) (string, error) {
-	value, err := schemaregistry.ParseStrictJSON(parameters)
-	if err != nil {
-		return "", fmt.Errorf("request parameters are not valid protocol JSON: %w", err)
-	}
-	if _, ok := value.(map[string]any); !ok {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(parameters, &object); err != nil || object == nil {
 		return "", errors.New("request parameters must be a JSON object")
 	}
 	canonical, err := jcs.Transform(parameters)

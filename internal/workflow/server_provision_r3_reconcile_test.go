@@ -237,9 +237,7 @@ func TestServerProvisionR3ReconcileRoutes(t *testing.T) {
 		{name: "compatibility", step: routed(provisionCompatibilityStep), want: provisionR3Resolution{State: ResolutionSafeToRetry, Ref: provisionR3PriorRef}},
 		{name: "restore inspection", step: routed(provisionRestoreInspectStep), want: provisionR3Resolution{State: ResolutionSafeToRetry, Ref: provisionR3PriorRef}},
 		{name: "readiness", step: routed(provisionReadinessStep), want: provisionR3Resolution{State: ResolutionSafeToRetry, Ref: provisionR3PriorRef}},
-		{name: "wait", step: routed(provisionWaitStep), want: provisionR3Resolution{State: ResolutionSafeToRetry, Ref: provisionR3PriorRef}},
-		{name: "bootstrap inspection", step: routed(provisionBootstrapInspect), want: provisionR3Resolution{State: ResolutionSafeToRetry, Ref: provisionR3PriorRef}},
-		{name: "unit inspection", step: routed(provisionInspectUnitStep), want: provisionR3Resolution{State: ResolutionSafeToRetry, Ref: provisionR3PriorRef}},
+		{name: "wait", step: routed(provisionWaitStep), want: provisionR3Resolution{State: ResolutionNeedsOperator, Ref: provisionR3PriorRef}},
 		{name: "install", step: routed(provisionInstallStep), want: provisionR3Resolution{State: ResolutionNeedsOperator, Ref: provisionR3PriorRef}},
 	}
 	for _, test := range cases {

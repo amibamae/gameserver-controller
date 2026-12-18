@@ -3,8 +3,8 @@
 //
 //	coordination <command> [flags]
 //
-// Commands: register, create-task, status, available, claim, reserve, update, block,
-// handoff, release, complete, retire, validate, reconcile. "coordination --register
+// Commands: register, status, available, claim, reserve, update, block,
+// handoff, release, complete, validate, reconcile. "coordination --register
 // ..." is accepted as a spelling of "coordination register ...".
 //
 // Every command takes --dir (default $GSC_COORDINATION_DIR, else the
@@ -35,20 +35,18 @@ func main() {
 type command func(c *cli, args []string) error
 
 var commands = map[string]command{
-	"create-task": cmdCreateTask,
-	"register":    cmdRegister,
-	"status":      cmdStatus,
-	"available":   cmdAvailable,
-	"claim":       cmdClaim,
-	"reserve":     cmdReserve,
-	"update":      cmdUpdate,
-	"block":       cmdBlock,
-	"handoff":     cmdHandoff,
-	"release":     cmdRelease,
-	"complete":    cmdComplete,
-	"retire":      cmdRetire,
-	"validate":    cmdValidate,
-	"reconcile":   cmdReconcile,
+	"register":  cmdRegister,
+	"status":    cmdStatus,
+	"available": cmdAvailable,
+	"claim":     cmdClaim,
+	"reserve":   cmdReserve,
+	"update":    cmdUpdate,
+	"block":     cmdBlock,
+	"handoff":   cmdHandoff,
+	"release":   cmdRelease,
+	"complete":  cmdComplete,
+	"validate":  cmdValidate,
+	"reconcile": cmdReconcile,
 }
 
 // cli carries the output streams and the process environment, so tests

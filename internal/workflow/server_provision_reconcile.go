@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/amibamae/gameserver-controller/internal/adapter"
-	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 	"time"
 )
@@ -13,10 +12,6 @@ import (
 func (w *ServerProvisionWorkflow) Reconcile(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (Resolution, error) {
 	if ctx == nil || operation.OperationType != "server.provision" {
 		return Resolution{State: ResolutionNeedsOperator}, nil
-	}
-	if isRestoreReadback(step) {
-		// Reading the same immutable object again changes nothing.
-		return Resolution{State: ResolutionSafeToRetry}, nil
 	}
 	switch step.StepID {
 	case provisionCreateStep:
@@ -27,33 +22,14 @@ func (w *ServerProvisionWorkflow) Reconcile(ctx context.Context, operation store
 		return w.reconcileUnitStart(ctx, operation, step)
 	case provisionRestoreStep:
 		return w.reconcileRestore(ctx, operation, step)
-	}
-	if provisionReadOnlyStep(step.StepID) {
-		// A read-only observation of pinned inputs. Repeating it changes nothing.
+	case provisionCompatibilityStep, provisionRestoreInspectStep:
 		return Resolution{State: ResolutionSafeToRetry, ExternalOperationRef: step.ExternalOperationRef}, nil
+	case provisionReadinessStep:
+		// This is a read-only observation. Repeating the exact pinned checks is safe.
+		return Resolution{State: ResolutionSafeToRetry, ExternalOperationRef: step.ExternalOperationRef}, nil
+	default:
+		return Resolution{State: ResolutionNeedsOperator, ExternalOperationRef: step.ExternalOperationRef}, nil
 	}
-	return Resolution{State: ResolutionNeedsOperator, ExternalOperationRef: step.ExternalOperationRef}, nil
-}
-
-// provisionReadOnlyStep reports whether stepID is a provision step that only
-// observes: the compatibility check, the instance wait, the bootstrap, restore
-// and unit inspections and the readiness check.
-func provisionReadOnlyStep(stepID string) bool {
-	switch stepID {
-	case provisionCompatibilityStep, provisionWaitStep, provisionBootstrapInspect,
-		provisionRestoreInspectStep, provisionInspectUnitStep, provisionReadinessStep:
-		return true
-	}
-	return false
-}
-
-// RetryInterruptedRead keeps a read-only step that a controller stop cut
-// short once the provider create has succeeded, so the restarted controller
-// repeats the read instead of failing the operation and stranding its VM.
-// Reads before the create still fail the operation, which then holds no VM.
-func (w *ServerProvisionWorkflow) RetryInterruptedRead(operation store.OperationRecord, step store.OperationStep) bool {
-	created := operationStep(operation, provisionCreateStep).Status == protocolstate.StepSucceeded
-	return operation.OperationType == "server.provision" && created && provisionReadOnlyStep(step.StepID)
 }
 
 func (w *ServerProvisionWorkflow) reconcileCreate(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (Resolution, error) {

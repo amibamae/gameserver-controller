@@ -25,18 +25,14 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.helpers.NOPLogger;
 
 class BridgeTlsTest {
   private static final String PASSWORD = "test-store-password";
 
-  @ParameterizedTest
-  @ValueSource(strings = {"127.0.0.1", "::1"})
-  void requiresATrustedClientCertificateAndBearerToken(String host, @TempDir Path directory)
-      throws Exception {
-    KeyStore identity = identity(directory.resolve("server.p12"), "SAN=ip:" + host);
+  @Test
+  void requiresATrustedClientCertificateAndBearerToken(@TempDir Path directory) throws Exception {
+    KeyStore identity = identity(directory.resolve("server.p12"), "SAN=ip:127.0.0.1");
     KeyStore controller = identity(directory.resolve("controller.p12"), "BC=ca:true");
     KeyStore untrusted = identity(directory.resolve("untrusted.p12"), "BC=ca:true");
     Path certificate = pem(directory.resolve("server.crt"), "CERTIFICATE",
@@ -55,8 +51,8 @@ class BridgeTlsTest {
     BridgeHttpServer bridge = new BridgeHttpServer(service, token.getBytes(StandardCharsets.UTF_8),
         true, NOPLogger.NOP_LOGGER, context);
     try {
-      InetSocketAddress address = bridge.start(new InetSocketAddress(host, 0));
-      URI info = new URI("https", null, host, address.getPort(), "/v1/info", null, null);
+      InetSocketAddress address = bridge.start(new InetSocketAddress("127.0.0.1", 0));
+      URI info = URI.create("https://127.0.0.1:" + address.getPort() + "/v1/info");
       HttpRequest authorized = HttpRequest.newBuilder(info).timeout(Duration.ofSeconds(5))
           .header("Authorization", "Bearer " + token).build();
       assertThrows(IOException.class, () -> request(clientContext(identity, null), authorized));

@@ -73,7 +73,7 @@ func destroyR3Backup() VerifiedServerBackup {
 	return VerifiedServerBackup{
 		BackupID: destroyTestBackupID, ServerID: startTestServerID, EnvironmentID: startTestEnvID,
 		StorageProfile: destroyTestProfile, DataGenerationID: destroyTestGeneration,
-		SourceInstanceRef: json.RawMessage(startTestInstance), IntegrityVerified: true, ConsistencyMode: "offline",
+		SourceInstanceRef: json.RawMessage(startTestInstance), IntegrityVerified: true,
 	}
 }
 
@@ -495,8 +495,7 @@ func TestDestroyR3ValidateServerDestroyProfile(t *testing.T) {
 }
 
 func TestDestroyR3VerifiedBackup(t *testing.T) {
-	server := store.LogicalServer{ServerID: startTestServerID, EnvironmentID: startTestEnvID, InstanceRef: json.RawMessage(startTestInstance),
-		StorageProfile: destroyTestProfile, DataGenerationID: destroyTestGeneration}
+	server := store.LogicalServer{ServerID: startTestServerID, EnvironmentID: startTestEnvID, InstanceRef: json.RawMessage(startTestInstance), DataGenerationID: destroyTestGeneration}
 	tests := []struct {
 		name   string
 		change func(*VerifiedServerBackup)

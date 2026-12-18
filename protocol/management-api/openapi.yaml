@@ -1,9 +1,9 @@
 openapi: 3.2.1
 info:
   title: Game Server Controller Management API
-  version: 1.0.0
+  version: 0.21.0-draft
   description: |
-    Language-independent HTTP/JSON management API. Mutating lifecycle
+    Draft, language-independent HTTP/JSON management API. Mutating lifecycle
     requests are asynchronous and return a durable operation resource only
     after the operation has been persisted.
   license:
@@ -224,14 +224,10 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Operation" }
-        "401":
-          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
-        "501":
-          description: Cancellation is not supported by this controller.
 components:
   securitySchemes:
     bearerAuth:

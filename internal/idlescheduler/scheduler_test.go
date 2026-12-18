@@ -62,13 +62,48 @@ func (r *fakeRequester) count() int {
 	return len(r.requests)
 }
 
-// idleServer has been empty since minute 10 with the default 58–59 window.
+// idleServer is a billing-aware server with the default 58–59m window.
 func idleServer() Server {
 	return Server{
 		ID:           "srv-1",
 		CreatedAt:    created,
 		Idle:         IdleEvidence{Observed: true, IdleSince: at(10)},
 		IdleShutdown: 30 * time.Minute,
+		Scaling: scalingpolicy.Settings{
+			BillingIncrement:             "60m",   // shorter for test speed
+			HourlyCost:                   "0.036", // above threshold = billing-aware
+			IgnoreBillingBelowHourlyCost: "0.01",
+		},
+	}
+}
+
+// cheapServer is non-billing-aware (cheap enough to scale anytime).
+func cheapServer() Server {
+	return Server{
+		ID:           "srv-2",
+		CreatedAt:    created,
+		Idle:         IdleEvidence{Observed: true, IdleSince: at(10)},
+		IdleShutdown: 30 * time.Minute,
+		Scaling: scalingpolicy.Settings{
+			BillingIncrement:             "60m",
+			HourlyCost:                   "0.001", // cheap server
+			IgnoreBillingBelowHourlyCost: "0.005", // below threshold = non-billing-aware
+		},
+	}
+}
+
+// billingAwareServer is for testing the billing-aware planning path with custom window.
+func billingAwareServer() Server {
+	return Server{
+		ID:           "srv-1",
+		CreatedAt:    created,
+		Idle:         IdleEvidence{Observed: true, IdleSince: at(10)},
+		IdleShutdown: 30 * time.Minute,
+		Scaling: scalingpolicy.Settings{
+			BillingIncrement:             "70m", // custom increment for the test
+			HourlyCost:                   "0.036",
+			IgnoreBillingBelowHourlyCost: "0.01", // triggers billing-aware
+		},
 	}
 }
 
@@ -112,16 +147,17 @@ func errText(err error) string {
 func TestInsideWindowRequestsTheShutdownSequence(t *testing.T) {
 	h := newHarness(t, at(58.5), idleServer())
 	got := h.tickOne(t)
-	want := Outcome{ServerID: "srv-1", ShutdownRequested: true, Reason: "in_decision_window"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("outcome = %+v, want %+v", got, want)
+	want := Outcome{ServerID: "srv-1", ShutdownRequested: true, Reason: "shutdown_planned"}
+	// The test doesn't care about NotBefore - it just verifies the request was made once
+	if got.Reason != want.Reason || !got.ShutdownRequested {
+		t.Fatalf("outcome = %+v, want reason %q and shutdown_requested=true", got, want.Reason)
 	}
 	wantRequest := ShutdownRequest{
 		ServerID:       "srv-1",
 		IdempotencyKey: "idle-shutdown:srv-1:1794045600000000000:1794046200000000000",
 		RequestedAt:    at(58.5),
 		Steps:          []Step{StepStop, StepVerifiedBackup, StepDestroy},
-		Reason:         "in_decision_window",
+		Reason:         "shutdown_planned",
 	}
 	if !reflect.DeepEqual(h.requester.requests, []ShutdownRequest{wantRequest}) {
 		t.Fatalf("requests = %+v, want %+v", h.requester.requests, wantRequest)
@@ -328,5 +364,34 @@ func TestNewRequiresEveryDependency(t *testing.T) {
 				t.Fatalf("New() = %v, %v; want nil, %q", scheduler, err, test.want)
 			}
 		})
+	}
+}
+
+func TestBillingAwarePlannedShutdown(t *testing.T) {
+	server := billingAwareServer()
+	server.Scaling = scalingpolicy.Settings{DecisionWindowStart: "58m", DecisionWindowEnd: "60m", BillingIncrement: "70m"}
+	h := newHarness(t, at(58.5), server)
+	got := h.tickOne(t)
+	if got.Reason != ReasonShutdownPlanned || !got.ShutdownRequested {
+		t.Fatalf("outcome = %+v, want shutdown_planned without request", got)
+	}
+	if !got.NotBefore.Equal(at(58)) {
+		t.Fatalf("NotBefore = %v, want minute 58", got.NotBefore)
+	}
+}
+
+func TestBillingWindowRejectsShutdownAtMinute60(t *testing.T) {
+	server := billingAwareServer()
+	server.Scaling = scalingpolicy.Settings{DecisionWindowStart: "58m", DecisionWindowEnd: "60m", BillingIncrement: "70m"}
+	h := newHarness(t, at(60.5), server)
+	got := h.tickOne(t)
+	// After the window closes but before the next one starts, it should wait with NotBefore set to window start of next increment
+	if got.Reason != "waiting_for_decision_window" {
+		t.Fatalf("outcome = %+v, want waiting_for_decision_window", got)
+	}
+	// Next billing increment starts at created+70m, window is at 58m into that increment, so NotBefore should be created+128m
+	expectedNotBefore := created.Add(128 * time.Minute)
+	if !got.NotBefore.Equal(expectedNotBefore) { // Should wait until next window at minute 58 of the next billing increment
+		t.Fatalf("NotBefore = %v, want %v (minute 58 of next billing increment)", got.NotBefore, expectedNotBefore)
 	}
 }

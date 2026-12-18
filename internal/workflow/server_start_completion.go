@@ -85,37 +85,20 @@ func (w *ServerStartWorkflow) BuildFailureResult(_ context.Context, operation st
 // failed step: a proven-unmet precondition when the stored error says so,
 // otherwise unmet postconditions.
 func startUnresolvedConditions(operation store.OperationRecord, step store.OperationStep) []any {
-	return unresolvedLifecycleConditions(operation, step, "server.start",
-		"The adapter calls completed, but the exact running and readiness postconditions were not satisfied.")
-}
-
-// unresolvedLifecycleConditions explains a lifecycle operation that failed
-// without a failed step: the proven-unmet precondition the stored error
-// names, otherwise unmet postconditions described by postcondition.
-func unresolvedLifecycleConditions(operation store.OperationRecord, step store.OperationStep, operationType, postcondition string) []any {
 	if step.StepID != "" {
 		return []any{}
 	}
-	conditionID := operationType + ".postcondition_unmet"
-	description := postcondition
-	if message, proven := provenPreconditionMessage(operation.Error); proven {
-		conditionID = operationType + ".precondition_unmet"
-		description = message
-	}
-	return []any{map[string]any{"condition_id": conditionID, "description": description}}
-}
-
-// provenPreconditionMessage returns the message of a stored
-// core.safety.precondition_unmet error, if it has one.
-func provenPreconditionMessage(stored json.RawMessage) (string, bool) {
+	conditionID := "server.start.postcondition_unmet"
+	description := "The adapter calls completed, but the exact running and readiness postconditions were not satisfied."
 	var protocolFailure struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}
-	if json.Unmarshal(stored, &protocolFailure) != nil {
-		return "", false
+	if json.Unmarshal(operation.Error, &protocolFailure) == nil && protocolFailure.Code == "core.safety.precondition_unmet" && protocolFailure.Message != "" {
+		conditionID = "server.start.precondition_unmet"
+		description = protocolFailure.Message
 	}
-	return protocolFailure.Message, protocolFailure.Code == "core.safety.precondition_unmet" && protocolFailure.Message != ""
+	return []any{map[string]any{"condition_id": conditionID, "description": description}}
 }
 
 // failedStartInstance names the instance a failed start affected: the

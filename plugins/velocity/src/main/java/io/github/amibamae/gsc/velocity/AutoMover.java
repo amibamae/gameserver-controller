@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -74,12 +75,14 @@ final class AutoMover {
     try {
       Instant now = clock.instant();
       List<SessionRegistry.Waiting> waiting = sessions.waiting();
+      Map<String, UUID> players = new HashMap<>();
       List<Candidate> candidates = new ArrayList<>();
       // Hoist synchronized outside inner loop: batch all updates together.
       // This reduces lock contention since HashMap operations are atomic anyway.
       synchronized (failures) {
         failures.values().removeIf(at -> !now.isBefore(at.plus(settings.retryAfter())));
         for (SessionRegistry.Waiting w : waiting) {
+          players.put(w.sessionId(), w.player());
           candidates.add(new Candidate(w.sessionId(), true, w.backendId(), w.cohortId(), w.waitingSince(), failures.get(w.sessionId())));
         }
       }
@@ -90,24 +93,17 @@ final class AutoMover {
           if (!backends.routable(backend.id())) {
             break;
           }
-          moveWaitingSession(sessionId, backend.id());
+          ProxyOperations.TransferResult result = proxy.transfer(players.get(sessionId), backend.id(), MOVE_TIMEOUT);
+          if (result != ProxyOperations.TransferResult.TRANSFERRED) {
+            // Only synchronize when actually updating the failures map, not mid-loop.
+            synchronized (failures) {
+              failures.put(sessionId, clock.instant());
+            }
+          }
         }
       }
     } finally {
       running.set(false);
     }
-  }
-
-  private void moveWaitingSession(String sessionId, String backendId) {
-    // Earlier transfers can block long enough for a later candidate to leave or reconnect.
-    sessions.beginWaitingTransfer(sessionId, fallback, JoinRouter.waitingCohortFor(backendId),
-        player -> proxy.beginTransfer(player, backendId, fallback)).ifPresent(pending -> {
-      ProxyOperations.TransferResult result = ProxyOperations.awaitTransfer(pending, MOVE_TIMEOUT);
-      if (result == ProxyOperations.TransferResult.FAILED || result == ProxyOperations.TransferResult.UNKNOWN) {
-        synchronized (failures) {
-          failures.put(sessionId, clock.instant());
-        }
-      }
-    });
   }
 }

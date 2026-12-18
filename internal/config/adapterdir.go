@@ -93,8 +93,8 @@ func readAdapterFileBytes(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("must be a regular file, not a symlink")
 	}
-	if err := checkAdapterMode(info); err != nil {
-		return nil, err
+	if info.Mode().Perm()&0o022 != 0 {
+		return nil, errors.New("must not be writable by group or others")
 	}
 	if info.Size() > maxAdapterFileBytes {
 		return nil, errors.New("is larger than 1 MiB")
@@ -104,9 +104,6 @@ func readAdapterFileBytes(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
-	if err := checkOpenedAdapterPermissions(file, info); err != nil {
-		return nil, err
-	}
 	data, err := io.ReadAll(io.LimitReader(file, maxAdapterFileBytes+1))
 	if err != nil || len(data) > maxAdapterFileBytes {
 		return nil, errors.New("cannot be read")
