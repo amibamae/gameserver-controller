@@ -150,8 +150,7 @@ Measured on 2026-12-17 at base `eab6e4b35b` with this change uncommitted, on
 one 8-core Windows 11 desktop (Go 1.27.4). The reference adapters cannot run
 as child processes on Windows, so these runs used a local, uncommitted test
 overlay that serves the same scripted adapters in-process over the same
-adapter protocol. On Linux they run as child processes, whose cost is not in
-this table. Measure it before a 30,000-trial run.
+adapter protocol. Linux figures, with real child processes, follow below.
 
 | Run | Workers | Attempted | Success | Safe refusal | Failed | Elapsed | Trials/min | Peak memory | Peak temp files |
 |---|---|---|---|---|---|---|---|---|---|
@@ -162,6 +161,19 @@ this table. Measure it before a 30,000-trial run.
 At that rate, 30,000 trials would take about 90 minutes with 8 workers on
 that machine. Temporary files are removed as each trial ends; none were left
 after any run.
+
+On Linux the adapters run as real child processes. The smoke run in Go
+validation run 50211442047, at commit `8b5731cf42`, gave:
+
+| Runner | Workers | Attempted | Success | Safe refusal | Failed | Elapsed | Trials/min |
+|---|---|---|---|---|---|---|---|
+| GitHub-hosted amd64 | 2 | 11 | 7 | 4 | 0 | 6.4 s | 103 |
+| GitHub-hosted ARM64 | 2 | 11 | 7 | 4 | 0 | 5.8 s | 113 |
+
+At those rates, 30,000 trials would take about 4.4 to 4.9 hours with 2
+workers. That is a rough projection from 11 trials. Memory, temporary files
+and the gain from more workers have not been measured on Linux, so run 100 and
+1,000 trials there before a 30,000-trial run.
 
 Sample summary from the 1,000-trial run (seed 1, trials 0-999):
 
