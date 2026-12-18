@@ -79,6 +79,7 @@ Follow these rules unless I explicitly instruct otherwise.
 ## Git safety
 
 - One branch and one PR per change; never push, merge, force-push, or delete branches you do not own. Only the maintainers merge into the project, and a green CI run does not guarantee acceptance.
+- Follow the [branch archive workflow](docs/ARCHIVED_WORK.md#maintaining-the-index) when closing out a task. Verify and index the archive before removing an authorized retired remote branch. Pass this requirement to every new or delegated agent.
 - Commit messages and PR bodies describe the change only: no agent session links (see CLAUDE.md) and no secrets, per CONTRIBUTING.md.
 
 ## Context management
