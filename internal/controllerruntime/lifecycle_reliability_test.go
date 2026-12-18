@@ -25,83 +25,109 @@ func TestLifecycleReliability(t *testing.T) {
 		t.Fatal(err)
 	}
 	report := newReliabilityReport(config)
+	if err := report.create(config.Report); err != nil {
+		t.Fatalf("create the reliability report: %v", err)
+	}
 	started := time.Now()
-	workers := make(chan struct{}, config.Parallel)
-	for from := config.First; from < config.First+config.Trials; from += reliabilityBatch(config) {
-		if time.Since(started) >= config.MaxDuration {
-			t.Logf("stopped starting trials after %s; %d planned trials were not attempted", config.MaxDuration, config.First+config.Trials-from)
-			break
-		}
-		to := min(from+reliabilityBatch(config), config.First+config.Trials)
-		for _, record := range runReliabilityBatch(t, config, from, to, workers) {
+	run := reliabilityRun{config: config, stop: reliabilityStop(t.Deadline, started, config), workers: make(chan struct{}, config.Parallel)}
+	for from := config.First; from < config.First+config.Trials && time.Now().Before(run.stop); from += run.batchSize() {
+		for _, record := range run.batch(t, from) {
 			report.add(record)
+		}
+		report.finish(time.Since(started))
+		if err := report.write(config.Report); err != nil {
+			t.Fatalf("write the reliability report: %v", err)
 		}
 		if report.onlySkipped() {
 			t.Log("every trial skipped: the reference stream transport is not available on this platform")
 			break
 		}
 	}
-	report.finish(time.Since(started))
 	logReliabilityReport(t, report)
-	if err := report.write(config.Report); err != nil {
-		t.Fatalf("write the reliability report: %v", err)
-	}
 	if report.onlySkipped() {
 		t.Skip("no trial ran on this platform")
 	}
+	if report.NotAttempted > 0 {
+		t.Errorf("incomplete run: %d of %d planned trials were not attempted", report.NotAttempted, report.Planned)
+	}
 }
 
-// reliabilityBatch is how many trials are started together. Batches bound
-// the number of waiting test goroutines in a long run.
-func reliabilityBatch(c reliabilityConfig) int {
-	return c.Parallel * 8
+// reliabilityRun is what the trials of one run share. No trial starts at or
+// after stop, and at most cap(workers) run at a time.
+type reliabilityRun struct {
+	config  reliabilityConfig
+	stop    time.Time
+	workers chan struct{}
 }
 
-// runReliabilityBatch runs trials [from, to) as parallel subtests, at most
-// cap(workers) at a time, and returns one record per trial.
-func runReliabilityBatch(t *testing.T, c reliabilityConfig, from, to int, workers chan struct{}) []trialRecord {
+// batchSize is how many trials are started together. Batches bound the
+// number of waiting test goroutines in a long run.
+func (r reliabilityRun) batchSize() int {
+	return r.config.Parallel * 8
+}
+
+// batch runs the trials from index from as parallel subtests and returns
+// one record per trial. A trial that did not start leaves its record empty.
+func (r reliabilityRun) batch(t *testing.T, from int) []trialRecord {
+	to := min(from+r.batchSize(), r.config.First+r.config.Trials)
 	records := make([]trialRecord, to-from)
 	t.Run(fmt.Sprintf("trials_%d-%d", from, to-1), func(t *testing.T) {
 		for index := from; index < to; index++ {
 			record := &records[index-from]
-			scenario, _ := c.trial(index)
+			scenario, _ := r.config.trial(index)
 			t.Run(fmt.Sprintf("%d_%s", index, scenario), func(t *testing.T) {
 				t.Parallel()
-				workers <- struct{}{}
-				defer func() { <-workers }()
-				runReliabilityTrial(t, c, index, record)
+				r.workers <- struct{}{}
+				// Registered first, so the slot is free only after the
+				// trial's own cleanup.
+				t.Cleanup(func() { <-r.workers })
+				if !time.Now().Before(r.stop) {
+					t.Skip("not attempted: the run reached its time limit")
+				}
+				runReliabilityTrial(t, r.config, index, record)
 			})
 		}
 	})
 	return records
 }
 
-// runReliabilityTrial runs one trial and classifies it, also when a check
-// stops it early.
+// runReliabilityTrial runs one trial. The invariants are checked also when
+// the scenario stops early, and the trial is classified after its cleanup,
+// so a controller that fails to close fails the trial.
 func runReliabilityTrial(t *testing.T, c reliabilityConfig, index int, record *trialRecord) {
 	name, random := c.trial(index)
 	*record = trialRecord{Index: index, Scenario: name}
-	trial := &wakeTrial{t: t, record: record, random: random}
-	defer trial.classify()
+	trial := &wakeTrial{t: t, record: record, random: random, round: index / len(c.scenarios)}
+	t.Cleanup(trial.classify)
+	defer trial.checkInvariants()
 	reliabilityScenario(name).run(trial)
-	trial.checkInvariants()
 }
 
 // classify sets the trial's outcome from how its test ended.
 func (w *wakeTrial) classify() {
-	if w.check != "" && w.t.Failed() {
-		w.note(w.check)
-	}
-	w.record.TimedOut = w.h != nil && errors.Is(w.h.ctx.Err(), context.DeadlineExceeded)
+	w.record.TimedOut = w.t.Failed() && w.h != nil && errors.Is(w.h.ctx.Err(), context.DeadlineExceeded)
 	switch {
-	case w.t.Skipped():
-		w.record.Outcome = outcomeSkipped
 	case w.t.Failed():
 		w.record.Outcome = outcomeFailed
+	case w.t.Skipped():
+		w.record.Outcome = outcomeSkipped
 	case w.record.Outcome == "":
 		w.t.Error("scenario ended without an outcome")
 		w.record.Outcome = outcomeFailed
 	}
+}
+
+// during runs assert, which stops the test when it fails, as the reference
+// helpers do. A stop counts against invariant.
+func (w *wakeTrial) during(invariant string, assert func()) {
+	finished := false
+	defer func() {
+		if !finished {
+			w.note(invariant)
+		}
+	}()
+	assert()
+	finished = true
 }
 
 func logReliabilityReport(t *testing.T, r *reliabilityReport) {

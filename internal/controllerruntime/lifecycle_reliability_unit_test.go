@@ -2,6 +2,10 @@ package controllerruntime_test
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -50,6 +54,7 @@ func TestReliabilityConfigRejectsOutOfBoundsSettings(t *testing.T) {
 		{reliabilityDurationEnv, "500ms", `GSC_RELIABILITY_MAX_DURATION must be a duration from 1s to 24h0m0s, got "500ms"`},
 		{reliabilityDurationEnv, "25h", `GSC_RELIABILITY_MAX_DURATION must be a duration from 1s to 24h0m0s, got "25h"`},
 		{reliabilityDurationEnv, "soon", `GSC_RELIABILITY_MAX_DURATION must be a duration from 1s to 24h0m0s, got "soon"`},
+		{reliabilityReportEnv, "report.json", `GSC_RELIABILITY_REPORT must be an absolute path, got "report.json"`},
 		{reliabilityScenarioEnv, "nope", `GSC_RELIABILITY_SCENARIO "nope" is not one of: a, b`},
 	}
 	for _, tc := range cases {
@@ -90,14 +95,16 @@ func TestReliabilityReportCountsEveryAttemptedTrial(t *testing.T) {
 		{Index: 2, Scenario: "a", Outcome: outcomeFailed, TimedOut: true},
 		{Index: 3, Scenario: "b", Outcome: outcomeFailed, Violations: []string{"one_instance_per_wake", "expected_outcome"}, Detail: "held create"},
 		{Index: 4, Scenario: "a", Outcome: outcomeSkipped},
+		{}, // planned, never attempted
 	} {
 		r.add(rec)
 	}
+	r.finish(time.Second)
 	r.finish(time.Minute)
 	want := map[string]scenarioSummary{
-		"total": {Attempted: 5, Success: 1, SafeRefusal: 1, Failed: 2, Skipped: 1, TimedOut: 1, Retries: 2, WakeMillis: durationSummary{Count: 2, P50: 100, P95: 300, Max: 300}},
+		"total": {Attempted: 5, Success: 1, SafeRefusal: 1, Failed: 2, Skipped: 1, TimedOut: 1, Retries: 2, WakeMillis: durationSummary{Count: 1, P50: 100, P95: 100, Max: 100}},
 		"a":     {Attempted: 3, Success: 1, Failed: 1, Skipped: 1, TimedOut: 1, Retries: 2, WakeMillis: durationSummary{Count: 1, P50: 100, P95: 100, Max: 100}},
-		"b":     {Attempted: 2, SafeRefusal: 1, Failed: 1, WakeMillis: durationSummary{Count: 1, P50: 300, P95: 300, Max: 300}},
+		"b":     {Attempted: 2, SafeRefusal: 1, Failed: 1},
 	}
 	for name, summary := range map[string]scenarioSummary{"total": r.Totals, "a": *r.Scenarios["a"], "b": *r.Scenarios["b"]} {
 		summary.wake = nil
@@ -132,6 +139,77 @@ func TestReliabilityReportCapsTheFailureList(t *testing.T) {
 	skipped.add(trialRecord{Scenario: "a", Outcome: outcomeSkipped})
 	if !skipped.onlySkipped() {
 		t.Fatal("a run of only skipped trials was not reported as such")
+	}
+}
+
+func TestReliabilityReportNeverReplacesAnEarlierRun(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+	r := newReliabilityReport(reliabilityConfig{Trials: 2, scenarios: []string{"a"}})
+	if err := r.create(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := readReliabilityReport(t, path); got.Attempted != 0 || got.NotAttempted != 2 {
+		t.Fatalf("new report: attempted %d, not attempted %d; want 0 and 2", got.Attempted, got.NotAttempted)
+	}
+	r.add(trialRecord{Scenario: "a", Outcome: outcomeSuccess})
+	r.finish(time.Second)
+	if err := r.write(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.create(path); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("second run on the same report: %v, want it refused", err)
+	}
+	if got := readReliabilityReport(t, path); got.Attempted != 1 || got.NotAttempted != 1 {
+		t.Fatalf("kept report: attempted %d, not attempted %d; want 1 and 1", got.Attempted, got.NotAttempted)
+	}
+}
+
+func readReliabilityReport(t *testing.T, path string) reliabilityReport {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report reliabilityReport
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func TestReliabilityStopLeavesTimeToReport(t *testing.T) {
+	started := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+	deadline := func(after time.Duration) func() (time.Time, bool) {
+		return func() (time.Time, bool) { return started.Add(after), after > 0 }
+	}
+	cases := []struct {
+		name     string
+		deadline time.Duration
+		config   reliabilityConfig
+		want     time.Duration
+	}{
+		{"maximum duration first", 3 * time.Hour, reliabilityConfig{MaxDuration: 2 * time.Hour}, 2 * time.Hour},
+		{"test deadline first", time.Hour, reliabilityConfig{MaxDuration: 2 * time.Hour}, 58 * time.Minute},
+		{"no test deadline", 0, reliabilityConfig{MaxDuration: 2 * time.Hour}, 2 * time.Hour},
+		{"smoke suite", 5 * time.Minute, reliabilityConfig{MaxDuration: 8 * time.Minute, Smoke: true}, 8 * time.Minute},
+	}
+	for _, tc := range cases {
+		if got := reliabilityStop(deadline(tc.deadline), started, tc.config).Sub(started); got != tc.want {
+			t.Errorf("%s: stop after %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestHeldWakeCallsCoverEveryInterruption(t *testing.T) {
+	held := make([]string, len(interruptibleWakeCalls))
+	for round := range held {
+		held[round] = heldWakeCall(round)
+	}
+	if !reflect.DeepEqual(held, interruptibleWakeCalls) {
+		t.Fatalf("held calls = %v, want each of %v once", held, interruptibleWakeCalls)
+	}
+	if held[0] != "hosting.instance.create" {
+		t.Fatalf("the smoke suite holds %s, want the create", held[0])
 	}
 }
 
@@ -182,23 +260,48 @@ func TestVerifiedRestoresBeforeStartFindsUnsafeOrders(t *testing.T) {
 	}
 }
 
-func TestReadyOnlyAfterReadinessFindsUnprovenReadiness(t *testing.T) {
-	proven := store.OperationRecord{OperationID: "op", Status: protocolstate.OperationSucceeded,
-		Steps: []store.OperationStep{reliabilityStep(wakeReadinessStep, protocolstate.StepSucceeded, 1, 2, `{}`)}}
-	unproven := proven
-	unproven.Steps = []store.OperationStep{reliabilityStep(wakeReadinessStep, protocolstate.StepFailed, 1, 2, `{}`)}
+func TestOneCreatePerWakeCountsOnlyWakesThatCouldCreate(t *testing.T) {
+	create := store.OperationRecord{Steps: []store.OperationStep{reliabilityStep(wakeCreateStep, protocolstate.StepSucceeded, 1, 2, `{}`)}}
+	failedBefore := store.OperationRecord{Steps: []store.OperationStep{{StepID: wakeCreateStep, Status: protocolstate.StepPending}}}
 	cases := []struct {
-		name   string
-		state  protocolstate.ServerState
-		record store.OperationRecord
-		want   string
+		name    string
+		created int
+		records []store.OperationRecord
+		want    string
 	}{
-		{"proven", protocolstate.ServerReady, proven, ""},
-		{"unproven", protocolstate.ServerReady, unproven, "server is ready by wake op (succeeded) without proven readiness"},
-		{"not ready", protocolstate.ServerDegraded, unproven, ""},
+		{"one wake", 1, []store.OperationRecord{create}, ""},
+		{"refused wake", 0, []store.OperationRecord{failedBefore}, ""},
+		{"rejoin after a wake without a VM", 1, []store.OperationRecord{failedBefore, create}, ""},
+		{"rejoin creates twice", 2, []store.OperationRecord{failedBefore, create}, "2 VM creates for 1 wakes that reached the create step"},
+		{"no accepted wake", 1, nil, "1 VM creates for 0 wakes that reached the create step"},
 	}
 	for _, tc := range cases {
-		if got := errorText(readyOnlyAfterReadiness(tc.state, "op", []store.OperationRecord{tc.record})); got != tc.want {
+		if got := errorText(oneCreatePerWake(tc.created, tc.records)); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestReadyOnlyAfterReadinessFindsUnprovenReadiness(t *testing.T) {
+	last := func(status protocolstate.OperationStatus, steps ...store.OperationStep) store.OperationRecord {
+		return store.OperationRecord{OperationID: "op", OperationType: "server.start", Status: status, Steps: steps}
+	}
+	proven := reliabilityStep(wakeReadinessStep, protocolstate.StepSucceeded, 1, 2, `{}`)
+	failed := reliabilityStep(wakeReadinessStep, protocolstate.StepFailed, 1, 2, `{}`)
+	cases := []struct {
+		name  string
+		state protocolstate.ServerState
+		last  store.OperationRecord
+		want  string
+	}{
+		{"proven", protocolstate.ServerReady, last(protocolstate.OperationSucceeded, proven), ""},
+		{"readiness failed", protocolstate.ServerReady, last(protocolstate.OperationSucceeded, failed), "server is ready by server.start op (succeeded) without proven readiness"},
+		{"no readiness step", protocolstate.ServerReady, last(protocolstate.OperationSucceeded), "server is ready by server.start op (succeeded) without proven readiness"},
+		{"operation not finished", protocolstate.ServerReady, last(protocolstate.OperationRunning, proven), "server is ready by server.start op (running) without proven readiness"},
+		{"not ready", protocolstate.ServerDegraded, last(protocolstate.OperationFailed, failed), ""},
+	}
+	for _, tc := range cases {
+		if got := errorText(readyOnlyAfterReadiness(tc.state, tc.last)); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}

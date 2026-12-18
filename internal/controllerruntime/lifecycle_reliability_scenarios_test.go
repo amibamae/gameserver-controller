@@ -19,19 +19,22 @@ import (
 // wakeTrial is one lifecycle trial: a reference server backed up and
 // destroyed through the management API, then woken under a scenario.
 type wakeTrial struct {
-	t       *testing.T
-	record  *trialRecord
-	random  *rand.Rand
+	t      *testing.T
+	record *trialRecord
+	random *rand.Rand
+	// round is how many full rounds of scenarios precede the trial.
+	round   int
 	fixture runtime.ManagementReferenceFixture
 	h       *referenceHTTP
 	text    string
 	backup  string
-	before  map[string]int
+	// stored identifies the stored backup the trial wakes from.
+	stored string
+	before map[string]int
+	// opened is set once the server is backed up and destroyed.
+	opened  bool
 	ops     []string
 	started time.Time
-	// check names the invariant an assertion helper is checking, so a
-	// failure it reports is counted against that invariant.
-	check string
 }
 
 type reliabilityScenarioSpec struct {
@@ -80,7 +83,9 @@ func (w *wakeTrial) open(readinessAdapter bool) {
 	w.h = serveReferenceHTTP(w.t, controller)
 	w.h.issueKey(w.t, wakeReferencePermissions)
 	w.backup = destroyReferenceServerAfterBackup(w.t, w.h)
+	w.stored = w.fixture.StoredBackup(w.t)
 	w.before = w.fixture.CapabilityCounts(w.t)
+	w.opened = true
 }
 
 func (w *wakeTrial) submission(key, backup string) referenceSubmission {
@@ -214,15 +219,15 @@ func scenarioConcurrentJoins(w *wakeTrial) {
 			accepted = append(accepted, acceptedProvisionID(w.t, response))
 			continue
 		}
-		w.check = "one_operation_per_wake"
-		assertReferenceProblem(w.t, response, http.StatusConflict, "core.operation.conflict")
-		w.check = ""
+		w.during("one_operation_per_wake", func() {
+			assertReferenceProblem(w.t, response, http.StatusConflict, "core.operation.conflict")
+		})
 	}
+	w.ops = accepted
 	if len(accepted) != 1 {
 		w.violate("one_operation_per_wake", "%d concurrent joins accepted %d wakes, want 1", len(joins), len(accepted))
 		return
 	}
-	w.ops = accepted
 	w.expect(w.settle(accepted[0]), outcomeSuccess)
 }
 
@@ -231,11 +236,18 @@ func scenarioConcurrentJoins(w *wakeTrial) {
 var interruptibleWakeCalls = []string{"hosting.instance.create", "hosting.instance.wait", "hosting.bootstrap.inspect",
 	"game.restore.inspect", "execution.unit.inspect", "game.readiness.check"}
 
+// heldWakeCall is the call held in a round of scenarios. Each round takes
+// the next one, so a run covers all of them and the smoke suite, round 0,
+// loses the reply of the create.
+func heldWakeCall(round int) string {
+	return interruptibleWakeCalls[round%len(interruptibleWakeCalls)]
+}
+
 // scenarioInterruptedByRestart stops the controller while one wake call is
 // outstanding, restarts it and replays the wake, as a client would.
 func scenarioInterruptedByRestart(w *wakeTrial) {
 	w.open(false)
-	held := pick(w.random, interruptibleWakeCalls)
+	held := heldWakeCall(w.round)
 	w.record.Detail = "held " + held
 	w.fixture.HoldReply(w.t, held)
 	id := w.accept("wake")
@@ -297,6 +309,7 @@ func scenarioSpoiledBackup(w *wakeTrial) {
 	how := pick(w.random, spoilings)
 	w.record.Detail = how
 	w.fixture.SpoilStoredBackup(w.t, how)
+	w.stored = w.fixture.StoredBackup(w.t)
 	w.expect(w.settle(w.accept("wake")), outcomeSafeRefusal)
 	w.requireStillDestroyed()
 }
@@ -306,10 +319,10 @@ func scenarioSpoiledBackup(w *wakeTrial) {
 func scenarioUnknownBackup(w *wakeTrial) {
 	w.open(false)
 	response := w.h.send(w.t, w.submission("wake", "unknown-backup"))
-	w.check = "no_start_from_bad_evidence"
-	assertReferenceProblem(w.t, response, http.StatusConflict, "core.operation.conflict")
-	assertNoReferenceAcceptance(w.t, w.h.controller)
-	w.check = ""
+	w.during("no_start_from_bad_evidence", func() {
+		assertReferenceProblem(w.t, response, http.StatusConflict, "core.operation.conflict")
+		assertNoReferenceAcceptance(w.t, w.h.controller)
+	})
 	w.requireStillDestroyed()
 	w.record.Outcome = outcomeSafeRefusal
 }

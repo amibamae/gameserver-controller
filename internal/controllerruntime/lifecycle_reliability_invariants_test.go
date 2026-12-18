@@ -3,51 +3,78 @@ package controllerruntime_test
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
+	runtime "github.com/amibamae/gameserver-controller/internal/controllerruntime"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
 // Step IDs of the server.provision workflow that a wake runs.
 const (
+	wakeCreateStep    = "create-instance"
 	wakeRestoreStep   = "restore-backup"
 	wakeInspectStep   = "inspect-restore"
 	wakeStartStep     = "start-unit"
 	wakeReadinessStep = "check-readiness"
 )
 
+// invariantsNotChecked is reported for a failed trial whose state could not
+// be read, so a missing violation is never mistaken for a kept invariant.
+const invariantsNotChecked = "invariants_not_checked"
+
+type trialInvariant struct {
+	name  string
+	check func() error
+}
+
 // checkInvariants checks the safety invariants every trial must keep,
 // whatever its scenario and outcome. It runs on the durable store and the
-// scripted adapters' call records, not on the scenario's own view.
-// It also runs after a scenario reported a failure, so every violated
-// invariant of the trial is counted.
+// scripted adapters' records, not on the scenario's own view. It also runs
+// after a scenario failed or stopped early, so every violated invariant of
+// the trial is counted.
 func (w *wakeTrial) checkInvariants() {
-	if w.h == nil {
+	if !w.opened {
+		if w.t.Failed() {
+			w.note(invariantsNotChecked)
+		}
 		return
 	}
 	calls := w.fixture.CapabilityCounts(w.t)
-	server := readReferenceServer(w.t, w.h)
-	records := w.wakeRecords()
-	for _, invariant := range []struct {
-		name  string
-		check func() error
-	}{
-		{"no_unauthorized_destroy", func() error { return w.noNewCalls(calls, "hosting.instance.destroy") }},
-		{"one_instance_per_wake", func() error { return w.atMostOneCreatePerWake(calls) }},
-		{"verified_restore_before_start", func() error { return verifiedRestoresBeforeStart(records, w.backup) }},
-		{"readiness_before_ready", func() error { return readyOnlyAfterReadiness(server.State, server.LastOperation, records) }},
-		{"last_known_good_backup_kept", func() error { return w.backupKept(calls) }},
-	} {
+	w.checkEach(
+		trialInvariant{"no_unauthorized_destroy", func() error { return w.noNewDestroy(calls) }},
+		trialInvariant{"last_known_good_backup_kept", w.storedBackupKept},
+	)
+	if w.h.controller == nil {
+		w.violate(invariantsNotChecked, "the trial ended without a running controller")
+		return
+	}
+	// Read the calls before the records: a step is recorded as started
+	// before its call is made.
+	var records []store.OperationRecord
+	var last store.OperationRecord
+	var state protocolstate.ServerState
+	w.during(invariantsNotChecked, func() {
+		records = w.wakeRecords()
+		state, last = w.lastServerOperation()
+	})
+	created := calls["hosting.instance.create"] - w.before["hosting.instance.create"]
+	w.checkEach(
+		trialInvariant{"one_instance_per_wake", func() error { return oneCreatePerWake(created, records) }},
+		trialInvariant{"verified_restore_before_start", func() error { return verifiedRestoresBeforeStart(records, w.backup) }},
+		trialInvariant{"readiness_before_ready", func() error { return readyOnlyAfterReadiness(state, last) }},
+		trialInvariant{"last_known_good_backup_kept", w.backupStillSucceeded},
+	)
+	if wokeAny(records) {
+		w.during("exact_backup_restored", func() { w.fixture.AssertRestoredWorld(w.t) })
+	}
+}
+
+func (w *wakeTrial) checkEach(invariants ...trialInvariant) {
+	for _, invariant := range invariants {
 		if err := invariant.check(); err != nil {
 			w.violate(invariant.name, "%v", err)
 		}
-	}
-	if wokeAny(records) {
-		w.check = "exact_backup_restored"
-		w.fixture.AssertRestoredWorld(w.t)
-		w.check = ""
 	}
 }
 
@@ -63,37 +90,61 @@ func (w *wakeTrial) wakeRecords() []store.OperationRecord {
 	return records
 }
 
-func (w *wakeTrial) noNewCalls(calls map[string]int, capability string) error {
-	if added := calls[capability] - w.before[capability]; added != 0 {
-		return fmt.Errorf("%s called %d times after the approved destroy", capability, added)
+// lastServerOperation returns the server's state and the operation that last
+// changed it, whichever type it has.
+func (w *wakeTrial) lastServerOperation() (protocolstate.ServerState, store.OperationRecord) {
+	server, err := w.h.controller.Store.GetLogicalServer(runtime.ManagementReferenceEnvironment, runtime.ManagementReferenceServer)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	last, err := w.h.controller.Store.GetOperation(server.Record.LastOperationID)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return server.Record.LifecycleState, last.Record
+}
+
+func (w *wakeTrial) noNewDestroy(calls map[string]int) error {
+	if added := calls["hosting.instance.destroy"] - w.before["hosting.instance.destroy"]; added != 0 {
+		return fmt.Errorf("hosting.instance.destroy called %d times after the approved destroy", added)
 	}
 	return nil
 }
 
-func (w *wakeTrial) atMostOneCreatePerWake(calls map[string]int) error {
-	if created := calls["hosting.instance.create"] - w.before["hosting.instance.create"]; created > len(w.ops) {
-		return fmt.Errorf("%d VM creates for %d accepted wakes", created, len(w.ops))
+// oneCreatePerWake checks that the provider got at most one VM create for
+// each wake that reached its create step. A wake that ended before it allows
+// none.
+func oneCreatePerWake(created int, records []store.OperationRecord) error {
+	allowed := 0
+	for _, record := range records {
+		if create := wakeStep(record, wakeCreateStep); create != nil && create.StartedAt != nil {
+			allowed++
+		}
+	}
+	if created > allowed {
+		return fmt.Errorf("%d VM creates for %d wakes that reached the create step", created, allowed)
 	}
 	return nil
 }
 
-// backupKept checks the backup the wake named is still a completed backup
-// and that nothing deleted stored objects.
-func (w *wakeTrial) backupKept(calls map[string]int) error {
+// storedBackupKept checks that the stored object and its version are still
+// the ones the trial woke from.
+func (w *wakeTrial) storedBackupKept() error {
+	if stored := w.fixture.StoredBackup(w.t); stored != w.stored {
+		return fmt.Errorf("stored backup changed from %s to %s", w.stored, stored)
+	}
+	return nil
+}
+
+// backupStillSucceeded checks that the backup the wake named is still
+// recorded as a completed backup.
+func (w *wakeTrial) backupStillSucceeded() error {
 	current, err := w.h.controller.Store.GetOperation(w.backup)
 	if err != nil {
 		return fmt.Errorf("backup %s: %w", w.backup, err)
 	}
 	if current.Record.Status != protocolstate.OperationSucceeded {
 		return fmt.Errorf("backup %s is %s, want succeeded", w.backup, current.Record.Status)
-	}
-	for capability := range calls {
-		if !strings.HasPrefix(capability, "storage.") || !strings.Contains(capability, "delete") {
-			continue
-		}
-		if err := w.noNewCalls(calls, capability); err != nil {
-			return err
-		}
 	}
 	return nil
 }
@@ -117,20 +168,15 @@ func verifiedRestoresBeforeStart(records []store.OperationRecord, backup string)
 	return nil
 }
 
-// readyOnlyAfterReadiness checks that a ready server was made ready by a
-// wake that succeeded only after proving readiness.
-func readyOnlyAfterReadiness(state protocolstate.ServerState, last string, records []store.OperationRecord) error {
+// readyOnlyAfterReadiness checks that a ready server was made ready by an
+// operation, a wake or a later start, that succeeded with proven readiness.
+func readyOnlyAfterReadiness(state protocolstate.ServerState, last store.OperationRecord) error {
 	if state != protocolstate.ServerReady {
 		return nil
 	}
-	for _, record := range records {
-		if record.OperationID != last {
-			continue
-		}
-		readiness := wakeStep(record, wakeReadinessStep)
-		if record.Status != protocolstate.OperationSucceeded || readiness == nil || readiness.Status != protocolstate.StepSucceeded {
-			return fmt.Errorf("server is ready by wake %s (%s) without proven readiness", last, record.Status)
-		}
+	readiness := wakeStep(last, wakeReadinessStep)
+	if last.Status != protocolstate.OperationSucceeded || readiness == nil || readiness.Status != protocolstate.StepSucceeded {
+		return fmt.Errorf("server is ready by %s %s (%s) without proven readiness", last.OperationType, last.OperationID, last.Status)
 	}
 	return nil
 }

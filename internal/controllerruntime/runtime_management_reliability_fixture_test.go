@@ -2,6 +2,11 @@ package controllerruntime
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,6 +48,25 @@ func (f ManagementReferenceFixture) DelayReplies(t *testing.T, delays map[string
 	if err := referenceWriteJSON(filepath.Join(f.f.dir, referenceDelayReplies), delays); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// StoredBackup identifies the backup object the scripted storage holds and
+// its stored reference, by digest. A missing file is reported as such.
+func (f ManagementReferenceFixture) StoredBackup(t *testing.T) string {
+	t.Helper()
+	parts := make([]string, 0, 2)
+	for _, name := range []string{referenceStoredObjectFile, referenceStoredRefFile} {
+		data, err := os.ReadFile(filepath.Join(f.f.dir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			parts = append(parts, "missing")
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts = append(parts, fmt.Sprintf("%x", sha256.Sum256(data)))
+	}
+	return strings.Join(parts, "/")
 }
 
 // OpenWakeableWithReadinessAdapter is OpenWakeable with the game adapter

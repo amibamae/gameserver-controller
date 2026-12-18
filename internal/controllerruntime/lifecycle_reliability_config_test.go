@@ -3,6 +3,7 @@ package controllerruntime_test
 import (
 	"fmt"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,9 @@ const (
 	reliabilityDefaultWorkers = 2
 	// The default stays below go test's own default -timeout of 10m.
 	reliabilityDefaultDuration = 8 * time.Minute
+	// reliabilityStopMargin is left before go test's -timeout for running
+	// trials (45s each) to end and for the report to be written.
+	reliabilityStopMargin = 2 * time.Minute
 )
 
 type reliabilityConfig struct {
@@ -79,6 +83,9 @@ func parseReliabilityConfig(getenv func(string) string, scenarios []string) (rel
 	}
 	if c.Scenario, err = reliabilityScenarioFilter(getenv(reliabilityScenarioEnv), scenarios); err != nil {
 		return c, err
+	}
+	if c.Report != "" && !filepath.IsAbs(c.Report) {
+		return c, fmt.Errorf("%s must be an absolute path, got %q", reliabilityReportEnv, c.Report)
 	}
 	c.Smoke = c.Trials == 0
 	if c.Smoke {
@@ -125,6 +132,21 @@ func reliabilityScenarioFilter(raw string, scenarios []string) (string, error) {
 		return raw, nil
 	}
 	return "", fmt.Errorf("%s %q is not one of: %s", reliabilityScenarioEnv, raw, strings.Join(scenarios, ", "))
+}
+
+// reliabilityStop is when the run stops starting trials: after its maximum
+// duration, and for a long run early enough before go test's own deadline
+// to end the running trials and keep the report.
+func reliabilityStop(testDeadline func() (time.Time, bool), started time.Time, c reliabilityConfig) time.Time {
+	stop := started.Add(c.MaxDuration)
+	deadline, ok := testDeadline()
+	if c.Smoke || !ok {
+		return stop
+	}
+	if last := deadline.Add(-reliabilityStopMargin); last.Before(stop) {
+		return last
+	}
+	return stop
 }
 
 // trial returns the scenario and the random source of trial index. Both

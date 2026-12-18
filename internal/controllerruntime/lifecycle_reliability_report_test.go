@@ -20,7 +20,8 @@ const (
 	outcomeSkipped     trialOutcome = "skipped"
 )
 
-// trialRecord is what one attempted trial contributes to the report.
+// trialRecord is what one trial contributes to the report. An empty Outcome
+// means the trial was planned but never attempted.
 type trialRecord struct {
 	Index      int
 	Scenario   string
@@ -112,8 +113,12 @@ func newReliabilityReport(c reliabilityConfig) *reliabilityReport {
 	}
 }
 
-// add counts one attempted trial, whatever its outcome.
+// add counts one trial, whatever its outcome. A trial that was never
+// attempted stays in the not attempted count.
 func (r *reliabilityReport) add(rec trialRecord) {
+	if rec.Outcome == "" {
+		return
+	}
 	r.Attempted++
 	summary := r.Scenarios[rec.Scenario]
 	if summary == nil {
@@ -155,7 +160,9 @@ func (s *scenarioSummary) count(rec trialRecord) {
 	if rec.TimedOut {
 		s.TimedOut++
 	}
-	if rec.Wake > 0 {
+	// Only a successful wake has a duration a player would see. Refusals,
+	// failures and timeouts are counted by their outcome instead.
+	if rec.Outcome == outcomeSuccess && rec.Wake > 0 {
 		s.wake = append(s.wake, float64(rec.Wake.Microseconds())/1000)
 	}
 }
@@ -166,6 +173,8 @@ func (r *reliabilityReport) onlySkipped() bool {
 	return r.Attempted > 0 && r.Totals.Skipped == r.Attempted
 }
 
+// finish computes the totals of the trials so far. It can run after every
+// batch.
 func (r *reliabilityReport) finish(elapsed time.Duration) {
 	r.NotAttempted = r.Planned - r.Attempted
 	r.ElapsedSeconds = math.Round(elapsed.Seconds()*1000) / 1000
@@ -192,6 +201,24 @@ func summarizeDurations(values []float64) durationSummary {
 	return durationSummary{Count: len(sorted), P50: rank(0.50), P95: rank(0.95), Max: rank(1)}
 }
 
+// create writes the report before any trial runs. It refuses an existing
+// file, so a new run never replaces the report of an earlier one.
+func (r *reliabilityReport) create(path string) error {
+	if path == "" {
+		return nil
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	r.finish(0)
+	return r.write(path)
+}
+
+// write replaces the report with the trials so far.
 func (r *reliabilityReport) write(path string) error {
 	if path == "" {
 		return nil
