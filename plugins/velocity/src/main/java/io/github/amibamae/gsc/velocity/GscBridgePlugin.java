@@ -101,6 +101,9 @@ public final class GscBridgePlugin {
     }
 
     BridgeService service = new BridgeService(config.proxyInstanceId(), backends, sessions, operations, clock, this::saveBackends);
+    if (wake != null) {
+      service.reserveWake(wake.destination());
+    }
     boolean autoMove = config.autoMove().enabled() && !config.fallback().isEmpty();
     service.advertiseAutoMove(autoMove);
 

@@ -23,7 +23,8 @@ final class ProvisionClient {
   private final HttpClient http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
       .connectTimeout(Duration.ofSeconds(2)).build();
   private final URI origin;
-  private final String body;
+  private final PinnedRequest request;
+  private record PinnedRequest(String body, String adapterId) {}
   private final String authorization;
   private final WakeConfig config;
 
@@ -32,10 +33,10 @@ final class ProvisionClient {
     origin = URI.create("http://127.0.0.1:" + config.controllerPort());
     serverPath = "/v1/servers/" + config.serverId();
     authorization = "Bearer " + new String(token, StandardCharsets.UTF_8);
-    body = readRequest(config);
+    request = readRequest(config);
   }
 
-  private String readRequest(WakeConfig wake) throws IOException {
+  private PinnedRequest readRequest(WakeConfig wake) throws IOException {
     require(Files.isRegularFile(wake.requestFile(), LinkOption.NOFOLLOW_LINKS));
     try (var input = Files.newInputStream(wake.requestFile(), LinkOption.NOFOLLOW_LINKS)) {
       byte[] bytes = input.readNBytes(65537);
@@ -44,7 +45,9 @@ final class ProvisionClient {
       JsonObject request = JsonParser.parseString(json).getAsJsonObject();
       require("server.provision".equals(field(request, "operation_type")));
       require(target(request.getAsJsonObject("parameters")) && wake.backupId().equals(backup(request)));
-      return json;
+      String adapter = field(request.getAsJsonObject("parameters"), "hosting_adapter_id");
+      require(!adapter.isBlank());
+      return new PinnedRequest(json, adapter);
     } catch (RuntimeException invalid) {
       throw new IOException("invalid staging provision request");
     }
@@ -56,13 +59,13 @@ final class ProvisionClient {
   private String submittedGeneration;
   private HttpRequest requestForGeneration;
 
-  record Ready(String operationId, Instant expiresAt) {
+  record Ready(String operationId, String generation, BackendRegistry.InstanceRef instance, Instant expiresAt) {
     boolean current() {
       return Instant.now().isBefore(expiresAt);
     }
   }
 
-  Ready provision() throws IOException, InterruptedException {
+  Ready provision(WakeDestination destination) throws IOException, InterruptedException {
     JsonObject initial = read(serverPath);
     require(target(initial));
     String state = field(initial, "lifecycle_state");
@@ -79,6 +82,7 @@ final class ProvisionClient {
     String backup = config.backupId();
     String path = accepted.path();
     String id = path.substring("/v1/operations/".length());
+    destination.begin();
     JsonObject result = awaitSuccess(path, id, backup);
     JsonObject server = read(serverPath);
     verifyReady(server, id, accepted.previousGeneration());
@@ -89,7 +93,7 @@ final class ProvisionClient {
     return request(serverPath + "/operations")
         .header("Content-Type", "application/json")
         .header("Idempotency-Key", UUID.randomUUID().toString())
-        .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        .POST(HttpRequest.BodyPublishers.ofString(request.body())).build();
   }
 
   private String submit(String previous) throws IOException, InterruptedException {
@@ -147,9 +151,21 @@ final class ProvisionClient {
     JsonObject assertion = data.getAsJsonObject("readiness_assertion");
     require(target(assertion) && instance.equals(assertion.get("instance_ref")));
     Instant observed = Instant.parse(field(assertion, "observed_at"));
-    Ready ready = new Ready(id, Instant.parse(field(assertion, "expires_at")));
+    var ref = BridgeService.parseInstanceRef(instance);
+    require("staging".equals(ref.environmentId()) && "instance".equals(ref.resourceKind()));
+    require(ref.adapterId().equals(request.adapterId()));
+    Ready ready = new Ready(id, field(server, "data_generation_id"), ref, Instant.parse(field(assertion, "expires_at")));
     require(!observed.isAfter(Instant.now()) && ready.current());
     return ready;
+  }
+
+  // A successful ping may race a new lifecycle operation or a replacement VM.
+  void recheck(Ready ready) throws IOException, InterruptedException {
+    JsonObject server = read(serverPath);
+    verifyReady(server, ready.operationId(), accepted.previousGeneration());
+    require(ready.generation().equals(field(server, "data_generation_id")));
+    require(ready.instance().equals(BridgeService.parseInstanceRef(server.getAsJsonObject("instance_ref"))));
+    require(ready.current());
   }
 
   private boolean target(JsonObject object) {

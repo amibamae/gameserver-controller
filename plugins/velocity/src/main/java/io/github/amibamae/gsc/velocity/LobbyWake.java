@@ -21,10 +21,11 @@ public final class LobbyWake {
   private final SessionRegistry sessions;
   private final Map<Player, String> connections = new IdentityHashMap<>();
   private final Set<String> waiting = new HashSet<>();
-  private final Map<String, ProvisionClient.Ready> cleared = new HashMap<>();
+  private final Map<String, WakeDestination.Permit> cleared = new HashMap<>();
   private final ProxyServer proxy;
   private final VelocityProxyOperations operations;
   private final ProvisionClient client;
+  private final WakeDestination destination;
   private final GscBridgePlugin owner;
   private final WakeConfig config;
   private final String lobby;
@@ -39,7 +40,12 @@ public final class LobbyWake {
     this.operations = operations;
     this.lobby = lobby;
     this.config = config;
+    destination = new WakeDestination(config.world(), config.backend());
     this.client = client;
+  }
+
+  WakeDestination destination() {
+    return destination;
   }
 
   synchronized void login(Player player, String session) {
@@ -51,6 +57,7 @@ public final class LobbyWake {
     waiting.clear();
     cleared.clear();
     connections.clear();
+    destination.clear();
     operations.removeRegistration(config.world());
   }
 
@@ -64,20 +71,20 @@ public final class LobbyWake {
   // The probe registration must never open an unchecked native /server route.
   @Subscribe(priority = -100)
   public synchronized void checkTransfer(ServerPreConnectEvent event) {
-    var destination = event.getResult().getServer();
-    if (destination.isEmpty()) {
+    var server = event.getResult().getServer();
+    if (server.isEmpty()) {
       return;
     }
-    var info = destination.get().getServerInfo();
+    var info = server.get().getServerInfo();
     if (!config.world().equalsIgnoreCase(info.getName())) {
       withdraw(event.getPlayer());
       return;
     }
     Player player = event.getPlayer();
     String session = connections.get(player);
-    ProvisionClient.Ready ready = cleared.remove(session);
-    if (closed || ready == null || !ready.current() || !config.allows(player)
-        || !info.getAddress().equals(config.backend().toUnresolved())
+    WakeDestination.Permit permit = cleared.remove(session);
+    if (closed || !destination.current(permit) || !config.allows(player)
+        || !info.getAddress().equals(permit.backend().address().toUnresolved())
         || sessions.connectedPlayer(session).orElse(null) != player || !inLobby(player)) {
       event.setResult(ServerPreConnectEvent.ServerResult.denied());
     }
@@ -167,20 +174,22 @@ public final class LobbyWake {
     }
   }
 
-  private synchronized boolean register() {
-    if (closed || waiting.isEmpty()) {
+  private synchronized boolean register(WakeDestination.Permit permit) {
+    if (closed || waiting.isEmpty() || !destination.current(permit)) {
       return false;
     }
-    operations.applyRegistration(config.world(), config.backend());
+    operations.applyRegistration(config.world(), permit.backend().address());
     return true;
   }
 
   private void provision() {
-    ProvisionClient.Ready confirmed = null;
+    WakeDestination.Permit confirmed = null;
     try {
-      ProvisionClient.Ready ready = client.provision();
-      if (register() && operations.probe(config.world(), config.backend(), Duration.ofSeconds(3))) {
-        confirmed = ready;
+      var ready = client.provision(destination);
+      var permit = destination.await(ready);
+      if (register(permit) && operations.probe(config.world(), permit.backend().address(), Duration.ofSeconds(3))) {
+        client.recheck(ready);
+        confirmed = permit;
       }
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
@@ -191,12 +200,16 @@ public final class LobbyWake {
     }
   }
 
-  private synchronized void finish(ProvisionClient.Ready confirmed) {
+  private synchronized void finish(WakeDestination.Permit confirmed) {
     pending = false;
+    if (!destination.current(confirmed)) {
+      destination.clear();
+      operations.removeRegistration(config.world());
+    }
     Set<String> batch = Set.copyOf(waiting);
     waiting.clear();
     for (String session : batch) {
-      if (confirmed == null || !confirmed.current()) {
+      if (!destination.current(confirmed)) {
         sessions.connectedPlayer(session).ifPresent(player -> {
           sessions.setCohort(player, null);
           player.sendMessage(Component.text("Could not verify " + config.world() + "."));
@@ -213,7 +226,7 @@ public final class LobbyWake {
     }
   }
 
-  private synchronized void transferEnded(String session, ProvisionClient.Ready ready) {
+  private synchronized void transferEnded(String session, WakeDestination.Permit ready) {
     cleared.remove(session, ready);
   }
 }
