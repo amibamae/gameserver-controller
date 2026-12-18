@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"strings"
+	"sync"
 
 	"github.com/dlclark/regexp2"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -56,8 +57,15 @@ func compileECMA(expression string) (jsonschema.Regexp, error) {
 	return (*ecmaRegexp)(re), nil
 }
 
-// Load compiles the schemas embedded in this executable.
-func Load() (*Registry, error) {
+// Load returns the registry of the schemas embedded in this executable. The
+// first call compiles them and later calls share the result: the embedded
+// files cannot change while the process runs, and a Registry is read-only and
+// safe for concurrent use once it is loaded.
+func Load() (*Registry, error) { return loadEmbedded() }
+
+var loadEmbedded = sync.OnceValues(compileEmbedded)
+
+func compileEmbedded() (*Registry, error) {
 	root, err := fs.Sub(protocol.SchemaFiles(), "schemas")
 	if err != nil {
 		return nil, fmt.Errorf("open embedded protocol schemas: %w", err)
@@ -92,23 +100,11 @@ func verifySchemaInventory(root fs.FS, indexed map[string]struct{}) error {
 	return nil
 }
 
-func verifyLocalReferences(schemaID string, value any, schemas map[string][]byte) error {
+func verifyLocalReferences(schemaID string, value any, schemas map[string]indexedSchema) error {
 	switch current := value.(type) {
 	case map[string]any:
-		if raw, ok := current["$ref"]; ok {
-			ref, ok := raw.(string)
-			if !ok {
-				return fmt.Errorf("schema %q has a non-string $ref", schemaID)
-			}
-			base := strings.SplitN(ref, "#", 2)[0]
-			if base != "" && !strings.HasPrefix(base, "urn:") {
-				return fmt.Errorf("schema %q references a non-local resource %q", schemaID, ref)
-			}
-			if base != "" {
-				if _, ok := schemas[base]; !ok {
-					return fmt.Errorf("schema %q has an unresolved local reference %q", schemaID, ref)
-				}
-			}
+		if err := verifyReference(schemaID, current, schemas); err != nil {
+			return err
 		}
 		for _, child := range current {
 			if err := verifyLocalReferences(schemaID, child, schemas); err != nil {
@@ -121,6 +117,30 @@ func verifyLocalReferences(schemaID string, value any, schemas map[string][]byte
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// verifyReference checks the $ref of one schema object, if it has one. A
+// reference must stay in its document or name a schema in the package.
+func verifyReference(schemaID string, object map[string]any, schemas map[string]indexedSchema) error {
+	raw, ok := object["$ref"]
+	if !ok {
+		return nil
+	}
+	ref, ok := raw.(string)
+	if !ok {
+		return fmt.Errorf("schema %q has a non-string $ref", schemaID)
+	}
+	base := strings.SplitN(ref, "#", 2)[0]
+	if base == "" {
+		return nil
+	}
+	if !strings.HasPrefix(base, "urn:") {
+		return fmt.Errorf("schema %q references a non-local resource %q", schemaID, ref)
+	}
+	if _, ok := schemas[base]; !ok {
+		return fmt.Errorf("schema %q has an unresolved local reference %q", schemaID, ref)
 	}
 	return nil
 }
