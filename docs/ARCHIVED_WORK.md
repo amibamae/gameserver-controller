@@ -4,7 +4,7 @@
 
 ## Archive index
 
-Batch [\`archive/batch-2026-12-18-01\`](https://github.com/amibamae/gameserver-controller/commit/371cdcd80479db16e7e0ca4ca90c2c5706023de6) preserves all ten original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/371cdcd80479db16e7e0ca4ca90c2c5706023de6/ARCHIVE.md).
+Batch [`archive/batch-2026-12-18-01`](https://github.com/amibamae/gameserver-controller/commit/371cdcd80479db16e7e0ca4ca90c2c5706023de6) preserves all ten original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/371cdcd80479db16e7e0ca4ca90c2c5706023de6/ARCHIVE.md).
 
 | Original branch | Preserved tip | Disposition and follow-up |
 | --- | --- | --- |
@@ -20,6 +20,18 @@ Batch [\`archive/batch-2026-12-18-01\`](https://github.com/amibamae/gameserver-c
 | `fix-integration-test-fake-adapters` | [`957084e25`](https://github.com/amibamae/gameserver-controller/commit/957084e25560b0a3eb1fc106125dc0e069e988fa) | Superseded fake-adapter integration prototype. The real controller and Velocity wake path from [#683](https://github.com/amibamae/gameserver-controller/pull/683) and [#693](https://github.com/amibamae/gameserver-controller/pull/693) is authoritative. Do not reintroduce the prototype operation, mock store, or no-op schema validation. Unpublished local work was preserved separately. |
 
 The original ten archive tags were verified before and after retirement of their branch refs; the batch anchor's ten direct parents were verified on GitHub before consolidating the individual tags on 2026-12-18. [#555](https://github.com/amibamae/gameserver-controller/pull/555) remains an active, gated PR, not an archive entry.
+
+### Earlier archived work
+
+Batch [`archive/batch-2026-12-10-01`](https://github.com/amibamae/gameserver-controller/commit/eb004be81c150ae1de6c201f6a5ffa6354e65c0c) preserves the three original annotated archive tags from December 10. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/eb004be81c150ae1de6c201f6a5ffa6354e65c0c/ARCHIVE.md).
+
+| Original branch | Preserved tip | Disposition and follow-up |
+| --- | --- | --- |
+| `opencode/agent9/coordinated-retirement` | [`4f48e81921`](https://github.com/amibamae/gameserver-controller/commit/4f48e81921d7954cca30acc8da81f7cdc68adaf0) | Parked historical retirement work; recover only a confirmed missing, scoped contribution from current main. Preserve existing destructive-action safeguards and rehearsal gates. |
+| `opencode/comparison-windows-linux` | [`a77ad335d1`](https://github.com/amibamae/gameserver-controller/commit/a77ad335d127ade58306bc51b54781e23d2e543b) | Historical platform comparison experiment. Compare against current portability tests before recovering anything; do not treat the historical checks as evidence of current support. |
+| `opencode/lifecycle/qwen-verification` | [`e1be492d8e`](https://github.com/amibamae/gameserver-controller/commit/e1be492d8e5324586339589d74b102bd664de2c3) | Parked lifecycle crash-recovery verification. Inspect against current recovery tests before porting any genuinely missing evidence. |
+
+All 13 original commit tips were verified accessible from GitHub after replacing the 13 individual archive tags with two batch tags. The original annotated tag records are retained in the earlier batch manifest.
 
 ## Retrieve archived work
 
