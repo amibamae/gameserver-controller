@@ -18,11 +18,23 @@ func main() {
 	}
 }
 
+func validCommand(args []string) bool {
+	switch len(args) {
+	case 2:
+		return args[0] == "validate"
+	case 4:
+		return args[0] == "rehearsal-release"
+	case 6:
+		return args[0] == "rehearsal"
+	}
+	return false
+}
+
 func run(args []string, stdout, stderr io.Writer) error {
-	rehearsal := len(args) == 6 && args[0] == "rehearsal"
-	if !rehearsal && (len(args) != 2 || args[0] != "validate") {
+	if !validCommand(args) {
 		fmt.Fprintln(stderr, "usage: config-check validate <config.yaml>")
 		fmt.Fprintln(stderr, "       config-check rehearsal <config.yaml> <backup-result.json> <backup-id> <generation-id> <result-sha256>")
+		fmt.Fprintln(stderr, "       config-check rehearsal-release <config.yaml> <artifact-id> <local-file>")
 		return fmt.Errorf("invalid command")
 	}
 	value, err := config.Load(args[1])
@@ -32,7 +44,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err := controllerruntime.Validate(value); err != nil {
 		return err
 	}
-	if rehearsal {
+	switch args[0] {
+	case "rehearsal-release":
+		if err := checkRehearsalRelease(value, args[1], args[2], args[3]); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, "local artifact matches the signed rehearsal release")
+		return nil
+	case "rehearsal":
 		if err := checkRehearsal(value, args[2], args[3], args[4], args[5]); err != nil {
 			return err
 		}
