@@ -108,6 +108,17 @@ already shows `routable`.
 
 Replies `200` with the backend state.
 
+For the opt-in staging wake world the ID is reserved. A controller
+`PUT` supplies an in-memory destination for an accepted wake. The address
+must match the configured loopback endpoint and the reference must name a
+staging instance. A missing wake window or conflicting endpoint returns
+`409 backend_not_managed`. This special registration remains
+`routable: false` for ordinary routing and is never persisted. The wake
+listener separately verifies the VM identity, restore, readiness and ping
+before admitting an eligible connection. A new wake check requires a fresh
+registration. Replacement, drain or removal invalidates prior approvals.
+See the [offline exercise](../plugins/velocity/OFFLINE.md#how-the-destination-is-checked).
+
 ### `POST /v1/backends/{backend_id}/drain`
 
 Stops new players being routed to the backend. Connected players stay.

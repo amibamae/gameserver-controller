@@ -63,11 +63,11 @@ transfer manager, credential provider, and event-stream modules.
 
 ### Direct Dependencies (from go.mod)
 
-- Modules and versions: `github.com/aws/aws-sdk-go-v2 v1.48.1`,
-  `github.com/aws/aws-sdk-go-v2/credentials v1.21.4`,
-  `github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.23.29`,
-  `github.com/aws/aws-sdk-go-v2/service/s3 v1.116.1`, and
-  `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.28` (indirect), pinned in
+- Modules and versions: `github.com/aws/aws-sdk-go-v2 v1.49.1`,
+  `github.com/aws/aws-sdk-go-v2/credentials v1.21.11`,
+  `github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.23.38`,
+  `github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1`, and
+  `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30` (indirect), pinned in
   [go.mod](go.mod)
 
 ### Transitive Dependencies
@@ -76,14 +76,14 @@ These AWS SDK modules are linked into the builds (`go list -deps ./...`). Other
 modules in the module graph, such as `config`, `service/sso`, `service/ssooidc`
 and `service/sts`, are not linked into any package and are not shipped.
 
-- `github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.13`
-- `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.13`
-- `github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.13`
-- `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.26`
-- `github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.14`
-- `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.13`
-- `github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.13`
-- `github.com/aws/smithy-go v1.28.10`
+- `github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.16`
+- `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.16`
+- `github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.16`
+- `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28`
+- `github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.17`
+- `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.16`
+- `github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.16`
+- `github.com/aws/smithy-go v1.29.0`
 
 All AWS SDK for Go v2 components are licensed under **Apache License 2.0**.
 
@@ -98,7 +98,7 @@ All AWS SDK for Go v2 components are licensed under **Apache License 2.0**.
 The embedded operation store uses [bbolt](https://github.com/etcd-io/bbolt), maintained by the etcd project and derived from Bolt by Ben Johnson.
 
 - Module: `go.etcd.io/bbolt`
-- Version: `v1.5.0`, pinned in [go.mod](go.mod)
+- Version: `v1.5.1`, pinned in [go.mod](go.mod)
 - License: MIT
 - Copyright: Copyright (c) 2013 Ben Johnson
 - Full upstream notice: [licenses/bbolt-LICENSE](licenses/bbolt-LICENSE)
@@ -206,8 +206,8 @@ When distributing binaries containing Go runtime or standard-library code, repro
 
 ### golang.org/x/sys
 
-- Version: `v0.48.0`, pinned in [go.mod](go.mod)
-- Upstream: [golang.org/x/sys](https://github.com/golang/sys/tree/v0.48.0)
+- Version: `v0.51.0`, pinned in [go.mod](go.mod)
+- Upstream: [golang.org/x/sys](https://github.com/golang/sys/tree/v0.51.0)
 - License: BSD 3-Clause
 - Copyright: Copyright 2009 The Go Authors
 - The pinned upstream license text matches [licenses/go-LICENSE](licenses/go-LICENSE) exactly; include that full text for x/sys as well.
@@ -295,15 +295,15 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 | RustCrypto Developers | [source](https://github.com/RustCrypto/hybrid-array) |  |
 | `itoa` | 1.0.19 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/itoa) |  |
 | `js-sys` | 0.3.107 | MIT OR Apache-2.0 | The wasm-bindgen Developers | [source](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) | non-Linux targets only; not built in CI |
-| `jsonschema` | 0.64.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
-| `jsonschema-regex` | 0.64.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
-| `jsonschema-value` | 0.64.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
+| `jsonschema` | 0.65.0 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
+| `jsonschema-graph` | 0.65.0 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
+| `jsonschema-regex` | 0.65.0 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
+| `jsonschema-value` | 0.65.0 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 | see repository | [source](https://github.com/rust-lang/libc) |  |
 | `lock_api` | 0.4.14 | MIT OR Apache-2.0 | Amanieu d'Antras | [source](https://github.com/Amanieu/parking_lot) |  |
 | `memchr` | 2.8.3 | Unlicense OR MIT | Andrew Gallant, bluss | [source](https://github.com/BurntSushi/memchr) |  |
 | `micromap` | 0.3.0 | MIT | see repository | [source](https://github.com/yegor256/micromap) |  |
 | `num-bigint` | 0.4.8 | MIT OR Apache-2.0 | The Rust Project Developers | [source](https://github.com/rust-num/num-bigint) |  |
-| `num-cmp` | 0.1.0 | MIT/Apache-2.0 | Kang Seonghoon | [source](https://github.com/lifthrasiir/num-cmp) |  |
 | `num-integer` | 0.1.47 | MIT OR Apache-2.0 | The Rust Project Developers | [source](https://github.com/rust-num/num-integer) |  |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 | The Rust Project Developers | [source](https://github.com/rust-num/num-traits) |  |
 | `once_cell` | 1.21.4 | MIT OR Apache-2.0 | Aleksey Kladov | [source](https://github.com/matklad/once_cell) |  |
@@ -317,7 +317,7 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 | `redox_syscall` | 0.5.18 | MIT | Jeremy Soller | [source](https://gitlab.redox-os.org/redox-os/syscall) | non-Linux targets only; not built in CI |
 | `ref-cast` | 1.0.27 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/ref-cast) |  |
 | `ref-cast-impl` | 1.0.27 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/ref-cast) |  |
-| `referencing` | 0.64.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
+| `referencing` | 0.65.0 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
 | `regex` | 1.13.2 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
 | `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
 | `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
@@ -327,7 +327,7 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | Erick Tryzelaar, David Tolnay | [source](https://github.com/serde-rs/serde) |  |
 | `serde_core` | 1.0.229 | MIT OR Apache-2.0 | Erick Tryzelaar, David Tolnay | [source](https://github.com/serde-rs/serde) |  |
 | `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | Erick Tryzelaar, David Tolnay | [source](https://github.com/serde-rs/serde) |  |
-| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | see repository | [source](https://github.com/serde-rs/json) |  |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | see repository | [source](https://github.com/serde-rs/json) |  |
 | `sha2` | 0.11.3 | MIT OR Apache-2.0 | RustCrypto Developers | [source](https://github.com/RustCrypto/hashes) |  |
 | `smallvec` | 1.16.5 | MIT OR Apache-2.0 | The Servo Project Developers | [source](https://github.com/servo/rust-smallvec) |  |
 | `strum` | 0.28.0 | MIT | Peter Glotfelty | [source](https://github.com/Peternator7/strum) |  |

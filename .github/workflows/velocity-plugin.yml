@@ -55,7 +55,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - name: Prepare the pinned proxy and test plugin
+      - name: Prepare the pinned proxy and shipping bridge
         shell: bash
         run: |
           git rev-parse HEAD
@@ -66,7 +66,7 @@ jobs:
             "https://fill-data.papermc.io/v1/objects/$digest/velocity-3.4.0-566.jar" \
             --output "$GSC_VELOCITY_JAR"
           echo "$digest  $GSC_VELOCITY_JAR" | sha256sum --check
-          plugins/velocity/gradlew -p plugins/velocity --no-daemon offlineLobbyJar
+          plugins/velocity/gradlew -p plugins/velocity --no-daemon jar
       - name: Exercise proxy refusals with scripted management responses
         shell: bash
         run: |

@@ -86,10 +86,10 @@ func (p *lobbyPlayer) expect(t *testing.T, marker string) {
 		if id == 2 && bytes.Contains(data, []byte(marker)) {
 			return
 		}
-		if marker == "gsc-refused" && id == 2 && bytes.Contains(data, []byte("gsc-confirmed-")) {
+		if marker == "Could not verify survival." && id == 2 && bytes.Contains(data, []byte("Connecting to survival.")) {
 			t.Fatal("transfer authorized without valid restore and readiness evidence")
 		}
-		if id == 2 && bytes.Contains(data, []byte("gsc-refused")) {
+		if id == 2 && bytes.Contains(data, []byte("Could not verify survival.")) {
 			t.Fatalf("unexpected refusal waiting for %s", marker)
 		}
 		if id == 0 {
@@ -109,15 +109,16 @@ func localSocket(t *testing.T) net.Listener {
 }
 
 type wireBackend struct {
-	addr       string
-	mu         sync.Mutex
-	events     []string
-	refusePing bool
+	addr, label string
+	mu          sync.Mutex
+	events      []string
+	refusePing  bool
+	beforePong  func()
 }
 
-func newWireBackend(t *testing.T, refuse bool) *wireBackend {
+func newWireBackend(t *testing.T, label string, refuse bool) *wireBackend {
 	l := localSocket(t)
-	b := &wireBackend{addr: l.Addr().String(), refusePing: refuse}
+	b := &wireBackend{label: label, addr: l.Addr().String(), refusePing: refuse}
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -161,8 +162,20 @@ func (b *wireBackend) serve(c net.Conn) {
 	b.login(c, r, data)
 }
 
+func (b *wireBackend) onPing(f func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.beforePong = f
+}
+
 func (b *wireBackend) ping(c net.Conn, r *bufio.Reader) {
 	b.record("ping")
+	b.mu.Lock()
+	hook := b.beforePong
+	b.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	if b.refusePing {
 		return
 	}
@@ -188,6 +201,8 @@ func (b *wireBackend) login(c net.Conn, r *bufio.Reader, data []byte) {
 	if mcWrite(c, 1, []byte{0, 0, 0, 1, 0, 0, 1, 8}, mcString("default"), []byte{0}) != nil {
 		return
 	}
+	// Only the destination peer can confirm arrival. The bridge sends no test markers.
+	_ = mcWrite(c, 2, mcString(`{"text":"gsc-connected-`+b.label+`"}`), []byte{0})
 	_, _ = io.Copy(io.Discard, r)
 	b.record("left-" + name)
 }

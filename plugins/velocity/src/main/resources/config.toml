@@ -76,3 +76,19 @@ key-file = "/etc/gsc/velocity-bridge.key"
 # TLS runbook. While rotating that CA, keep the old and new roots in the same
 # file until the rotation is finished.
 controller-ca-file = "/etc/gsc/velocity-bridge-controller-ca.pem"
+
+# Optional offline staging wake. Leave disabled on a deployed proxy. See OFFLINE.md.
+# Both listeners, the controller and the destination must be local to the proxy.
+[wake]
+enabled = false
+server-alias = false
+allow-offline-test-clients = false
+# world = "survival"
+# hostname = "survival.test"  # omit for command-only
+# server-id = "reference-paper"
+# backup-id = "selected-staging-backup"
+# controller-port = 18080
+# backend-port = 25566
+# token-file = "/run/gsc/staging-inspect-provision.token"
+# request-file = "/etc/gsc/staging-provision.json"
+# allowed-players = []  # supply explicit authenticated player UUIDs before enabling

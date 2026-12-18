@@ -3,7 +3,9 @@ package controllerruntime_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -52,19 +54,68 @@ func velocityFiles(t *testing.T) (string, string) {
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != velocityDigest {
 		t.Fatal("expected Velocity 3.4.0 build 566")
 	}
-	return runtimeJar, filepath.Join("..", "..", "plugins", "velocity", "build", "libs", "offline-lobby.jar")
+	return runtimeJar, filepath.Join("..", "..", "plugins", "velocity", "build", "libs", "gsc-velocity-bridge-0.1.0.jar")
 }
 
-func stageVelocity(t *testing.T, dir, plugin, config string) {
+// Offline UUIDs of First, Second, Return and Refused, in order. No real accounts.
+const bridgeSettings = `[bridge]
+bind = "127.0.0.1"
+port = %d
+token-file = "%s/bridge.token"
+proxy-instance-id = "staging-proxy"
+[routing]
+join-backends = []
+fallback = "lobby"
+auto-move = false
+[security]
+enforce-fallback = true
+[tls]
+enabled = false
+[wake]
+enabled = true
+world = "survival"
+hostname = "survival.test"
+server-id = "reference-paper"
+backup-id = "%s"
+controller-port = %s
+backend-port = %s
+token-file = "%s/wake.token"
+request-file = "%s/request.json"
+allow-offline-test-clients = true
+server-alias = %t
+allowed-players = ["2f119bfe-a6bb-3983-8c44-17ec4196e6b4", "424ac88b-7531-3224-8934-922380568a46",
+ "a0de07d4-b88f-338f-b233-1d6b6557d52c", "104ab5ff-2564-348f-a1e4-158ec25c6065"]
+`
+
+func (v *lobbyRun) bridgeConfig(t *testing.T, dir, api, body string, alias bool, port int) string {
+	t.Helper()
+	var req struct {
+		Params struct {
+			Backup string `json:"restore_backup_id"`
+		} `json:"parameters"`
+	}
+	if err := json.Unmarshal([]byte(body), &req); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.ToSlash(dir)
+	return fmt.Sprintf(bridgeSettings, port, root, req.Params.Backup,
+		strings.TrimPrefix(api, "http://127.0.0.1:"), strings.TrimPrefix(v.world.addr, "127.0.0.1:"), root, root, alias)
+}
+
+func stageVelocity(t *testing.T, dir, plugin, config, settings, secret, body, bridgeKey string) {
 	t.Helper()
 	data, err := os.ReadFile(plugin)
 	if err != nil {
-		t.Fatal("run offlineLobbyJar first: ", err)
+		t.Fatal("build the bridge jar first: ", err)
 	}
 	files := map[string][]byte{
-		"velocity.toml":             []byte(config),
-		"plugins/offline-lobby.jar": data,
-		"plugins/bStats/config.txt": []byte("enabled=false\n"),
+		"velocity.toml":                           []byte(config),
+		"plugins/gsc-velocity-bridge.jar":         data,
+		"plugins/gsc-velocity-bridge/config.toml": []byte(settings),
+		"bridge.token":                            []byte(bridgeKey),
+		"wake.token":                              []byte(secret),
+		"request.json":                            []byte(body),
+		"plugins/bStats/config.txt":               []byte("enabled=false\n"),
 	}
 	for file, contents := range files {
 		path := filepath.Join(dir, file)
@@ -82,25 +133,28 @@ type lobbyRun struct {
 	lobby, world, other *wireBackend
 }
 
-func launchVelocity(t *testing.T, handler http.Handler, secret, body string, alias, refusePing bool) *lobbyRun {
+func launchVelocity(t *testing.T, handler http.Handler, secret, body, mode string, lookup wakeInventory) *lobbyRun {
 	t.Helper()
 	jar, plugin := velocityFiles(t)
-	api := httptest.NewServer(handler)
-	t.Cleanup(api.Close)
 	socket := localSocket(t)
-	v := &lobbyRun{socket.Addr().String(), newWireBackend(t, false), newWireBackend(t, refusePing), newWireBackend(t, false)}
+	v := &lobbyRun{socket.Addr().String(), newWireBackend(t, "lobby", false), newWireBackend(t, "survival", mode == "ping"), newWireBackend(t, "other", false)}
+	bridge := localSocket(t)
+	key := rand.Text()
+	publisherKey := key
+	if mode == "wrongKey" {
+		publisherKey = secret // A management key must never authenticate a bridge write.
+	}
+	api := httptest.NewServer(v.publisher(t, handler, mode, bridge.Addr().String(), publisherKey, lookup))
+	t.Cleanup(api.Close)
 	dir := t.TempDir()
-	stageVelocity(t, dir, plugin, fmt.Sprintf(proxyConfig, v.address, v.lobby.addr, v.other.addr))
+	stageVelocity(t, dir, plugin, fmt.Sprintf(proxyConfig, v.address, v.lobby.addr, v.other.addr), v.bridgeConfig(t, dir, api.URL, body, mode == "alias", bridge.Addr().(*net.TCPAddr).Port), secret, body, key)
+	bridge.Close()
 	socket.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, "java", "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar", jar)
 	cmd.Dir = dir
-	cmd.Env = []string{
-		"GSC_TEST_ALIAS=" + fmt.Sprint(alias), "GSC_TEST_BEARER=" + secret, "GSC_TEST_REQUEST=" + body,
-		"GSC_TEST_PORT=" + strings.TrimPrefix(api.URL, "http://127.0.0.1:"),
-		"GSC_TEST_BACKEND=" + strings.TrimPrefix(v.world.addr, "127.0.0.1:"),
-	}
+	cmd.Env = []string{}
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	if err := cmd.Start(); err != nil {
@@ -143,15 +197,15 @@ func (v *lobbyRun) checkPair(t *testing.T, gate *provisionGate, route string) st
 	} else {
 		first = joinProxy(t, v.address, "First", "lobby.test")
 		first.command(t, command)
-		first.expect(t, "gsc-waiting")
+		first.expect(t, "Waiting for survival.")
 	}
 	id := gate.accepted(t)
 	second := joinProxy(t, v.address, "Second", "lobby.test")
 	second.command(t, command)
-	second.expect(t, "gsc-waiting")
+	second.expect(t, "Waiting for survival.")
 	old := joinProxy(t, v.address, "Return", "lobby.test")
 	old.command(t, command)
-	old.expect(t, "gsc-waiting")
+	old.expect(t, "Waiting for survival.")
 	old.Close()
 	v.lobby.awaitLeave(t, "Return")
 	replacement := joinProxy(t, v.address, "Return", "lobby.test")
@@ -160,7 +214,7 @@ func (v *lobbyRun) checkPair(t *testing.T, gate *provisionGate, route string) st
 	}
 	gate.release()
 	for _, p := range []*lobbyPlayer{first, second} {
-		p.expect(t, "gsc-confirmed-"+id)
+		p.expect(t, "Connecting to survival.")
 		p.expect(t, "gsc-connected-survival")
 	}
 	replacement.command(t, "/server")
@@ -182,8 +236,8 @@ func (v *lobbyRun) checkRefusal(t *testing.T, want string) {
 	t.Helper()
 	p := joinProxy(t, v.address, "Refused", "lobby.test")
 	p.command(t, "/gsc server survival")
-	p.expect(t, "gsc-waiting")
-	p.expect(t, "gsc-refused")
+	p.expect(t, "Waiting for survival.")
+	p.expect(t, "Could not verify survival.")
 	if events := v.world.history(); events != want {
 		t.Fatalf("unexpected destination activity %q", events)
 	}
