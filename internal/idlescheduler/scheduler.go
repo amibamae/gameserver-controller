@@ -128,7 +128,7 @@ type Scheduler struct {
 	requester ShutdownRequester
 
 	mu       sync.Mutex
-	inFlight map[string]string // server ID -> idempotency key
+	inFlight map[string]string // server ID -> idempotency key or planned marker
 }
 
 // New returns a Scheduler over the injected dependencies.
@@ -179,6 +179,7 @@ func (s *Scheduler) Release(serverID string) {
 	delete(s.inFlight, serverID)
 }
 
+// evaluate checks validation, applies policy decisions, and handles billing-aware paths.
 func (s *Scheduler) evaluate(ctx context.Context, server Server, now time.Time, duplicates map[string]bool) Outcome {
 	outcome := Outcome{ServerID: server.ID}
 	if server.ID == "" {
@@ -187,10 +188,6 @@ func (s *Scheduler) evaluate(ctx context.Context, server Server, now time.Time, 
 	}
 	if duplicates[server.ID] {
 		outcome.Reason = ReasonDuplicateServerID
-		return outcome
-	}
-	if _, busy := s.inFlight[server.ID]; busy {
-		outcome.Reason = ReasonShutdownInFlight
 		return outcome
 	}
 	policy, reason, err := admit(server, now)
@@ -203,10 +200,65 @@ func (s *Scheduler) evaluate(ctx context.Context, server Server, now time.Time, 
 		outcome.Reason, outcome.NotBefore = decision.Reason, decision.NotBefore
 		return outcome
 	}
-	return s.request(ctx, server, now, decision.Reason)
+	// Billing-aware servers plan during their decision window but don't activate.
+	// Non-billing-aware servers always request when policy allows.
+	return s.evaluatePolicy(ctx, server, now, policy)
 }
 
-func (s *Scheduler) request(ctx context.Context, server Server, now time.Time, reason string) Outcome {
+// evaluatePolicy determines whether to request a shutdown based on the scaling policy and billing state.
+func (s *Scheduler) evaluatePolicy(ctx context.Context, server Server, now time.Time, policy scalingpolicy.Policy) Outcome {
+	// Non-billing-aware servers always request immediately when policy allows, preserving the decision reason.
+	if !policy.BillingAware {
+		decision := policy.ScaleDown(server.CreatedAt, now, server.Idle.IdleSince, server.IdleShutdown)
+		return outcomeFromPolicy(server.ID, decision)
+	}
+
+	// For billing-aware servers, compute the current window for this increment.
+	windowStart, windowEnd := policy.Window(server.CreatedAt, now)
+
+	// If in flight already (planned or requesting), return idempotent response.
+	if s.inFlight[server.ID] != "" {
+		outcome := Outcome{
+			ServerID:          server.ID,
+			ShutdownRequested: false,
+			Reason:            ReasonShutdownInFlight,
+			NotBefore:         time.Time{},
+		}
+		return outcome
+	}
+
+	// If still in decision window, handle billing-aware planning logic.
+	if now.Before(windowEnd) && !now.Before(windowStart) {
+		return s.plan(ctx, server, now, windowEnd, windowStart, policy)
+	}
+
+	// Outside decision window for billing-aware server - return policy's not-before decision with proper NotBefore.
+	decision := policy.ScaleDown(server.CreatedAt, now, server.Idle.IdleSince, server.IdleShutdown)
+	return Outcome{
+		ServerID:          server.ID,
+		ShutdownRequested: false,
+		Reason:            decision.Reason,
+		NotBefore:         decision.NotBefore,
+	}
+}
+
+// plan handles billing-aware planning within the decision window.
+// For billing-aware servers:
+// - Inside window: call requester ONCE to activate (record as in-flight), then return idempotent responses
+// - Outside window but still within billing increment: no shutdown until next window
+func (s *Scheduler) plan(ctx context.Context, server Server, now time.Time, end time.Time, start time.Time, policy scalingpolicy.Policy) Outcome {
+	// Inside the decision window for a billing-aware server.
+
+	// Compute NotBefore from the policy's Window function for consistency with scale-down logic.
+	notBefore, _ := policy.Window(server.CreatedAt, now)
+
+	// Mark as in-flight and call requester ONCE to activate the shutdown workflow.
+	s.inFlight[server.ID] = fmt.Sprintf("planned:%s:%d", server.ID, now.UnixNano())
+	return s.requestWithNotBefore(ctx, server, now, ReasonShutdownPlanned, notBefore)
+}
+
+// requestWithNotBefore records an in-flight request and returns the outcome with the given NotBefore time.
+func (s *Scheduler) requestWithNotBefore(ctx context.Context, server Server, now time.Time, reason string, notBefore time.Time) Outcome {
 	request := ShutdownRequest{
 		ServerID:       server.ID,
 		IdempotencyKey: idempotencyKey(server),
@@ -215,10 +267,33 @@ func (s *Scheduler) request(ctx context.Context, server Server, now time.Time, r
 		Reason:         reason,
 	}
 	if err := s.requester.RequestShutdown(ctx, request); err != nil {
+		// Failed request - remove from in-flight and return error
+		delete(s.inFlight, server.ID)
 		return Outcome{ServerID: server.ID, Reason: ReasonRequestFailed, Err: fmt.Errorf("idle scheduler: request shutdown of %s: %w", server.ID, err)}
 	}
 	s.inFlight[server.ID] = request.IdempotencyKey
-	return Outcome{ServerID: server.ID, ShutdownRequested: true, Reason: reason}
+	outcome := Outcome{
+		ServerID:          server.ID,
+		ShutdownRequested: true,
+		Reason:            reason,
+	}
+	if !notBefore.IsZero() {
+		outcome.NotBefore = notBefore
+	}
+	return outcome
+}
+
+// request records an in-flight request and returns the outcome.
+func (s *Scheduler) request(ctx context.Context, server Server, now time.Time, reason string) Outcome {
+	return s.requestWithNotBefore(ctx, server, now, reason, time.Time{})
+}
+
+// outcomeFromPolicy returns an outcome derived from the policy decision without making a request.
+func outcomeFromPolicy(serverID string, decision scalingpolicy.Decision) Outcome {
+	if decision.Allowed {
+		return Outcome{ServerID: serverID, ShutdownRequested: true, Reason: decision.Reason}
+	}
+	return Outcome{ServerID: serverID, Reason: decision.Reason, NotBefore: decision.NotBefore}
 }
 
 // idempotencyKey names one idle period of one instance.
@@ -226,6 +301,7 @@ func idempotencyKey(server Server) string {
 	return fmt.Sprintf("idle-shutdown:%s:%d:%d", server.ID, server.CreatedAt.UnixNano(), server.Idle.IdleSince.UnixNano())
 }
 
+// duplicateIDs returns a map of server IDs that appear more than once in servers.
 func duplicateIDs(servers []Server) map[string]bool {
 	seen := make(map[string]int, len(servers))
 	for _, server := range servers {
