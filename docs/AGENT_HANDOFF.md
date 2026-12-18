@@ -4,6 +4,8 @@ Written 2026-11-11, last updated 2026-11-15. It is for another AI agent (Claude,
 
 Read [CLAUDE.md](../CLAUDE.md) first. Its rules are standing requirements from the project owner and apply to every agent, whatever tool runs it. [AGENTS.md](../AGENTS.md) points here for tools that read that file instead.
 
+For retired branches and recovered work, use the [archive index](ARCHIVED_WORK.md) before starting a new task or recovering older code.
+
 ## Protocol 1.0 evidence — retained idempotency key
 
 Reviewed main at `967b8d3` against [the stabilization gate](PROTOCOL_STABILIZATION.md)
