@@ -34,8 +34,8 @@ func backupR3Evidence(t *testing.T, f backupR3Fixture, operation store.Operation
 	result["put"] = backupR3ErrText(err)
 	_, err = backupGetOutput(operation, "world")
 	result["get"] = backupR3ErrText(err)
-	_, err = backupRuntimeStopOutput(operation)
-	result["stop"] = backupR3ErrText(err)
+	_, stopErr := backupRuntimeStopOutput(operation)
+	result["stop"] = backupR3ErrText(stopErr)
 	unit, unitErr := backupRuntimeInspection(operation, backupInspectRuntimeStep)
 	result["inspection"] = backupR3ErrText(unitErr)
 	for name, value := range map[string]bool{
@@ -52,7 +52,7 @@ func backupR3Evidence(t *testing.T, f backupR3Fixture, operation store.Operation
 		"preparationRejected": backupPreparationRejected(operation),
 		"captureRejected":     backupCaptureRejected(operation, "world"),
 		"validationRejected":  backupValidationRejected(operation),
-		"stopSucceeded":       backupRuntimeStopOutputSucceeded(operation),
+		"stopSucceeded":       stopErr == nil,
 		"initiallyActive":     backupInitiallyActive(operation),
 	} {
 		result[name] = fmt.Sprint(value)
