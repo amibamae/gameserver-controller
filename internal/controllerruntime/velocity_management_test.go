@@ -132,7 +132,7 @@ func scriptedManagement(body, mode string) http.Handler {
 		mu.Lock()
 		defer mu.Unlock()
 		state, generation, last := "destroyed", "previous", "stale"
-		if ready {
+		if ready || mode == "unownedReady" {
 			state, generation, last = "ready", "restored", scriptedID
 		}
 		if mode == "stale" {
@@ -195,8 +195,10 @@ func scriptedProvisionResult(mode string) map[string]any {
 }
 
 func TestVelocityScriptedManagement(t *testing.T) {
+	t.Run("access", checkVelocityAccess)
+	t.Run("lostBoth", checkBothLost)
 	for _, mode := range []string{"hostname", "command", "alias", "unknown", "unready", "stale", "mismatch", "ping",
-		"wrongRestore", "wrongGeneration", "wrongInstance", "expired", "future", "missing"} {
+		"wrongRestore", "wrongGeneration", "wrongInstance", "expired", "future", "missing", "unownedReady"} {
 		t.Run(mode, func(t *testing.T) {
 			body := string(runtime.ManagementReferenceWakeRequest(t, mode))
 			pair := mode == "hostname" || mode == "command" || mode == "alias"
@@ -212,6 +214,10 @@ func TestVelocityScriptedManagement(t *testing.T) {
 				want = "ping"
 			}
 			v.checkRefusal(t, want)
+			if mode == "unownedReady" {
+				g.check(t, 0, 0)
+				return
+			}
 			status := http.StatusAccepted
 			if mode == "unknown" {
 				status = http.StatusConflict
@@ -219,6 +225,71 @@ func TestVelocityScriptedManagement(t *testing.T) {
 			g.check(t, 1, status)
 		})
 	}
+}
+
+func checkBothLost(t *testing.T) {
+	body := string(runtime.ManagementReferenceWakeRequest(t, "lostBoth"))
+	g := newGate(t, scriptedManagement(body, "lostBoth"), body, false)
+	var replies int
+	var mu sync.Mutex
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			mu.Lock()
+			defer mu.Unlock()
+			replies++
+			if replies <= 2 {
+				g.ServeHTTP(httptest.NewRecorder(), r)
+				panic(http.ErrAbortHandler)
+			}
+		}
+		g.ServeHTTP(w, r)
+	})
+	v := launchVelocity(t, handler, rand.Text(), body, false, false)
+	p := joinProxy(t, v.address, "First", "lobby.test")
+	p.command(t, "/gsc server survival")
+	p.expect(t, "Could not verify survival.")
+	g.check(t, 2, http.StatusAccepted)
+	if v.world.history() != "" {
+		t.Fatal("client moved without receiving a Location")
+	}
+	// The gate rejects a changed key, body or operation Location on any subsequent POST.
+	p.command(t, "/gsc server survival")
+	p.expect(t, "gsc-connected-survival")
+	g.check(t, 3, http.StatusAccepted)
+}
+
+func checkVelocityAccess(t *testing.T) {
+	body := string(runtime.ManagementReferenceWakeRequest(t, "access"))
+	g := newGate(t, scriptedManagement(body, "access"), body, true)
+	v := launchVelocity(t, g, rand.Text(), body, false, false)
+
+	denied := joinProxy(t, v.address, "Denied", "lobby.test")
+	denied.command(t, "/gsc server survival")
+	denied.expect(t, "Wake unavailable.")
+	g.check(t, 0, 0)
+
+	first := joinProxy(t, v.address, "First", "survival.test")
+	g.accepted(t)
+	second := joinProxy(t, v.address, "Second", "lobby.test")
+	second.command(t, "/gsc server survival")
+	second.expect(t, "Waiting for survival.")
+	second.command(t, "/gsc cancel")
+	second.expect(t, "No longer waiting for survival.")
+	g.release()
+	first.expect(t, "gsc-connected-survival")
+	second.command(t, "/server")
+	second.expect(t, "lobby")
+	if got := v.world.history(); got != "ping,First" {
+		t.Fatalf("cancelled player moved: %s", got)
+	}
+
+	// A new, explicit intent still needs matching evidence and a new ping.
+	second.command(t, "/gsc server survival")
+	second.expect(t, "gsc-connected-survival")
+	if got := v.world.history(); got != "ping,First,ping,Second" {
+		t.Fatalf("warm join bypassed probe: %s", got)
+	}
+	g.check(t, 2, http.StatusAccepted)
 }
 
 func TestVelocityReferenceProvision(t *testing.T) {

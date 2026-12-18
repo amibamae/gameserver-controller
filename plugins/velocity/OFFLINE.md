@@ -10,14 +10,44 @@ synthetic world. No account, deployed lobby, cloud resource or public listener i
 ```sh
 export GSC_VELOCITY_JAR=/absolute/path/to/velocity-3.4.0-566.jar
 test -r "$GSC_VELOCITY_JAR" || exit 1
-sh plugins/velocity/gradlew -p plugins/velocity --offline offlineLobbyJar test
+sh plugins/velocity/gradlew -p plugins/velocity --offline jar test
 go test -count=1 -v ./internal/controllerruntime -run 'TestVelocity(ScriptedManagement|ReferenceProvision)$'
 go test -race -count=1 -v ./internal/controllerruntime -run '^TestVelocityReferenceProvision$'
 ```
 
-The test jar uses the bridge's session registry and proxy operations. Its listener
-and management client are test sources only. Never deploy `offline-lobby.jar`.
-The harness supplies the candidate endpoint on loopback. It does not discover a real VM.
+The harness loads the normal `gsc-velocity-bridge-0.1.0.jar` with its real
+entry point, session registry, command listener and management client. The
+simulated destination sends the arrival marker. The plugin sends private
+progress messages without exposing operation IDs or management errors.
+
+## Staging boundary
+
+Leave `[wake].enabled` off outside this isolated exercise. The test creates
+the following inputs in a temporary directory and removes them on exit.
+
+- Use a loopback Velocity bind and bridge listener, a static lobby fallback,
+  empty join and forced-host routes, and a dedicated world name absent from
+  the static servers. The controller and backend ports target 127.0.0.1.
+  The backend is operator-pinned for this exercise. There is no dynamic VM
+  endpoint discovery or proof that a remote address belongs to an instance.
+- The management token must be separate from the bridge token. Use a temporary
+  owner-only file and grant only staging `server.inspect` and `server.provision`.
+  Keep the request file immutable and local. It contains one complete
+  `server.provision` management request with the configured server ID,
+  `environment_id=staging` and the exact configured `restore_backup_id`.
+  No chat input can supply these values.
+- Use an explicit player UUID allowlist. The harness permits offline identities
+  only for local synthetic peers. Offline identities are spoofable. Never use
+  that switch for real users or forward a public listener to this proxy.
+  Omitting the hostname makes the world command-only. The native alias is
+  separately opt-in. Use `/gsc cancel` in the lobby to withdraw a transfer.
+- One proxy process shares a pending request. A subsequent join can reuse its
+  accepted Location only after rechecking the operation, current server,
+  restore, readiness and a new ping. A restart loses the local reference.
+  A ready view alone or an unrelated conflict leaves the player in the lobby.
+  The controller remains responsible for durable idempotency and reconciliation.
+
+## Evidence
 
 - **ScriptedManagement** drives a real Velocity process with Java Edition protocol 47
   clients, scripted lobby and destination servers, and a scripted HTTP controller.
