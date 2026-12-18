@@ -59,8 +59,8 @@ func runtimeR6ConfigText(f fixture, exitLog string, processes ...runtimeR6Proces
     process:
       path: %s
       args: ["-test.run=^TestHelperRuntimeAdapter$"]
-      env: [%s=%s, %s=%s]
-`, process.id, f.executable, childAdapterEnv, process.reports, runtimeR6ExitLogEnv, exitLog)
+      env: [%s=%s, %s=%s, %s]
+`, process.id, f.executable, childAdapterEnv, process.reports, runtimeR6ExitLogEnv, exitLog, referenceChildRace)
 	}
 	return `schema_version: 1
 controller:

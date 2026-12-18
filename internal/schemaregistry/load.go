@@ -12,6 +12,12 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
+// indexedSchema is one schema file and the object it strictly decoded to.
+type indexedSchema struct {
+	data     []byte
+	document map[string]any
+}
+
 // LoadFromFS compiles a schema package rooted at index.json. The filesystem is
 // read-only from this package's perspective, and references outside the local
 // urn registry are rejected before compilation.
@@ -49,8 +55,8 @@ func readSchemaIndex(root fs.FS) (indexDocument, error) {
 	return index, nil
 }
 
-func readIndexedSchemas(root fs.FS, entries []indexEntry) (map[string][]byte, error) {
-	schemas := make(map[string][]byte, len(entries))
+func readIndexedSchemas(root fs.FS, entries []indexEntry) (map[string]indexedSchema, error) {
+	schemas := make(map[string]indexedSchema, len(entries))
 	paths := make(map[string]struct{}, len(entries))
 	for _, entry := range entries {
 		if !validSchemaIndexEntry(entry) {
@@ -60,14 +66,14 @@ func readIndexedSchemas(root fs.FS, entries []indexEntry) (map[string][]byte, er
 			return nil, fmt.Errorf("duplicate schema path %q", entry.Path)
 		}
 		paths[entry.Path] = struct{}{}
-		data, err := readIndexedSchema(root, entry)
+		schema, err := readIndexedSchema(root, entry)
 		if err != nil {
 			return nil, err
 		}
 		if _, exists := schemas[entry.ID]; exists {
 			return nil, fmt.Errorf("duplicate schema ID %q", entry.ID)
 		}
-		schemas[entry.ID] = data
+		schemas[entry.ID] = schema
 	}
 	if err := verifySchemaInventory(root, paths); err != nil {
 		return nil, err
@@ -80,35 +86,31 @@ func validSchemaIndexEntry(entry indexEntry) bool {
 	return relative && entry.Path != "" && path.Clean(entry.Path) == entry.Path && entry.ID != ""
 }
 
-func readIndexedSchema(root fs.FS, entry indexEntry) ([]byte, error) {
+func readIndexedSchema(root fs.FS, entry indexEntry) (indexedSchema, error) {
 	data, err := fs.ReadFile(root, entry.Path)
 	if err != nil {
-		return nil, fmt.Errorf("read schema %q: %w", entry.Path, err)
+		return indexedSchema{}, fmt.Errorf("read schema %q: %w", entry.Path, err)
 	}
 	var document map[string]any
 	if err := decodeStrictJSON(data, &document); err != nil {
-		return nil, fmt.Errorf("decode schema %q: %w", entry.Path, err)
+		return indexedSchema{}, fmt.Errorf("decode schema %q: %w", entry.Path, err)
 	}
 	if document["$id"] != entry.ID || document["$schema"] != dialect202012 {
-		return nil, fmt.Errorf("schema %q has an ID or dialect that does not match the index", entry.Path)
+		return indexedSchema{}, fmt.Errorf("schema %q has an ID or dialect that does not match the index", entry.Path)
 	}
-	return data, nil
+	return indexedSchema{data: data, document: document}, nil
 }
 
-func verifySchemaReferences(schemas map[string][]byte) error {
-	for id, data := range schemas {
-		var document any
-		if err := decodeStrictJSON(data, &document); err != nil {
-			return fmt.Errorf("decode schema %q: %w", id, err)
-		}
-		if err := verifyLocalReferences(id, document, schemas); err != nil {
+func verifySchemaReferences(schemas map[string]indexedSchema) error {
+	for id, schema := range schemas {
+		if err := verifyLocalReferences(id, schema.document, schemas); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func compileSchemas(schemas map[string][]byte) (map[string]*jsonschema.Schema, error) {
+func compileSchemas(schemas map[string]indexedSchema) (map[string]*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.AssertFormat()
 	compiler.UseRegexpEngine(compileECMA)
@@ -118,7 +120,7 @@ func compileSchemas(schemas map[string][]byte) (map[string]*jsonschema.Schema, e
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		document, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemas[id]))
+		document, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemas[id].data))
 		if err != nil {
 			return nil, fmt.Errorf("parse schema %q: %w", id, err)
 		}
