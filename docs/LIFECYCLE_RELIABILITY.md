@@ -119,10 +119,55 @@ filter in `-run`: the filtered trials count as not attempted. The interrupted
 wake takes its next call every 11 trial indexes, so a run of only
 `wake_interrupted_by_restart` needs at least 56 trials to cover all six.
 
-To reach 30,000 cycles over time, run batches with the same seed and
-consecutive `GSC_RELIABILITY_FIRST` values, keep every report, and add up
-their `attempted` and outcome counts. Never rerun only the failed trials to
-replace their results: a rerun is a new run with its own report.
+Never rerun only the failed trials to replace their results: a rerun is a new
+run with its own report.
+
+### Long runs in batches
+
+`reliability-batches` runs a large number of trials in batches and adds up
+their reports. Run it from the repository root on an otherwise idle, dedicated
+Linux test host with Go and git, not in CI. It needs a clean checkout, because
+every report is labelled with the commit. Start small, check the rate and the
+memory each batch reports, then raise `-trials` in a new directory:
+
+```sh
+go run ./cmd/reliability-batches -trials 1000 -workers 4 -dir /var/tmp/gsc-reliability-1000
+go run ./cmd/reliability-batches -trials 30000 -workers 4 -dir /var/tmp/gsc-reliability-30000
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-trials` | required | total trials, 1 to 1,000,000 |
+| `-dir` | required | directory for the reports and logs, outside the repository |
+| `-batch` | 1000 | trials in each batch |
+| `-workers` | 2 | trials running at once, 1 to 16 |
+| `-seed` | 1 | seed of the whole run |
+| `-batch-duration` | 2h | longest time one batch may take |
+
+After an interruption, run the same command again to resume. Finished batches
+are kept, and the interrupted batch runs again from its start. The accounting
+rules are:
+
+- Each batch counts once, by its first complete attempt. Every other attempt
+  keeps its report, is listed as an extra attempt with its own counts, and
+  still fails the run if one of its trials failed.
+- Only an interruption of the runner can be resumed. When a test process
+  crashes, skips a trial or reaches its time limit, the run has failed for
+  good: rerunning the command reports the same failure. Keep the directory and
+  start again in a new one.
+- Failed trials do not stop the run and are never run again.
+- Reports of another commit, seed or batch size are refused, so results of
+  different runs cannot be added together.
+
+A runner that is killed outright (`SIGKILL`, a crash or a reboot) cannot
+record how its batch ended. That attempt is listed as an extra attempt with
+fewer trials than its batch, so look at its log before trusting the result.
+It can also leave its trial process running for a while, and `Test*`
+directories in the temporary directory.
+
+The memory figure is the largest drop in the host's available memory during
+the batch, so anything else running on the host is included. Temporary file
+use is not measured.
 
 ## Seeds and reproducing a failure
 
