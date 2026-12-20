@@ -35,6 +35,7 @@ lifecycle implementation and no new adapter.
 | `wake_from_unknown_backup` | Names a backup that does not exist | safe refusal before acceptance |
 | `wake_restore_reply_lost` | The restore takes effect but its reply is lost | success or safe refusal |
 | `wake_readiness_unproven` | Readiness never passes | safe refusal; the server never becomes ready |
+| `wake_controller_killed` | Runs the wake in a separate controller process and kills that process 0-799 ms after it starts serving, with every reply slowed by 20 ms; restarts and resends the wake. A wake answered before the kill must keep its operation | success or safe refusal |
 | `returning_player_after_restart` | Wakes, restarts the controller, replays the wake, stops, then starts again for a returning player | success |
 
 Invariants checked after every trial that reached its wake, whatever its
@@ -58,6 +59,13 @@ classified after its cleanup, so a controller that fails to close fails it.
 A safe refusal is a passing fault scenario, not a successful player start.
 The report counts the two separately.
 
+`wake_controller_killed` ends in a safe refusal when the kill lands during, or
+just before, a call that changes something and whose effect cannot be proved
+afterwards. The controller records a call before it makes it, so a create that
+never reached the provider looks the same as one whose reply was lost. The
+wake then waits for an operator with its lock held. The kill moment is seeded,
+but which call it hits depends on the machine's speed.
+
 ### Pending, not counted
 
 These are listed in every report and never counted as passes:
@@ -68,9 +76,6 @@ These are listed in every report and never counted as passes:
 - `proxmox_hosting`: there is no Proxmox hosting adapter on main.
 - `lobby_transfer_after_readiness`: Velocity transfer is proved by the
   Velocity tests, not driven by this harness.
-- `controller_kill_during_wake`: trials stop the controller gracefully. A
-  process kill during each call of a wake is proved separately, by
-  `TestReferenceControllerRecoversAWakeKilledDuringAnyCall`.
 
 ## Running it
 
@@ -117,8 +122,8 @@ it ends.
 
 Choose one scenario with `GSC_RELIABILITY_SCENARIO`, not with a subtest
 filter in `-run`: the filtered trials count as not attempted. The interrupted
-wake takes its next call every 11 trial indexes, so a run of only
-`wake_interrupted_by_restart` needs at least 56 trials to cover all six.
+wake takes its next call every 12 trial indexes, so a run of only
+`wake_interrupted_by_restart` needs at least 61 trials to cover all six.
 
 To reach 30,000 cycles over time, run batches with the same seed and
 consecutive `GSC_RELIABILITY_FIRST` values, keep every report, and add up

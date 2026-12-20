@@ -202,9 +202,17 @@ func killReferenceController(t *testing.T, child *exec.Cmd) {
 	}
 }
 
-// launchReferenceCrashProcess starts the crash helper controller with its
-// output in a log file. The caller registers its own cleanup.
+// launchReferenceCrashProcess starts the crash helper controller. The
+// caller registers its own cleanup.
 func launchReferenceCrashProcess(t *testing.T, ctx context.Context, f referenceFixture) (*exec.Cmd, string) {
+	t.Helper()
+	return launchReferenceHelper(t, ctx, f, "TestHelperReferenceCrashController")
+}
+
+// launchReferenceHelper runs the test named helper as a controller process
+// over f, with its output in a log file. The caller registers its own
+// cleanup.
+func launchReferenceHelper(t *testing.T, ctx context.Context, f referenceFixture, helper string) (*exec.Cmd, string) {
 	t.Helper()
 	logPath := filepath.Join(f.dir, "interrupted-controller.log")
 	logFile, err := os.Create(logPath)
@@ -216,7 +224,7 @@ func launchReferenceCrashProcess(t *testing.T, ctx context.Context, f referenceF
 			t.Error(err)
 		}
 	})
-	child := exec.CommandContext(ctx, f.executable, "-test.run=^TestHelperReferenceCrashController$")
+	child := exec.CommandContext(ctx, f.executable, "-test.run=^"+helper+"$")
 	child.Env = append(os.Environ(), referenceCrashHelperEnv+"="+f.dir)
 	child.Stdout, child.Stderr = logFile, logFile
 	if err := child.Start(); err != nil {
