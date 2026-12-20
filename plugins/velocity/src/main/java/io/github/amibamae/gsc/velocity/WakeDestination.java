@@ -15,6 +15,7 @@ final class WakeDestination {
   private final BackendAddress pinned;
   private Backend registration;
   private boolean accepting;
+  private String operation;
 
   WakeDestination(String world, BackendAddress pinned) {
     this.world = world;
@@ -30,9 +31,14 @@ final class WakeDestination {
   }
 
   // Called only after obtaining a 202 Location, also for a fresh warm-join check.
-  synchronized void begin() {
+  synchronized void begin(String operationId) {
+    operation = operationId;
     registration = null;
     accepting = true;
+  }
+
+  synchronized Optional<String> pendingOperation() {
+    return accepting && registration == null ? Optional.of(operation) : Optional.empty();
   }
 
   synchronized void register(InstanceRef instance, BackendAddress address) {
@@ -77,6 +83,7 @@ final class WakeDestination {
   synchronized boolean current(Permit permit) {
     // Compare the immutable registration by identity, including across remove/re-add.
     return accepting && registration != null && permit != null && permit.backend() == registration
+        && operation.equals(permit.ready().operationId())
         && registration.instance().equals(permit.ready().instance()) && permit.ready().current();
   }
 }

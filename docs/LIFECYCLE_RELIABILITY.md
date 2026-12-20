@@ -69,7 +69,8 @@ These are listed in every report and never counted as passes:
 - `lobby_transfer_after_readiness`: Velocity transfer is proved by the
   Velocity tests, not driven by this harness.
 - `controller_kill_during_wake`: trials stop the controller gracefully. A
-  process kill is proved for plain provision only.
+  process kill during each call of a wake is proved separately, by
+  `TestReferenceControllerRecoversAWakeKilledDuringAnyCall`.
 
 ## Running it
 
