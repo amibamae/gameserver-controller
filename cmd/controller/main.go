@@ -102,6 +102,8 @@ func serve(ctx context.Context, value config.Config, configPath string, stdout i
 }
 
 func serveHTTPS(ctx context.Context, value config.Config, configPath string, stdout io.Writer, tlsConfig *tls.Config) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	management := value.Controller.ManagementAPI
 	runtime, err := controllerruntime.Build(ctx, value, configPath, controllerruntime.Options{
 		CredentialDirectory: os.Getenv("CREDENTIALS_DIRECTORY"),
@@ -119,6 +121,12 @@ func serveHTTPS(ctx context.Context, value config.Config, configPath string, std
 	if err != nil {
 		return fmt.Errorf("listen for management API: %w", err)
 	}
+	stopWake, err := runtime.StartVelocityWake(ctx, value, os.Getenv("CREDENTIALS_DIRECTORY"), cancel)
+	if err != nil {
+		listener.Close()
+		return fmt.Errorf("start private Velocity route: %w", err)
+	}
+	defer stopWake()
 	server := newManagementServer(management.ListenAddress, handler)
 	// Start background work before serving: handlers read the runner to
 	// queue accepted operations, so it must exist before the first request.
@@ -129,7 +137,11 @@ func serveHTTPS(ctx context.Context, value config.Config, configPath string, std
 		serveResult <- server.Serve(tls.NewListener(listener, tlsConfig))
 	}()
 	reportStartup(stdout, runtime, management.ListenAddress)
-	return awaitServerExit(ctx, server, serveResult)
+	err = awaitServerExit(ctx, server, serveResult)
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, ctx.Err()) {
+		return errors.Join(err, cause)
+	}
+	return err
 }
 
 // managementHandler builds the management API over the runtime's store,

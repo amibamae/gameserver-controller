@@ -31,6 +31,14 @@ type wakePublisher struct {
 // ServeVelocityWake owns a pre-bound loopback socket beside Velocity. Cancel
 // and wait for return before closing the runtime. No route starts by default.
 func (r *Runtime) ServeVelocityWake(ctx context.Context, local *net.TCPListener, route VelocityRoute) error {
+	if err := r.checkWakeRoute(route); err != nil {
+		return err
+	}
+	w := wakePublisher{VelocityRoute: route, store: r.Store}
+	return w.serve(ctx, local)
+}
+
+func (r *Runtime) checkWakeRoute(route VelocityRoute) error {
 	if r.Store == nil {
 		return errors.New("Velocity wake requires the durable controller store")
 	}
@@ -41,8 +49,7 @@ func (r *Runtime) ServeVelocityWake(ctx context.Context, local *net.TCPListener,
 	if !profile.provisionsFromBackup() || profile.server.EnvironmentID != "staging" || profile.server.Adapters.Hosting != route.HostingAdapterID {
 		return errors.New("Velocity wake requires the configured staging restore profile")
 	}
-	w := wakePublisher{VelocityRoute: route, store: r.Store}
-	return w.serve(ctx, local)
+	return nil
 }
 
 func (w *wakePublisher) serve(parent context.Context, local *net.TCPListener) error {
