@@ -110,8 +110,8 @@ Set `-timeout` above the maximum duration. A long run also stops starting
 trials two minutes before `-timeout`, so give even a one-trial reproduction
 more than that (the default of 10m is enough). Trials that never started are reported
 as not attempted, and the test then fails as an incomplete run. The report is
-written after every batch of 8 trials per worker, so a killed run keeps its
-last complete batch. Each trial uses its own temporary directory, removed when
+written whenever a trial starts or ends, so a killed run keeps every finished
+trial and lists the ones it cut off under `unfinished_trials`. Each trial uses its own temporary directory, removed when
 it ends.
 
 Choose one scenario with `GSC_RELIABILITY_SCENARIO`, not with a subtest
@@ -131,8 +131,9 @@ every report is labelled with the commit. Start small, check the rate and the
 memory each batch reports, then raise `-trials` in a new directory:
 
 ```sh
-go run ./cmd/reliability-batches -trials 1000 -workers 4 -dir /var/tmp/gsc-reliability-1000
-go run ./cmd/reliability-batches -trials 30000 -workers 4 -dir /var/tmp/gsc-reliability-30000
+go build -o /var/tmp/reliability-batches ./cmd/reliability-batches
+/var/tmp/reliability-batches -trials 1000 -workers 4 -dir /var/tmp/gsc-reliability-1000
+/var/tmp/reliability-batches -trials 30000 -workers 4 -dir /var/tmp/gsc-reliability-30000
 ```
 
 | Flag | Default | Meaning |
@@ -148,22 +149,36 @@ After an interruption, run the same command again to resume. Finished batches
 are kept, and the interrupted batch runs again from its start. The accounting
 rules are:
 
-- Each batch counts once, by its first complete attempt. Every other attempt
-  keeps its report, is listed as an extra attempt with its own counts, and
-  still fails the run if one of its trials failed.
+- Each batch counts once, by its first finished attempt: every trial ran and
+  the runner saw the process end. Every other attempt keeps its report, is
+  listed as an extra attempt with its own counts and the trials it cut off,
+  and still fails the run if one of its recorded trials failed.
 - Only an interruption of the runner can be resumed. When a test process
   crashes, skips a trial or reaches its time limit, the run has failed for
   good: rerunning the command reports the same failure. Keep the directory and
   start again in a new one.
-- Failed trials do not stop the run and are never run again.
-- Reports of another commit, seed or batch size are refused, so results of
-  different runs cannot be added together.
+- Failed trials do not stop the run, and no rerun replaces them.
+- A directory holds one run. `run.json` records its `-trials`, `-batch`,
+  `-seed`, commit and the digest of the built test binary, and a resume with
+  any other value is refused. Only one runner can use the directory at a time.
+- A report whose counts do not add up is refused.
 
 A runner that is killed outright (`SIGKILL`, a crash or a reboot) cannot
-record how its batch ended. That attempt is listed as an extra attempt with
-fewer trials than its batch, so look at its log before trusting the result.
-It can also leave its trial process running for a while, and `Test*`
-directories in the temporary directory.
+record how its batch ended. The batch runs again, and the earlier attempt is
+listed as an extra attempt with the ending `unknown`. If its log shows a
+crash, the run has failed for good. If a full disk kept both the ending and
+the log from being written, a crash can look like a killed runner, so check
+the free space and read the log of every `unknown` attempt. Its trial
+process may still run for a while; the directory stays in use, and a resume is
+refused, until it ends. Any interruption can leave `Test*` directories in the
+temporary directory.
+
+A trial that is running when the run is interrupted has no result. It is
+listed as cut off, not as a failure, and runs again with its batch. If the
+same trial is cut off more than once, run it alone before trusting the result.
+
+The commit in the reports does not cover build settings such as
+`GOFLAGS=-overlay`. The command prints a warning when `GOFLAGS` is set.
 
 The memory figure is the largest drop in the host's available memory during
 the batch, so anything else running on the host is included. Temporary file

@@ -40,8 +40,13 @@ func watchMemory() func() string {
 	return func() string {
 		close(done)
 		group.Wait()
-		return fmt.Sprintf(", up to %d MB more host memory in use", (before-lowest)/1024)
+		return memoryUse(before, lowest)
 	}
+}
+
+// memoryUse describes the drop between two MemAvailable readings in kB.
+func memoryUse(before, lowest int) string {
+	return fmt.Sprintf(", up to %d MB more host memory in use", (before-lowest)/1024)
 }
 
 // availableMemory reads MemAvailable in kB.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +162,40 @@ func TestReliabilityReportNeverReplacesAnEarlierRun(t *testing.T) {
 	}
 	if got := readReliabilityReport(t, path); got.Attempted != 1 || got.NotAttempted != 1 {
 		t.Fatalf("kept report: attempted %d, not attempted %d; want 1 and 1", got.Attempted, got.NotAttempted)
+	}
+}
+
+// A killed run must keep each finished trial, above all a failed one, and
+// name the trials it cut off.
+func TestReliabilityRecorderWritesEachTrialAsItEnds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+	recorder := &reliabilityRecorder{path: path, started: time.Now(),
+		report: newReliabilityReport(reliabilityConfig{Trials: 3, scenarios: []string{"a"}})}
+	for _, index := range []int{1, 0, 2} {
+		if err := recorder.begin(index); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, record := range []trialRecord{{Index: 2, Scenario: "a", Outcome: outcomeFailed}, {Index: 1, Scenario: "a", Outcome: outcomeFailed}} {
+		if err := recorder.end(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := readReliabilityReport(t, path)
+	if got.Totals.Failed != 2 || got.Attempted != 2 || got.NotAttempted != 1 || !slices.Equal(got.Unfinished, []int{0}) {
+		t.Fatalf("report = %d failed, %d attempted, %d not attempted, unfinished %v; want 2, 2, 1 and [0]",
+			got.Totals.Failed, got.Attempted, got.NotAttempted, got.Unfinished)
+	}
+	if len(got.Failures) != 2 || got.Failures[0].Trial != 1 {
+		t.Fatalf("failures = %+v, want trials 1 and 2 in order", got.Failures)
+	}
+}
+
+func TestReliabilityRecorderReportsAFailedWrite(t *testing.T) {
+	recorder := &reliabilityRecorder{path: filepath.Join(t.TempDir(), "missing", "report.json"), started: time.Now(),
+		report: newReliabilityReport(reliabilityConfig{Trials: 1, scenarios: []string{"a"}})}
+	if err := recorder.begin(0); !errors.Is(err, fs.ErrNotExist) || !strings.HasPrefix(err.Error(), "write the reliability report: ") {
+		t.Fatalf("error = %v, want the failed write", err)
 	}
 }
 

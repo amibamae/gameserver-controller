@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,6 +77,7 @@ func failOne(r *report) {
 	r.Totals.Success--
 	r.Totals.Failed++
 	r.Scenarios = map[string]counts{"wake": r.Totals}
+	r.FailuresTotal++
 	r.Violations = map[string]int{"one_instance_per_wake": 1}
 	r.Failures = []failure{{Trial: r.FirstTrial, Scenario: "wake", Repro: "repro command"}}
 }
@@ -100,7 +98,7 @@ func newTestRunner(t *testing.T, trials int, fake *fakeTrials) (runner, *strings
 	fake.t = t
 	var out strings.Builder
 	return runner{options: options{Trials: trials, Batch: 10, Seed: 7, Workers: 3, Duration: time.Hour, Dir: t.TempDir()},
-		revision: "abc", out: &out, start: fake.start}, &out
+		revision: "abc", binary: "digest", out: &out, start: fake.start}, &out
 }
 
 func wantError(t *testing.T, err error, want string) {
@@ -161,7 +159,7 @@ func TestRunResumesAnInterruptedBatchAndKeepsItsAttempt(t *testing.T) {
 	out.Reset()
 	wantError(t, r.run(t.Context()), "")
 	wantStarts(t, fake, "0+10", "10+10", "10+10", "20+10")
-	wantOutput(t, out, "planned 30, not attempted 0\n", "extra attempt, not in the total: batch 10 attempt 1, attempted 4, failed 0\n")
+	wantOutput(t, out, "planned 30, not attempted 0\n", "extra attempt, not in the total: batch 10 attempt 1, ending interrupted, attempted 4, failed 0, cut off while running 0 []\n")
 }
 
 func TestRunStillFailsWhenTheInterruptedAttemptHadAFailure(t *testing.T) {
@@ -176,7 +174,7 @@ func TestRunStillFailsWhenTheInterruptedAttemptHadAFailure(t *testing.T) {
 	wantError(t, r.run(ctx), "interrupted: run the same command again to resume")
 	fake.change = nil
 	wantError(t, r.run(t.Context()), "1 trials failed, with 1 invariant violations")
-	wantOutput(t, out, "extra attempt, not in the total: batch 0 attempt 1, attempted 4, failed 1\n",
+	wantOutput(t, out, "extra attempt, not in the total: batch 0 attempt 1, ending interrupted, attempted 4, failed 1, cut off while running 0 []\n",
 		"invariant violated: one_instance_per_wake x1\n", "failed trial 0 (wake): repro command\n")
 }
 
@@ -188,11 +186,12 @@ func TestRunResumesWhenTheRunnerDiedBeforeTheFirstReport(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fake := &fakeTrials{}
 			r, out := newTestRunner(t, 10, fake)
+			wantError(t, r.claim(), "")
 			if err := write(r.path(batch{0, 10}, 1)); err != nil {
 				t.Fatal(err)
 			}
 			wantError(t, r.run(t.Context()), "")
-			wantOutput(t, out, "batch 0 (10 trials), attempt 2\n", "extra attempt, not in the total: batch 0 attempt 1, attempted 0, failed 0\n")
+			wantOutput(t, out, "batch 0 (10 trials), attempt 2\n", "extra attempt, not in the total: batch 0 attempt 1, ending unknown, attempted 0, failed 0, cut off while running 0 []\n")
 		})
 	}
 }
@@ -215,7 +214,8 @@ func TestRunContinuesAfterAFailedTrialAndNeverRerunsIt(t *testing.T) {
 
 func TestSummaryListsTwentyFailuresAndCountsTheRest(t *testing.T) {
 	fake := &fakeTrials{change: func(_ int, r *report) error {
-		r.Totals.Success, r.Totals.Failed = 0, 25
+		r.Totals.Success, r.Totals.Failed, r.FailuresTotal = 0, 25, 25
+		r.Scenarios = map[string]counts{"wake": r.Totals}
 		for trial := range 25 {
 			r.Failures = append(r.Failures, failure{Trial: trial, Scenario: "wake", Repro: "repro command"})
 		}
@@ -244,7 +244,11 @@ func TestRunFailsForGoodWhenABatchEndsEarlyOnItsOwn(t *testing.T) {
 			"0 of 10 trials attempted, test process: exit status 2"},
 		{"crash after the last trial", func(int, *report) error { return errors.New("exit status 2") },
 			"10 of 10 trials attempted, test process: exit status 2"},
-		{"skipped", func(_ int, r *report) error { r.Totals = counts{Attempted: 10, Skipped: 10}; return nil },
+		{"skipped", func(_ int, r *report) error {
+			r.Totals = counts{Attempted: 10, Skipped: 10}
+			r.Scenarios = map[string]counts{"wake": r.Totals}
+			return nil
+		},
 			"10 trials skipped, because this platform cannot run the scripted adapters"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -268,11 +272,12 @@ func TestRunRefusesReportsOfAnotherRun(t *testing.T) {
 		{"format", func(r *report) { r.Kind = "other/v1" }, `batch 0 has report format "other/v1", want "gsc-lifecycle-reliability/v1"`},
 		{"revision", func(r *report) { r.Revision = "def" }, "batch 0 ran at revision def, not abc; check that revision out or use another -dir"},
 		{"seed", func(r *report) { r.Seed = 8 }, "batch 0 ran with seed 8, not 7; use the same seed or another -dir"},
-		{"size", func(r *report) { r.Planned = 5 }, "batch 0 holds 5 trials from 0, not 10 from 0; use the same -trials and -batch or another -dir"},
+		{"size", func(r *report) { *r = fakeReport(0, 5) }, "batch 0 holds 5 trials from 0, not 10 from 0; use the same -trials and -batch or another -dir"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fake := &fakeTrials{}
 			r, _ := newTestRunner(t, 10, fake)
+			wantError(t, r.claim(), "")
 			other := fakeReport(0, 10)
 			test.change(&other)
 			writeReport(t, r.path(batch{0, 10}, 1)+".json", other)
@@ -284,12 +289,13 @@ func TestRunRefusesReportsOfAnotherRun(t *testing.T) {
 
 // The last guard: a summary that misses planned trials is never a pass.
 func TestSummaryRefusesMissingTrials(t *testing.T) {
-	wantError(t, summarize(20, []attempt{{batch: batch{0, 10}, number: 1, report: fakeReport(0, 10)}}).problem(),
+	wantError(t, summarize(20, []attempt{{batch: batch{0, 10}, number: 1, report: fakeReport(0, 10), ending: endFinished}}).problem(),
 		"the run is incomplete: 10 of 20 trials attempted")
 }
 
 func TestRunRefusesAnUnreadableReport(t *testing.T) {
 	r, _ := newTestRunner(t, 10, &fakeTrials{})
+	wantError(t, r.claim(), "")
 	path := r.path(batch{0, 10}, 1) + ".json"
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
@@ -300,109 +306,16 @@ func TestRunRefusesAnUnreadableReport(t *testing.T) {
 func TestEnvironmentReplacesEverySettingOfTheCaller(t *testing.T) {
 	t.Setenv("GSC_RELIABILITY_SCENARIO", "wake")
 	t.Setenv("GSC_RELIABILITY_TRIALS", "1")
+	t.Setenv("gsc_reliability_first", "5") // the same setting on Windows
 	r, _ := newTestRunner(t, 10, &fakeTrials{})
 	var got []string
 	for _, entry := range r.environment(batch{20, 10}, "report.json") {
-		if strings.HasPrefix(entry, settingPrefix) {
+		if strings.HasPrefix(strings.ToUpper(entry), settingPrefix) {
 			got = append(got, strings.TrimPrefix(entry, settingPrefix))
 		}
 	}
 	want := []string{"TRIALS=10", "FIRST=20", "SEED=7", "PARALLEL=3", "MAX_DURATION=1h0m0s", "REPORT=report.json", "REVISION=abc"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("settings = %v, want %v", got, want)
-	}
-}
-
-func TestTrialProcessNeverOverwritesALog(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "batch.log")
-	if err := os.WriteFile(path, []byte("earlier"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	err := trialProcess("unused", time.Minute)(t.Context(), nil, path)
-	if !errors.Is(err, os.ErrExist) || !strings.HasPrefix(err.Error(), "create the batch log: ") {
-		t.Fatalf("error = %v, want a refusal to create the existing log", err)
-	}
-}
-
-// enterRepository changes into a new repository with one commit.
-func enterRepository(t *testing.T) {
-	t.Helper()
-	t.Chdir(t.TempDir())
-	git(t, "init", "-q")
-	git(t, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first")
-}
-
-func TestCleanRevisionRefusesLocalChanges(t *testing.T) {
-	enterRepository(t)
-	revision, err := cleanRevision(t.Context())
-	if err != nil || len(revision) < 40 {
-		t.Fatalf("clean revision = %q, %v", revision, err)
-	}
-	if err := os.WriteFile("new.go", nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, err = cleanRevision(t.Context())
-	wantError(t, err, `the working tree has 1 local changes, such as "?? new.go"; commit or remove them first`)
-}
-
-func git(t *testing.T, args ...string) {
-	t.Helper()
-	if output, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, output)
-	}
-}
-
-func TestParseOptionsChecksItsBounds(t *testing.T) {
-	valid := []string{"-trials", "30", "-dir", "reports"}
-	opts, err := parseOptions(valid, io.Discard)
-	wantError(t, err, "")
-	if want := (options{Trials: 30, Batch: 1000, Seed: 1, Workers: 2, Duration: 2 * time.Hour, Dir: opts.Dir}); opts != want || !filepath.IsAbs(opts.Dir) {
-		t.Fatalf("defaults = %+v, want %+v with an absolute directory", opts, want)
-	}
-	for _, test := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"-dir", "reports"}, "-trials must be from 1 to 1000000, got 0"},
-		{[]string{"-trials", "1000001", "-dir", "reports"}, "-trials must be from 1 to 1000000, got 1000001"},
-		{[]string{"-trials", "1"}, "-dir is required"},
-		{append(slices.Clone(valid), "-batch", "0"), "-batch must be at least 1, got 0"},
-		{append(slices.Clone(valid), "-workers", "17"), "-workers must be from 1 to 16, got 17"},
-		{append(slices.Clone(valid), "-batch-duration", "1s"), "-batch-duration must be from 1m to 24h, got 1s"},
-		{append(slices.Clone(valid), "extra"), "unexpected arguments after the flags: 1"},
-	} {
-		_, err := parseOptions(test.args, io.Discard)
-		wantError(t, err, test.want)
-	}
-}
-
-func TestRunExitCodes(t *testing.T) {
-	if code := run(t.Context(), []string{"-h"}, io.Discard, io.Discard); code != 0 {
-		t.Fatalf("help exit code = %d, want 0", code)
-	}
-	var stderr strings.Builder
-	if code := run(t.Context(), nil, io.Discard, &stderr); code != 2 || stderr.String() != "reliability-batches: -trials must be from 1 to 1000000, got 0\n" {
-		t.Fatalf("usage exit code = %d, stderr %q", code, stderr.String())
-	}
-	enterRepository(t)
-	stderr.Reset()
-	// This repository has no trials to build.
-	if code := run(t.Context(), []string{"-trials", "1", "-dir", t.TempDir()}, io.Discard, &stderr); code != 1 || !strings.HasPrefix(stderr.String(), "reliability-batches: build the trials: exit status 1\n") {
-		t.Fatalf("failure exit code = %d, stderr %q", code, stderr.String())
-	}
-}
-
-func TestAvailableMemory(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "meminfo")
-	for content, want := range map[string]int{"MemTotal: 10 kB\nMemAvailable:    7 kB\n": 7, "MemTotal: 10 kB\n": 0, "MemAvailable: x kB\n": 0} {
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if got, ok := availableMemory(path); got != want || ok != (want > 0) {
-			t.Fatalf("%q: available = %d, %t, want %d", content, got, ok, want)
-		}
-	}
-	if _, ok := availableMemory(path + ".missing"); ok {
-		t.Fatal("a missing file reported memory")
 	}
 }

@@ -7,7 +7,8 @@
 // Running the same command again resumes after an interruption: finished
 // batches are kept and the interrupted one runs again from its start. Every
 // report is kept. A batch whose test process ended early on its own fails
-// the whole run for good, so a crash cannot be rerun into a pass.
+// the whole run for good, so a crash cannot be rerun into a pass. One
+// directory holds one run, and only one runner can use it at a time.
 //
 // It exits 0 when every planned trial ran and none failed, 1 when the run
 // failed or is unfinished, and 2 on a usage error.
@@ -28,7 +29,7 @@ import (
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
@@ -61,7 +62,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 // runBatches builds the trials once, so every batch of this invocation runs
 // the same binary.
-func runBatches(ctx context.Context, opts options, stdout io.Writer) error {
+func runBatches(ctx context.Context, opts options, stdout io.Writer) (err error) {
 	revision, err := cleanRevision(ctx)
 	if err != nil {
 		return err
@@ -69,6 +70,14 @@ func runBatches(ctx context.Context, opts options, stdout io.Writer) error {
 	if err := os.MkdirAll(opts.Dir, 0o750); err != nil {
 		return fmt.Errorf("create the report directory: %w", err)
 	}
+	if err := outsideRepository(ctx, opts.Dir); err != nil {
+		return err
+	}
+	lock, err := lockFile(filepath.Join(opts.Dir, "lock"))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
 	build, err := os.MkdirTemp("", "gsc-reliability-build-")
 	if err != nil {
 		return fmt.Errorf("create the build directory: %w", err)
@@ -79,11 +88,26 @@ func runBatches(ctx context.Context, opts options, stdout io.Writer) error {
 	if runtime.GOOS == "windows" {
 		binary += ".exe" // the controller refuses other names as adapter executables
 	}
-	if err := buildTrials(ctx, binary); err != nil {
+	digest, err := buildTrials(ctx, binary)
+	if err != nil {
 		return err
 	}
-	r := runner{options: opts, revision: revision, out: stdout, start: trialProcess(binary, opts.Duration+timeoutMargin)}
+	if err := warnOfBuildFlags(ctx, stdout); err != nil {
+		return err
+	}
+	r := runner{options: opts, revision: revision, binary: digest, out: stdout,
+		start: trialProcess(binary, opts.Duration+timeoutMargin, lock)}
 	return r.run(ctx)
+}
+
+// warnOfBuildFlags names a setting that can change the source or the build
+// behind the commit, such as -overlay.
+func warnOfBuildFlags(ctx context.Context, stdout io.Writer) error {
+	flags, err := commandOutput(ctx, "go", "env", "GOFLAGS")
+	if err == nil && flags != "" {
+		fmt.Fprintf(stdout, "warning: built with GOFLAGS=%s, so the commit alone may not reproduce this run\n", flags)
+	}
+	return err
 }
 
 func parseOptions(args []string, stderr io.Writer) (options, error) {

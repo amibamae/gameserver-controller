@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -18,19 +19,20 @@ const reportKind = "gsc-lifecycle-reliability/v1"
 
 // report is what this command reads from one batch report.
 type report struct {
-	Kind         string            `json:"kind"`
-	Revision     string            `json:"revision"`
-	Platform     string            `json:"platform"`
-	Seed         uint64            `json:"seed"`
-	FirstTrial   int               `json:"first_trial"`
-	Planned      int               `json:"planned"`
-	Attempted    int               `json:"attempted"`
-	NotAttempted int               `json:"not_attempted"`
-	TrialsPerMin float64           `json:"run_trials_per_minute"`
-	Totals       counts            `json:"totals"`
-	Scenarios    map[string]counts `json:"scenarios"`
-	Violations   map[string]int    `json:"invariant_violations"`
-	Failures     []failure         `json:"failures"`
+	Kind          string            `json:"kind"`
+	Revision      string            `json:"revision"`
+	Seed          uint64            `json:"seed"`
+	FirstTrial    int               `json:"first_trial"`
+	Planned       int               `json:"planned"`
+	Attempted     int               `json:"attempted"`
+	NotAttempted  int               `json:"not_attempted"`
+	Unfinished    []int             `json:"unfinished_trials"`
+	TrialsPerMin  float64           `json:"run_trials_per_minute"`
+	Totals        counts            `json:"totals"`
+	Scenarios     map[string]counts `json:"scenarios"`
+	Violations    map[string]int    `json:"invariant_violations"`
+	FailuresTotal int               `json:"failures_total"`
+	Failures      []failure         `json:"failures"`
 }
 
 type counts struct {
@@ -49,8 +51,8 @@ type failure struct {
 	Repro    string `json:"repro"`
 }
 
-// readReport reads one report. An empty file is one whose run was killed
-// before its first write, so it counts as missing: no trial had started.
+// readReport reads one report. The harness creates the file empty and
+// writes it before its first trial, so an empty one counts as missing.
 func readReport(path string) (report, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -63,7 +65,45 @@ func readReport(path string) (report, error) {
 	if err := json.Unmarshal(data, &r); err != nil {
 		return report{}, fmt.Errorf("read batch report %s: %w", path, err)
 	}
+	if err := r.consistent(); err != nil {
+		return report{}, fmt.Errorf("batch report %s contradicts itself: %w", path, err)
+	}
 	return r, nil
+}
+
+// consistent checks that the counts add up, so no trial can be lost or
+// counted twice inside a report.
+func (r report) consistent() error {
+	var sum counts
+	for name, c := range r.Scenarios {
+		if !c.balanced() {
+			return fmt.Errorf("the outcomes of scenario %s do not add up to its %d attempted trials", name, c.Attempted)
+		}
+		sum.add(c)
+	}
+	for _, check := range []struct {
+		what      string
+		got, want int
+	}{
+		{"attempted and not attempted trials", r.Attempted + r.NotAttempted, r.Planned},
+		{"not attempted trials below zero", min(r.NotAttempted, 0), 0},
+		{"attempted trials in the totals", r.Totals.Attempted, r.Attempted},
+		{"failures", r.FailuresTotal, r.Totals.Failed},
+	} {
+		if check.got != check.want {
+			return fmt.Errorf("%d %s, want %d", check.got, check.what, check.want)
+		}
+	}
+	if sum != r.Totals {
+		return fmt.Errorf("the scenarios add up to %+v, not to the totals %+v", sum, r.Totals)
+	}
+	return nil
+}
+
+// balanced reports whether every attempted trial has exactly one outcome.
+func (c counts) balanced() bool {
+	lowest := min(c.Attempted, c.Success, c.SafeRefusal, c.Failed, c.Skipped, c.TimedOut, c.Retries)
+	return lowest >= 0 && c.Success+c.SafeRefusal+c.Failed+c.Skipped == c.Attempted
 }
 
 // matches refuses a report of another run, so results of two revisions,
@@ -101,7 +141,7 @@ func (c *counts) add(other counts) {
 }
 
 // summary adds up the attempts of a run. Each batch counts once, by its
-// first complete attempt, or its last one while none is complete. All other
+// first finished attempt, or its last one while none has finished. All other
 // attempts are listed as extra, and their failures still fail the run.
 type summary struct {
 	planned    int
@@ -117,7 +157,7 @@ func summarize(planned int, attempts []attempt) summary {
 	s := summary{planned: planned, scenarios: map[string]counts{}, violations: map[string]int{}}
 	counted := map[int]attempt{}
 	for _, a := range attempts {
-		if previous, ok := counted[a.batch.First]; !ok || !previous.report.complete() {
+		if previous, ok := counted[a.batch.First]; !ok || !previous.finished() {
 			counted[a.batch.First] = a
 		}
 	}
@@ -172,8 +212,8 @@ func (r runner) print(attempts []attempt) summary {
 	r.printCounts("TOTAL", s.totals)
 	fmt.Fprintf(r.out, "planned %d, not attempted %d\n", s.planned, s.planned-s.totals.Attempted)
 	for _, a := range s.extras {
-		fmt.Fprintf(r.out, "extra attempt, not in the total: batch %d attempt %d, attempted %d, failed %d\n",
-			a.batch.First, a.number, a.report.Attempted, a.report.Totals.Failed)
+		fmt.Fprintf(r.out, "extra attempt, not in the total: batch %d attempt %d, ending %s, attempted %d, failed %d, cut off while running %d %v\n",
+			a.batch.First, a.number, cmp.Or(a.ending, "unknown"), a.report.Attempted, a.report.Totals.Failed, len(a.report.Unfinished), a.report.Unfinished)
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.violations)) {
 		fmt.Fprintf(r.out, "invariant violated: %s x%d\n", name, s.violations[name])
