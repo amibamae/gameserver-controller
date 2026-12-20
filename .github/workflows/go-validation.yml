@@ -79,7 +79,7 @@ jobs:
       - name: Verify provision restart recovery after the VM exists
         shell: bash
         run: |
-          go test -count=1 -v ./internal/controllerruntime -run '^TestReferenceControllerFinishesA(Provision(Stopped|Killed)|WakeStopped)AfterTheVMExists$' | tee restart-evidence.log
+          go test -count=1 -v ./internal/controllerruntime -run '^TestReferenceController(FinishesA(Provision(Stopped|Killed)|WakeStopped)AfterTheVMExists|RecoversAWakeKilledDuringAnyCall)$' | tee restart-evidence.log
           if grep -q -- '--- SKIP' restart-evidence.log; then echo "a restart evidence test was skipped"; exit 1; fi
           test "$(grep -c -- '^--- PASS' restart-evidence.log)" -eq 3
           test "$(grep -c -- '^    --- PASS' restart-evidence.log)" -eq 13
@@ -152,7 +152,7 @@ jobs:
       - name: Verify provision restart recovery after the VM exists
         shell: bash
         run: |
-          go test -count=1 -v ./internal/controllerruntime -run '^TestReferenceControllerFinishesA(Provision(Stopped|Killed)|WakeStopped)AfterTheVMExists$' | tee restart-evidence.log
+          go test -count=1 -v ./internal/controllerruntime -run '^TestReferenceController(FinishesA(Provision(Stopped|Killed)|WakeStopped)AfterTheVMExists|RecoversAWakeKilledDuringAnyCall)$' | tee restart-evidence.log
           if grep -q -- '--- SKIP' restart-evidence.log; then echo "a restart evidence test was skipped"; exit 1; fi
           test "$(grep -c -- '^--- PASS' restart-evidence.log)" -eq 3
           test "$(grep -c -- '^    --- PASS' restart-evidence.log)" -eq 13

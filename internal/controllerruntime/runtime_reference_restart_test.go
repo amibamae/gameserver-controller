@@ -23,6 +23,7 @@ import (
 const (
 	referenceCrashHelperEnv = "GSC_REFERENCE_TEST_CRASH_CONTROLLER"
 	referenceOperationFile  = "operation-id.json"
+	referenceCrashWake      = "crash-wake-backup.json"
 )
 
 // TestReferenceControllerRestartReconcilesCreatedVM kills a controller
@@ -375,9 +376,7 @@ func TestHelperReferenceCrashController(t *testing.T) {
 		}
 	}()
 	controller.StartRunner(ctx, nil)
-	defined := runReferenceOperation(t, ctx, controller, "server.define", referenceDefinition())
-	assertReferenceResult(t, controller, defined, protocolstate.ServerUnprovisioned)
-	accepted, replayed, err := acceptReferenceOperation(t, ctx, controller, "server.provision", referenceProvisionRequest())
+	accepted, replayed, err := acceptKeyedReferenceOperation(t, ctx, controller, crashRequest(t, ctx, controller, root))
 	if err != nil || replayed {
 		t.Fatalf("accept interrupted provision = replayed %v, %v", replayed, err)
 	}
@@ -387,6 +386,22 @@ func TestHelperReferenceCrashController(t *testing.T) {
 	}
 	waitReferenceOperation(t, ctx, controller, accepted.Record.OperationID)
 	t.Fatal("controller unexpectedly received the held create response")
+}
+
+// crashRequest is the provision the helper is killed during: a wake when the
+// test named its backup, or else the first provision of a new server.
+func crashRequest(t *testing.T, ctx context.Context, controller *Runtime, root string) referenceRequest {
+	t.Helper()
+	if referenceFileExists(root, referenceCrashWake) {
+		var backupID string
+		if err := referenceReadJSON(filepath.Join(root, referenceCrashWake), &backupID); err != nil {
+			t.Fatal(err)
+		}
+		return referenceWakeRequest(backupID)
+	}
+	defined := runReferenceOperation(t, ctx, controller, "server.define", referenceDefinition())
+	assertReferenceResult(t, controller, defined, protocolstate.ServerUnprovisioned)
+	return referenceRequest{"server.provision", "server.provision", referenceProvisionRequest()}
 }
 
 func buildCrashReferenceController(t *testing.T, directory string) *Runtime {
