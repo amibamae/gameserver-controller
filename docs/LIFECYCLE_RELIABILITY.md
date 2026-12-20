@@ -35,7 +35,7 @@ lifecycle implementation and no new adapter.
 | `wake_from_unknown_backup` | Names a backup that does not exist | safe refusal before acceptance |
 | `wake_restore_reply_lost` | The restore takes effect but its reply is lost | success or safe refusal |
 | `wake_readiness_unproven` | Readiness never passes | safe refusal; the server never becomes ready |
-| `wake_controller_killed` | Runs the wake in a separate controller process with every reply slowed by 20 ms, kills that process 0-24 ms after the adapters received one call, or as the wake is sent, then restarts and resends the wake. Each round of scenarios takes the next call (the smoke suite the create). The wake must keep its operation | success, or a safe refusal held at the killed call |
+| `wake_controller_killed` | Runs the wake in a separate controller process with every reply slowed by 40 ms, kills that process 0-49 ms after the adapters received one call (the smoke suite 0-9 ms), or as the wake is sent, then restarts and resends the wake. Each round of scenarios takes the next call (the smoke suite the create). The wake must keep its operation | success, or a safe refusal held at the killed call |
 | `returning_player_after_restart` | Wakes, restarts the controller, replays the wake, stops, then starts again for a returning player | success |
 
 Invariants checked after every trial that reached its wake, whatever its
@@ -65,8 +65,9 @@ afterwards. The controller records a call before it makes it, so a create that
 never reached the provider looks the same as one whose reply was lost. The
 trial fails unless that wake waits for an operator at exactly that call, with
 the server lock held. It also fails on `no_repeated_write`: a call that changes
-something was made twice. Only the unit start may be repeated, once, after an
-inspection proved that the first one had no effect.
+something was made twice. Only the unit start may be repeated, once, when the
+kill landed during it, the unit was inspected again and the wake then succeeded.
+The adapter refuses to start a running unit, so that start was really needed.
 
 The moment after the call is seeded, but where the kill lands also depends on
 the machine. The report counts it under `kills_landed`, read from the store

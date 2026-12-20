@@ -1,7 +1,9 @@
 package controllerruntime_test
 
 import (
+	"math/rand/v2"
 	"testing"
+	"time"
 
 	runtime "github.com/amibamae/gameserver-controller/internal/controllerruntime"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
@@ -19,6 +21,20 @@ func TestKillTargetsCoverEveryCallStartingWithTheCreate(t *testing.T) {
 	}
 	if len(seen) != len(calls)+1 || !seen[""] {
 		t.Fatalf("kill targets of %d rounds = %v, want each call and none", len(calls)+1, seen)
+	}
+}
+
+func TestKillOffsetKeepsTheSmokeKillWithinItsCall(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	var latest time.Duration
+	for range 1000 {
+		if smoke := killOffset(0, random); smoke >= killedCallDelay/4 {
+			t.Fatalf("smoke kill after %s, want before %s", smoke, killedCallDelay/4)
+		}
+		latest = max(latest, killOffset(1, random))
+	}
+	if latest <= killedCallDelay || latest >= killJitter {
+		t.Fatalf("latest kill after %s, want between %s and %s", latest, killedCallDelay, killJitter)
 	}
 }
 
@@ -44,7 +60,7 @@ func TestHeldAtKilledCallAcceptsOnlyAHoldAtTheKilledWrite(t *testing.T) {
 		"between calls": {protocolstate.OperationNeedsOperator, "op", "", held,
 			`wake is held at game.install (outcome_unknown), but was killed at ""`},
 		"held read": {protocolstate.OperationNeedsOperator, "op", inspect, []store.OperationStep{step(inspect, protocolstate.StepOutcomeUnknown)},
-			`wake is held at game.restore.inspect (outcome_unknown), but was killed at "game.restore.inspect"`},
+			`wake is held at game.restore.inspect (outcome_unknown), which only reads`},
 		"failed step": {protocolstate.OperationNeedsOperator, "op", install, []store.OperationStep{step(install, protocolstate.StepFailed)},
 			`wake is held at game.install (failed), but was killed at "game.install"`},
 		"all done": {protocolstate.OperationNeedsOperator, "op", install, held[:1], "wake op is held with every step done"},
@@ -63,11 +79,11 @@ func TestRepeatedWriteIgnoresReadsAndEarlierCalls(t *testing.T) {
 	calls := runtime.ManagementReferenceWakeCalls()
 	before := map[string]int{"game.install": 1}
 	after := map[string]int{"game.install": 2, "game.restore": 1, "game.restore.inspect": 2}
-	if err := repeatedWrite(calls, before, after); err != nil {
+	if err := repeatedWrite(calls, true, before, after); err != nil {
 		t.Fatalf("a repeated read was refused: %v", err)
 	}
 	after["game.install"] = 3
-	if got := errorText(repeatedWrite(calls, before, after)); got != "game.install was called 2 times for one wake, want at most 1" {
+	if got := errorText(repeatedWrite(calls, true, before, after)); got != "game.install was called 2 times for one wake, want at most 1" {
 		t.Fatalf("error = %q, want the repeated install", got)
 	}
 }
@@ -76,16 +92,18 @@ func TestRepeatedWriteAllowsOneStartAfterAnInspection(t *testing.T) {
 	const start, inspect = "execution.unit.start", "execution.unit.inspect"
 	for _, test := range []struct {
 		starts, inspections int
+		lostStart           bool
 		want                string
 	}{
-		{1, 1, ""},
-		{2, 2, ""},
-		{2, 1, "execution.unit.start was called 2 times for one wake, want at most 1"},
-		{3, 3, "execution.unit.start was called 3 times for one wake, want at most 2"},
+		{1, 1, false, ""},
+		{2, 2, true, ""},
+		{2, 2, false, "execution.unit.start was called 2 times for one wake, want at most 1"},
+		{2, 1, true, "execution.unit.start was called 2 times for one wake, want at most 1"},
+		{3, 3, true, "execution.unit.start was called 3 times for one wake, want at most 2"},
 	} {
 		after := map[string]int{start: test.starts, inspect: test.inspections}
-		if got := errorText(repeatedWrite(runtime.ManagementReferenceWakeCalls(), nil, after)); got != test.want {
-			t.Errorf("%d starts, %d inspections: error = %q, want %q", test.starts, test.inspections, got, test.want)
+		if got := errorText(repeatedWrite(runtime.ManagementReferenceWakeCalls(), test.lostStart, nil, after)); got != test.want {
+			t.Errorf("%d starts, %d inspections, lost start %t: error = %q, want %q", test.starts, test.inspections, test.lostStart, got, test.want)
 		}
 	}
 }
