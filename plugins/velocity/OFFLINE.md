@@ -11,7 +11,7 @@ synthetic world. No account, deployed lobby, cloud resource or public listener i
 export GSC_VELOCITY_JAR=/absolute/path/to/velocity-3.4.0-566.jar
 test -r "$GSC_VELOCITY_JAR" || exit 1
 sh plugins/velocity/gradlew -p plugins/velocity --offline jar test
-go test -count=1 -v ./internal/controllerruntime -run 'TestVelocity(ScriptedManagement|ReferenceProvision)$'
+go test -count=1 -v ./internal/controllerruntime -run '^TestVelocity(ScriptedManagement|ReferenceProvision|Private|Route|WakeInventory)'
 go test -race -count=1 -v ./internal/controllerruntime -run '^TestVelocityReferenceProvision$'
 ```
 
@@ -49,18 +49,29 @@ the following inputs in a temporary directory and removes them on exit.
 
 ## How the destination is checked
 
-A port in `config.toml` only limits where the proxy may connect. The test
+A port in `config.toml` only limits where the proxy may connect. The controller
 publisher must also authenticate to the expected bridge and register that
 address for the replacement VM with the existing
 [backend PUT](../../docs/PROXY_BRIDGE_API.md#put-v1backendsbackend_id).
 The proxy waits at most two seconds for a registration after checking the
 successful operation. A warm join requires another registration and ping.
 
-The controller test checks the accepted operation's active reservation
-against the separate simulated provider ledger, including the resource key,
-replacement ID and absence of a destroy marker. The test harness then uses
-the Go HTTP bridge client. The scripted management tests supply synthetic
-inventory instead. The management credential cannot register a backend.
+The authenticated bridge reports a pending operation ID only after Velocity
+has accepted a provision. The ID is a hint. The publisher checks the
+successful operation, configured backup, ready generation, fresh assertion
+and active capacity reservation against the controller store. It looks up
+the resource key, replacement instance and pinned TLS endpoint in separate
+inventory. A management credential cannot register a backend.
+
+The publisher verifies the guest before issuing the PUT, then reads back
+the exact non-routable registration. Velocity connects only to the dedicated
+controller loopback listener. Each ping and player stream gets a new TLS 1.3
+connection to the private relay. The controller verifies the guest's CA,
+IP address and exact leaf certificate digest. The guest verifies the controller
+against a dedicated client CA and acknowledges it before any game data flows.
+A preflight never connects to Paper. The relay can reach only its configured
+loopback Paper port. The publisher checks the current binding again after
+authentication. A listener never switches to a different VM or generation.
 
 Before probing, the plugin compares the complete instance reference from
 the registration with the server, provision result and readiness assertion.
@@ -68,12 +79,15 @@ After ping it reads the server again and checks the operation, instance,
 generation and readiness expiry. Replacing or draining the registration
 invalidates its transfer permit, even if the new address is unchanged.
 
-**Keep the remote rehearsal on hold.** The test harness supplies the
-registration and controls the local listener. Outside that harness a trusted
-publisher still needs to verify the VM and its private transport before
-registering a destination. A Minecraft ping alone cannot authenticate a
-remote host. Keep the loopback restriction and never give a disposable guest
-the bridge credential.
+**Keep the remote rehearsal on hold.** The Linux fixture explicitly starts
+`Runtime.ServeVelocityWake` against the built controller. It supplies a
+simulated provider ledger, ephemeral test identities and a loopback relay.
+The scripted cases substitute store records too. No service starts by
+default. The guest enrollment channel, real provider inventory and service
+startup still need independent verification. Keep the controller and proxy
+on an isolated trusted host. Never expose the local listener or give the
+guest the bridge credential. Stop the route and the proxy together before
+reusing the port.
 
 ## Evidence
 

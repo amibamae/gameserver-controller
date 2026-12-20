@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	runtime "github.com/amibamae/gameserver-controller/internal/controllerruntime"
 )
 
 // Match the official Velocity 3.4.0 build 566 artifact, supplied locally.
@@ -87,7 +89,7 @@ allowed-players = ["2f119bfe-a6bb-3983-8c44-17ec4196e6b4", "424ac88b-7531-3224-8
  "a0de07d4-b88f-338f-b233-1d6b6557d52c", "104ab5ff-2564-348f-a1e4-158ec25c6065"]
 `
 
-func (v *lobbyRun) bridgeConfig(t *testing.T, dir, api, body string, alias bool, port int) string {
+func bridgeConfig(t *testing.T, dir, api, body, backend string, alias bool, port int) string {
 	t.Helper()
 	var req struct {
 		Params struct {
@@ -99,7 +101,7 @@ func (v *lobbyRun) bridgeConfig(t *testing.T, dir, api, body string, alias bool,
 	}
 	root := filepath.ToSlash(dir)
 	return fmt.Sprintf(bridgeSettings, port, root, req.Params.Backup,
-		strings.TrimPrefix(api, "http://127.0.0.1:"), strings.TrimPrefix(v.world.addr, "127.0.0.1:"), root, root, alias)
+		strings.TrimPrefix(api, "http://127.0.0.1:"), strings.TrimPrefix(backend, "127.0.0.1:"), root, root, alias)
 }
 
 func stageVelocity(t *testing.T, dir, plugin, config, settings, secret, body, bridgeKey string) {
@@ -133,7 +135,7 @@ type lobbyRun struct {
 	lobby, world, other *wireBackend
 }
 
-func launchVelocity(t *testing.T, handler http.Handler, secret, body, mode string, lookup wakeInventory) *lobbyRun {
+func launchVelocity(t *testing.T, handler http.Handler, secret, body, mode string, private *runtime.PrivateWakeTest) *lobbyRun {
 	t.Helper()
 	jar, plugin := velocityFiles(t)
 	socket := localSocket(t)
@@ -144,10 +146,17 @@ func launchVelocity(t *testing.T, handler http.Handler, secret, body, mode strin
 	if mode == "wrongKey" {
 		publisherKey = secret // A management key must never authenticate a bridge write.
 	}
-	api := httptest.NewServer(v.publisher(t, handler, mode, bridge.Addr().String(), publisherKey, lookup))
+	bridgeClient := testBridge(t, bridge.Addr().String(), publisherKey)
+	backend := v.world.addr
+	if private != nil {
+		backend = private.Start(t, bridgeClient, backend)
+	} else {
+		handler = v.publisher(t, handler, mode, bridgeClient)
+	}
+	api := httptest.NewServer(handler)
 	t.Cleanup(api.Close)
 	dir := t.TempDir()
-	stageVelocity(t, dir, plugin, fmt.Sprintf(proxyConfig, v.address, v.lobby.addr, v.other.addr), v.bridgeConfig(t, dir, api.URL, body, mode == "alias", bridge.Addr().(*net.TCPAddr).Port), secret, body, key)
+	stageVelocity(t, dir, plugin, fmt.Sprintf(proxyConfig, v.address, v.lobby.addr, v.other.addr), bridgeConfig(t, dir, api.URL, body, backend, mode == "alias", bridge.Addr().(*net.TCPAddr).Port), secret, body, key)
 	bridge.Close()
 	socket.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)

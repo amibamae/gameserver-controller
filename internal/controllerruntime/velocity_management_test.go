@@ -17,7 +17,6 @@ import (
 
 	runtime "github.com/amibamae/gameserver-controller/internal/controllerruntime"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
-	"github.com/amibamae/gameserver-controller/internal/velocityproxy"
 )
 
 const serverPath = "/v1/servers/" + runtime.ManagementReferenceServer
@@ -209,12 +208,16 @@ func TestVelocityScriptedManagement(t *testing.T) {
 	t.Run("lostBoth", checkBothLost)
 	for _, mode := range []string{"hostname", "command", "alias", "unknown", "unready", "stale", "mismatch", "ping",
 		"wrongRestore", "wrongGeneration", "wrongInstance", "expired", "future", "missing", "unownedReady", "unbound", "oldInstance",
-		"wrongPort", "wrongKey", "swapDuringPing", "serverChanged"} {
+		"wrongPort", "wrongKey", "wrongPrivatePin", "swapDuringPing", "serverChanged"} {
 		t.Run(mode, func(t *testing.T) {
 			body := string(runtime.ManagementReferenceWakeRequest(t, mode))
 			pair := mode == "hostname" || mode == "command" || mode == "alias"
 			g := newGate(t, scriptedManagement(body, mode), body, pair)
-			v := launchVelocity(t, g, rand.Text(), body, mode, scriptedInventory)
+			var private *runtime.PrivateWakeTest
+			if pair || mode == "wrongPrivatePin" {
+				private = &runtime.PrivateWakeTest{Backup: mode, ScriptedID: scriptedID, WrongPin: mode == "wrongPrivatePin"}
+			}
+			v := launchVelocity(t, g, rand.Text(), body, mode, private)
 			if pair {
 				v.checkPair(t, g, mode)
 				g.check(t, 2, http.StatusAccepted)
@@ -258,7 +261,7 @@ func checkBothLost(t *testing.T) {
 		}
 		g.ServeHTTP(w, r)
 	})
-	v := launchVelocity(t, handler, rand.Text(), body, "command", scriptedInventory)
+	v := launchVelocity(t, handler, rand.Text(), body, "command", nil)
 	p := joinProxy(t, v.address, "First", "lobby.test")
 	p.command(t, "/gsc server survival")
 	p.expect(t, "Could not verify survival.")
@@ -275,7 +278,7 @@ func checkBothLost(t *testing.T) {
 func checkVelocityAccess(t *testing.T) {
 	body := string(runtime.ManagementReferenceWakeRequest(t, "access"))
 	g := newGate(t, scriptedManagement(body, "access"), body, true)
-	v := launchVelocity(t, g, rand.Text(), body, "command", scriptedInventory)
+	v := launchVelocity(t, g, rand.Text(), body, "command", &runtime.PrivateWakeTest{Backup: "access", ScriptedID: scriptedID})
 
 	denied := joinProxy(t, v.address, "Denied", "lobby.test")
 	denied.command(t, "/gsc server survival")
@@ -320,17 +323,15 @@ func TestVelocityReferenceProvision(t *testing.T) {
 			if route == "hostname" {
 				bad := string(runtime.ManagementReferenceWakeRequest(t, "unknown-backup"))
 				refused := newGate(t, h.handler, bad, false)
-				launchVelocity(t, refused, h.secret, bad, "unknown", scriptedInventory).checkRefusal(t, "")
+				launchVelocity(t, refused, h.secret, bad, "unknown", nil).checkRefusal(t, "")
 				refused.check(t, 1, http.StatusConflict)
 				assertWakeCalls(t, fixture, before, map[string]int{"hosting.instance.create": 0})
 				assertNoReferenceAcceptance(t, h.controller)
 			}
 			body := string(runtime.ManagementReferenceWakeRequest(t, backupID))
 			g := newGate(t, h.handler, body, true)
-			lookup := func(id string) (velocityproxy.ResourceRef, error) {
-				return fixture.VelocityReplacement(h.controller, id)
-			}
-			v := launchVelocity(t, g, h.secret, body, route, lookup)
+			private := &runtime.PrivateWakeTest{Controller: h.controller, Fixture: fixture, Backup: backupID}
+			v := launchVelocity(t, g, h.secret, body, route, private)
 			id := v.checkPair(t, g, route)
 			g.check(t, 2, http.StatusAccepted)
 			assertWakeCalls(t, fixture, before, map[string]int{"storage.object.get": 1, "hosting.instance.create": 1, "game.restore": 1, "execution.unit.start": 1})
