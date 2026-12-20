@@ -78,16 +78,17 @@ func (r reliabilityRun) batch(t *testing.T, from int) {
 				if !time.Now().Before(r.stop) {
 					t.Skip("not attempted: the run reached its time limit")
 				}
-				r.trial(t, index)
+				r.trial(t, index, reliabilityScenario(scenario).run, (*wakeTrial).checkInvariants)
 			})
 		}
 	})
 }
 
-// trial runs one trial. The invariants are checked also when the scenario
-// stops early, and the trial is classified and recorded after its cleanup,
-// so a controller that fails to close fails the trial.
-func (r reliabilityRun) trial(t *testing.T, index int) {
+// trial runs scenario and then checks the invariants, also when the scenario
+// stops early. The trial is classified and recorded after its cleanup, so a
+// controller that fails to close fails the trial. The checks and the cleanup
+// can hang after a failure, so it is reported before each of them.
+func (r reliabilityRun) trial(t *testing.T, index int, scenario, check func(*wakeTrial)) {
 	if err := r.recorder.begin(index); err != nil {
 		t.Fatal(err)
 	}
@@ -105,14 +106,15 @@ func (r reliabilityRun) trial(t *testing.T, index int) {
 			t.Error(err)
 		}
 	})
-	defer func() {
-		// Before the cleanup, which can hang after the failure.
+	reportFailure := func() {
 		if t.Failed() {
 			failing()
 		}
-	}()
-	defer trial.checkInvariants()
-	reliabilityScenario(name).run(trial)
+	}
+	defer reportFailure()
+	defer check(trial)
+	defer reportFailure()
+	scenario(trial)
 }
 
 // classify sets the trial's outcome from how its test ended.

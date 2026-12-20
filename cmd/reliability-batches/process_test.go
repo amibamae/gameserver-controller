@@ -34,6 +34,7 @@ func TestLifecycleReliability(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		fmt.Println("verbose", testing.Verbose())
 		fmt.Println("in", filepath.Base(directory), "timeout", flag.Lookup("test.timeout").Value, "seed", os.Getenv(settingPrefix+"SEED"))
 	case "crash":
 		os.Exit(2)
@@ -82,7 +83,7 @@ func TestTrialProcessRunsTheTrials(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "log")
 	wantError(t, startTrialProcess(t, t.Context(), "exit", log, lock), "")
 	data, err := os.ReadFile(log)
-	if err != nil || !strings.Contains(string(data), "in controllerruntime timeout 7m0s seed 9\n") {
+	if err != nil || !strings.Contains(string(data), "verbose true\nin controllerruntime timeout 7m0s seed 9\n") {
 		t.Fatalf("log = %q, %v", data, err)
 	}
 }
@@ -161,7 +162,9 @@ func TestLockIsHeldByTheTrialsOfAKilledRunner(t *testing.T) {
 	if err := killed.Start(); err != nil {
 		t.Fatal(err)
 	}
-	waitForText(t.Context(), path+".log", "hanging")
+	if !waitForText(t.Context(), path+".log", "hanging") {
+		t.Error("the trials did not start")
+	}
 	if err := killed.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
@@ -187,14 +190,18 @@ func TestLockIsHeldByTheTrialsOfAKilledRunner(t *testing.T) {
 	}
 }
 
-func waitForText(ctx context.Context, path, text string) {
+// waitForText reports whether the file at path contained text in time.
+func waitForText(ctx context.Context, path, text string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	for ctx.Err() == nil {
-		// The file may not exist yet; the caller's deadline ends the wait.
+		// The file may not exist yet; the deadline ends the wait.
 		if data, _ := os.ReadFile(path); strings.Contains(string(data), text) {
-			return
+			return true
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	return false
 }
 
 func TestCleanRevisionSeesFilesThatGitIsToldToHide(t *testing.T) {
