@@ -76,8 +76,11 @@ func referenceCapabilityCounts(t *testing.T, directory string) map[string]int {
 	return counts
 }
 
-// wake is the provision request that restores backupID onto a fresh VM.
-func (c *coldReference) wake(backupID string) referenceRequest {
+func (c *coldReference) wake(backupID string) referenceRequest { return referenceWakeRequest(backupID) }
+
+// referenceWakeRequest is the provision request that restores backupID onto a
+// fresh VM.
+func referenceWakeRequest(backupID string) referenceRequest {
 	parameters := referenceProvisionRequest()
 	parameters["restore_backup_id"] = backupID
 	return referenceRequest{"server.provision", "cold-wake", parameters}

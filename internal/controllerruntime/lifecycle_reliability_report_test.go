@@ -244,5 +244,5 @@ var reliabilityPendingScenarios = []pendingScenario{
 	{"pre_delete_restore_check", "the retirement boot test in CORE_DESIGN.md is planned, not implemented"},
 	{"proxmox_hosting", "no Proxmox hosting adapter on main"},
 	{"lobby_transfer_after_readiness", "Velocity transfer is proved by the Velocity tests, not driven by this harness"},
-	{"controller_kill_during_wake", "trials stop the controller gracefully; a process kill is proved for plain provision only"},
+	{"controller_kill_during_wake", "trials stop the controller gracefully; TestReferenceControllerRecoversAWakeKilledDuringAnyCall proves a process kill"},
 }
