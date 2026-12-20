@@ -50,6 +50,7 @@ var wakeCalls = []struct {
 func TestReferenceControllerRecoversAWakeKilledDuringAnyCall(t *testing.T) {
 	for index, call := range wakeCalls {
 		t.Run(call.capability, func(t *testing.T) {
+			t.Parallel()
 			c := openColdReference(t)
 			operationID := c.killDuringWake(t, call.capability)
 			c.controller = c.start(t)
