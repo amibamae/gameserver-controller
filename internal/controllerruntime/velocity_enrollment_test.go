@@ -28,7 +28,13 @@ const enrolledURI = "gsc://staging/hosting.reference/reference-paper/backup-1/"
 
 func issueGuest(t *testing.T, ca bridgeTestCA, ip, uri string, until time.Time) []byte {
 	t.Helper()
-	public, _, err := ed25519.GenerateKey(rand.Reader)
+	der, _ := guestKeyPair(t, ca, ip, uri, until)
+	return der
+}
+
+func guestKeyPair(t *testing.T, ca bridgeTestCA, ip, uri string, until time.Time) ([]byte, []byte) {
+	t.Helper()
+	public, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +49,11 @@ func issueGuest(t *testing.T, ca bridgeTestCA, ip, uri string, until time.Time) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return der
+	privateDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return der, bridgeTestPEM("PRIVATE KEY", privateDER)
 }
 
 func TestVelocityGuestEnrollment(t *testing.T) {

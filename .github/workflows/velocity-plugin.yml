@@ -87,3 +87,30 @@ jobs:
               grep -Fq -- "--- PASS: TestVelocityReferenceProvision/$route " "$RUNNER_TEMP/$mode.log"
             done
           done
+      - name: Verify enrolled wake through controller serve on isolated loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd internal/controllerruntime
+          for mode in normal race; do
+            flags=()
+            if [[ "$mode" == race ]]; then flags+=(-race); fi
+            echo "Enrolled controller wake ($mode)"
+            go build "${flags[@]}" -o "$RUNNER_TEMP/controller" ../../cmd/controller
+            go test "${flags[@]}" -c -o "$RUNNER_TEMP/wake.test" .
+            # Only configure a new, empty network namespace as root. Drop
+            # privileges and clear the environment before running any test code.
+            sudo /usr/bin/unshare --net -- /bin/sh -ec '
+              /usr/sbin/ip link set lo up
+              /usr/sbin/ip address add 10.77.0.2/32 dev lo
+              exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
+                /usr/bin/env -i "PATH=$3" "HOME=$4" "GSC_VELOCITY_JAR=$5" \
+                "GSC_OFFLINE_CONTROLLER=$6/controller" "$6/wake.test" \
+                -test.v -test.count=1 -test.timeout=4m -test.run="^TestVelocityEnrolledWake$"
+            ' sh "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$GSC_VELOCITY_JAR" "$RUNNER_TEMP" \
+              | tee "$RUNNER_TEMP/enrolled-$mode.log"
+            if grep -q -- '--- SKIP' "$RUNNER_TEMP/enrolled-$mode.log"; then exit 1; fi
+            for route in hostname command alias; do
+              grep -Fq -- "--- PASS: TestVelocityEnrolledWake/$route " "$RUNNER_TEMP/enrolled-$mode.log"
+            done
+          done

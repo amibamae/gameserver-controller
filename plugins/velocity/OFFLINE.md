@@ -148,6 +148,34 @@ These tests do not issue credentials on a real VM, install the relay, verify
 provider permissions or establish private connectivity. Those steps and a
 combined live rehearsal require separate approval.
 
+## Enrolled wake through normal startup
+
+Use the enrolled-wake step in [the Velocity workflow](../../.github/workflows/velocity-plugin.yml)
+on a disposable Linux runner after preparing the pinned JAR and bridge above.
+It builds the shipping controller and the test binary in normal and race modes.
+The launcher creates a fresh network namespace, brings up only loopback and
+assigns it the synthetic guest address `10.77.0.2/32`. It drops privileges and
+clears the environment before running the test. Never add this address to a
+host interface. The test refuses a network with a non-loopback interface.
+
+Each route seeds a temporary durable store with a scripted world, a verified
+backup and an explicitly approved simulated destroy. The setup controller
+then closes. The test launches `controller serve --config` over that store
+with destroy disabled and the staging route enabled. A local fault injector
+forwards the plugin's requests to the real management HTTPS listener and
+drops the first accepted reply. A local TLS inventory fixture reads only the
+simulated provider ledger. It never forwards a request. Only the isolated
+controller receives its synthetic trust configuration.
+
+Require `TestVelocityEnrolledWake` to pass for `hostname`, `command` and
+`alias` on amd64 and arm64, with and without the race detector. Withhold the
+guest leaf through the first inventory lookup. Reject early guest contact.
+After enrollment, expect four private relay connections (registration, ping
+and two players). Shut down the process, reopen its store and match the
+replayed Location to the successful operation, restore order, exact object
+version and digest. The approval, provider, issuer, world and game peers are
+fixtures. This does not authorize an external rehearsal.
+
 ## Evidence
 
 - **ScriptedManagement** drives a real Velocity process with Java Edition protocol 47
