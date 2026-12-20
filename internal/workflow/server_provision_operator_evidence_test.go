@@ -93,7 +93,8 @@ func unnamedExecutionCases(executionID string) []namedExecutionCase {
 	held := provisionR3Resolution{State: ResolutionNeedsOperator}
 	return []namedExecutionCase{
 		{name: "no decision", source: store.ErrOperatorResumeNotFound, want: held, noCall: true},
-		{name: "unreadable decision", source: errors.New("offline"), executionID: executionID, want: held, noCall: true},
+		{name: "unreadable decision", source: errors.New("offline"), executionID: executionID, noCall: true,
+			want: provisionR3Resolution{State: ResolutionNeedsOperator, Error: "ERR:read operator resume: offline"}},
 		{name: "decision without an execution", want: held, noCall: true},
 		{name: "decision for another step", executionID: executionID, want: held, noCall: true,
 			decision: func(d *store.OperatorResumeRecord) { d.StepID = provisionCreateStep }},
@@ -163,7 +164,8 @@ func TestServerProvisionReconcilesTheNamedRestore(t *testing.T) {
 func TestNamedExecutionNeverHelpsAnotherStep(t *testing.T) {
 	w := &ServerProvisionWorkflow{resumes: resumeTestDecisions{decision: store.OperatorResumeRecord{StepID: provisionInstallStep, ExecutionID: "x"}}}
 	step := store.OperationStep{StepID: provisionInstallStep}
-	if claimed, ok := w.claimNamedExecution(store.OperationRecord{}, step); ok || len(claimed.ExternalOperationRef) != 0 {
-		t.Fatalf("claimNamedExecution = %+v, %v; want the step unchanged", claimed, ok)
+	claimed, ok, err := w.claimNamedExecution(store.OperationRecord{}, step)
+	if ok || err != nil || len(claimed.ExternalOperationRef) != 0 {
+		t.Fatalf("claimNamedExecution = %+v, %v, %v; want the step unchanged", claimed, ok, err)
 	}
 }

@@ -215,8 +215,13 @@ func operatorResumeDecisionValid(record OperatorResumeRecord) bool {
 }
 
 // plainText requires non-blank UTF-8 text of at most limit bytes on one line,
-// without control characters, so a record prints as the operator typed it.
+// without control or invisible formatting characters, so a record prints as
+// the operator typed it.
 func plainText(value string, limit int) bool {
 	return strings.TrimSpace(value) != "" && len(value) <= limit && utf8.ValidString(value) &&
-		!strings.ContainsFunc(value, unicode.IsControl)
+		!strings.ContainsFunc(value, hiddenRune)
 }
+
+// hiddenRune reports control, formatting (such as text direction) and line
+// separator characters.
+func hiddenRune(r rune) bool { return unicode.In(r, unicode.C, unicode.Zl, unicode.Zp) }

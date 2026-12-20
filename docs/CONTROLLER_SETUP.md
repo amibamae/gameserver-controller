@@ -129,8 +129,10 @@ When run as root, `apply`, `credentials`, `ssh-key`, `keys`, `approvals`, and
 `0750`, file mode `0600`). Each command writes a `start` record before it acts
 and a `finish` record with `succeeded` or `failed` and the error text. Records
 name the subcommand and its action word, the time, and the user ID. They never
-include flag values or secret values. A failure's error text can name a
-configured credential, as the missing-credential refusal does. If the `start` record cannot be written, the command stops before it
+include secret values, and name no flag values except where a failure's error
+text repeats one, such as a mistyped `recovery --step` or `approvals
+--instance`. That text can also name a configured credential, as the
+missing-credential refusal does. If the `start` record cannot be written, the command stops before it
 changes anything. `plan` is read-only and is not recorded.
 
 ```json

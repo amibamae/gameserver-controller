@@ -13,8 +13,11 @@ been used.
 
 - A person records a decision. The controller then repeats its own read-only
   check of the original operation. The decision never replaces that check.
-- The controller never sends the held writing call again, and never sends a
-  second VM create for the same operation.
+- The controller never sends a held VM create, bootstrap delivery, install,
+  restore or unit create again.
+- A held unit start is the one writing call it may send again, and only after
+  `execution.unit.inspect` reports that exact unit `stopped` or `absent`. The
+  controller already does this without an operator, and `retry_limit` bounds it.
 - Missing, unknown or conflicting evidence keeps the operation, the server
   lock and the capacity reservation exactly as they were.
 - Protocol 1.0.0 already allows `needs_operator` to `reconciling` when an
@@ -34,8 +37,13 @@ so the call may or may not have reached the adapter.
 | `restore-backup`, dispatched | `game.restore.inspect` of the exact execution, which also needs its ID | The operator names the execution ID. The inspection must return the same backup, target and data generation, and every required check must pass | Yes |
 | `install-game`, dispatched | `game.validate_installation` can verify every pinned artifact, but a provision neither plans it nor requires the adapter to offer it | Plan that read, then complete the step only on a `valid` result for the exact target, release and artifacts | No |
 | `create-unit`, dispatched | `execution.unit.inspect` reports the state but not the checksum of the unit definition | None from reads alone. The contract lets an adapter answer a repeat of the same definition with `unchanged`, but that is a second writing call and needs its own decision | No |
-| `start-unit`, dispatched | `execution.unit.inspect` of the exact unit | Inspect again. This is the check the controller already makes by itself | Yes |
-| A step that only reads, or a step that was never dispatched | The step itself, or the precondition that refused it | Correct the cause (adapter, configuration, `retry_limit`), then check again | Yes |
+| `start-unit`, dispatched | `execution.unit.inspect` of the exact unit | Inspect again. `running` completes the step. `stopped` or `absent` sends the start again, within `retry_limit`. Anything else waits or holds | Yes |
+| A step that only reads, or a step that was never dispatched | The step itself, or the precondition that refused it | Correct the cause (adapter, configuration, `retry_limit`), then check again. A step that was never dispatched is then sent for the first time | Yes |
+
+"Supported" for a bootstrap delivery or a restore means that the call reached
+the adapter and left an execution to name. If it never arrived, there is no
+execution ID, so the operation stays held; see [Holds with no exit
+yet](#holds-with-no-exit-yet).
 
 Where a hold is not supported, the command refuses and changes nothing. The one
 exception is a create with no VM: the controller cannot know that before it
@@ -43,8 +51,9 @@ looks, so the command accepts the decision and the lookup keeps the hold.
 
 ## Evidence needed to abandon a create with no VM
 
-This is the only known hold that can end only by giving the operation up. It is
-written down here and is **not implemented**.
+No read and no repeated call can settle this hold, so it can end only by giving
+the operation up. The evidence for that is written down here and is **not
+implemented**.
 
 Ending it releases the lock and the capacity slot. If a VM appeared later,
 nothing would count it or delete it. The evidence must therefore show that no
@@ -71,6 +80,31 @@ with no VM cannot be provisioned again today (`provisionStartRefusal`), so
 abandoning would exchange a held server for a stranded one unless that rule
 changes too. The settling time also has to come from provider evidence, which
 scripted adapters cannot supply.
+
+## Holds with no exit yet
+
+These holds have a VM, and nothing the controller may do today ends them:
+
+- a bootstrap delivery or a restore that never reached its adapter, or whose
+  execution nobody can identify;
+- a lost `install-game`;
+- a lost `create-unit`.
+
+Two kinds of exit are possible. Neither is implemented, and each needs an owner
+decision:
+
+- **Finish the operation.** The install needs the extra read in the table. For
+  a bootstrap delivery, the hosting contract requires a repeat with the same
+  instance, revision, digest and step to be idempotent or to return the
+  existing execution. A repeat is still a second writing call, so the adapter's
+  own proof of that behaviour is needed first.
+- **Abandon the operation.** The lost call could still act on the VM, so the
+  evidence must show that the VM is gone: the step's timeout has passed, and
+  `hosting.instance.inspect` of the exact recorded instance reports
+  `destroyed`. A failed lookup or `unknown` is not evidence. The controller
+  would then fail the operation, release the capacity slot and release the
+  lock. As above, the `failed` server could not be provisioned again without
+  another rule change. A wake's backup is not changed.
 
 ## How a decision works
 
@@ -110,6 +144,11 @@ the next start repeats the read-only check with the same decision.
 - A hold with no remaining step, such as `core.workflow.result_invalid`, is
   refused.
 - Naming an execution is a claim, and a confirmed failure of that execution
-  ends the operation, so name only the one this operation started.
+  ends the operation, so name only the one this operation started. For a
+  bootstrap the check is weaker than for a restore: the inspection result
+  names the VM, execution, revision and digest, but not the operation. If the
+  same bootstrap was also run on that VM by other means, the wrong ID can be
+  accepted. If that run failed, the operation fails and the server lock is
+  released although the real delivery is unresolved.
 - The command trusts the local administrator's statement of who the operator
   is. It records that name with the user ID that ran the command.

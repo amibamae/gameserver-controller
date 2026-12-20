@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -28,9 +29,13 @@ type provisionReconciler func(context.Context, store.OperationRecord, store.Oper
 // name is only a claim: reconcile accepts it when the adapter's inspection of
 // that execution matches the recorded target and input. A claim that was not
 // confirmed is dropped, so it is never recorded on the step and the operator
-// can name another execution.
+// can name another execution. A decision that cannot be read confirms nothing:
+// the error holds the step as core.reconciliation.unavailable.
 func (w *ServerProvisionWorkflow) reconcileNamedExecution(ctx context.Context, operation store.OperationRecord, step store.OperationStep, reconcile provisionReconciler) (Resolution, error) {
-	claimed, ok := w.claimNamedExecution(operation, step)
+	claimed, ok, err := w.claimNamedExecution(operation, step)
+	if err != nil {
+		return Resolution{State: ResolutionNeedsOperator, ExternalOperationRef: step.ExternalOperationRef}, err
+	}
 	if !ok {
 		return reconcile(ctx, operation, step)
 	}
@@ -43,23 +48,29 @@ func (w *ServerProvisionWorkflow) reconcileNamedExecution(ctx context.Context, o
 
 // claimNamedExecution returns a copy of step that carries the named execution
 // where its reconciliation looks for one. The copy is never persisted.
-func (w *ServerProvisionWorkflow) claimNamedExecution(operation store.OperationRecord, step store.OperationStep) (store.OperationStep, bool) {
+func (w *ServerProvisionWorkflow) claimNamedExecution(operation store.OperationRecord, step store.OperationStep) (claimed store.OperationStep, named bool, err error) {
 	if w.resumes == nil {
-		return step, false
+		return step, false, nil
 	}
-	// A decision that cannot be read confirms nothing, so the step is
-	// reconciled without it and stays held.
 	decision, err := w.resumes.LatestOperatorResume(operation.OperationID)
-	if err != nil || !decidesStep(decision, step) || decision.ExecutionID == "" {
-		return step, false
+	if errors.Is(err, store.ErrOperatorResumeNotFound) {
+		return step, false, nil
+	}
+	if err != nil {
+		return step, false, fmt.Errorf("read operator resume: %w", err)
+	}
+	if !decidesStep(decision, step) || decision.ExecutionID == "" {
+		return step, false, nil
 	}
 	switch step.StepID {
 	case provisionBootstrapStep:
-		return claimBootstrapExecution(operation, step, decision.ExecutionID)
+		claimed, named = claimBootstrapExecution(operation, step, decision.ExecutionID)
 	case provisionRestoreStep:
-		return withNamedExecution(operation, step, "restore-execution", decision.ExecutionID)
+		claimed, named = withNamedExecution(operation, step, "restore-execution", decision.ExecutionID)
+	default:
+		return step, false, nil
 	}
-	return step, false
+	return claimed, named, nil
 }
 
 // claimBootstrapExecution also supplies the pinned revision and digest, which

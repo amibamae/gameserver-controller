@@ -77,6 +77,9 @@ func TestOperatorResumeRejectsInvalidRecords(t *testing.T) {
 		"no evidence":           func(r *OperatorResumeRecord) { r.Evidence = "" },
 		"long evidence":         func(r *OperatorResumeRecord) { r.Evidence = strings.Repeat("e", 1001) },
 		"evidence with newline": func(r *OperatorResumeRecord) { r.Evidence = "line\nline" },
+		"reversed text":         func(r *OperatorResumeRecord) { r.Evidence = "vm-1\u202e2-mv" },
+		"hidden space":          func(r *OperatorResumeRecord) { r.Operator = "al\u200bex" },
+		"line separator":        func(r *OperatorResumeRecord) { r.ExecutionID = "execution\u20281" },
 		"invalid text":          func(r *OperatorResumeRecord) { r.Evidence = "\xff" },
 		"blank execution":       func(r *OperatorResumeRecord) { r.ExecutionID = " " },
 		"long execution":        func(r *OperatorResumeRecord) { r.ExecutionID = strings.Repeat("x", 1025) },
@@ -174,6 +177,20 @@ func TestOperatorResumeNeedsTheExactLockedOperation(t *testing.T) {
 	}
 	if _, err := database.RecordOperatorResume(valid); !errors.Is(err, ErrCorruptStore) {
 		t.Fatalf("decision without the server lock = %v, want %v", err, ErrCorruptStore)
+	}
+}
+
+// TestOperatorResumeKeepsOperationsApart stores decisions for an operation
+// whose ID starts with another operation's ID.
+func TestOperatorResumeKeepsOperationsApart(t *testing.T) {
+	database := openTestStore(t)
+	longer := testOperatorResume(heldTestOperation(t, database))
+	if _, err := database.RecordOperatorResume(longer); err != nil {
+		t.Fatal(err)
+	}
+	shorter := strings.TrimSuffix(longer.OperationID, "-operation")
+	if records, err := database.ListOperatorResumes(shorter); err != nil || len(records) != 0 {
+		t.Fatalf("decisions of %q = %+v, %v; want none of %q", shorter, records, err, longer.OperationID)
 	}
 }
 
