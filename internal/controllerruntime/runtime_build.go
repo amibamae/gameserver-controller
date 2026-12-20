@@ -124,10 +124,7 @@ func (b *runtimeBuild) newEngine() (err error) {
 		return errors.New("controller.defaults.operation_timeout is invalid")
 	}
 	runtime := b.runtime
-	resumes, err := workflow.NewRecordedResumeAuthorizer(runtime.Store)
-	if err != nil {
-		return err
-	}
+	resumes := workflow.NewRecordedResumeAuthorizer(runtime.Store)
 	runtime.Engine, err = workflow.NewEngine(runtime.Store, runtime.Registry, runtime.Schemas, b.definitions, resumes, timeout, operationAttempts(defaults))
 	return err
 }

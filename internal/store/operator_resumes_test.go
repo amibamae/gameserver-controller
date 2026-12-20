@@ -98,9 +98,25 @@ func TestOperatorResumeRejectsInvalidRecords(t *testing.T) {
 	}
 }
 
-// TestOperatorResumeBelongsToOneHold repeats, changes and reopens a decision,
-// then holds the operation again. Only the newer hold accepts a decision.
-func TestOperatorResumeBelongsToOneHold(t *testing.T) {
+func mustRecordResume(t *testing.T, database *BoltStore, record OperatorResumeRecord) OperatorResumeRecord {
+	t.Helper()
+	stored, err := database.RecordOperatorResume(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stored
+}
+
+func refuseResume(t *testing.T, database *BoltStore, record OperatorResumeRecord, want string) {
+	t.Helper()
+	if _, err := database.RecordOperatorResume(record); err == nil || err.Error() != want {
+		t.Fatalf("RecordOperatorResume = %v, want %q", err, want)
+	}
+}
+
+// TestOperatorResumeIsRecordedOnce repeats and changes a decision after the
+// store was reopened. The first one stays and the operation is untouched.
+func TestOperatorResumeIsRecordedOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "controller.db")
 	database, err := OpenBolt(path)
 	if err != nil {
@@ -108,8 +124,8 @@ func TestOperatorResumeBelongsToOneHold(t *testing.T) {
 	}
 	held := heldTestOperation(t, database)
 	first := testOperatorResume(held)
-	if stored, err := database.RecordOperatorResume(first); err != nil || stored != first {
-		t.Fatalf("first decision = %+v, %v", stored, err)
+	if stored := mustRecordResume(t, database, first); stored != first {
+		t.Fatalf("first decision = %+v, want %+v", stored, first)
 	}
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
@@ -118,30 +134,30 @@ func TestOperatorResumeBelongsToOneHold(t *testing.T) {
 	database = reopenAfterCrash(t, path)
 	repeated := first
 	repeated.RecordedAt = first.RecordedAt.Add(time.Hour)
-	if stored, err := database.RecordOperatorResume(repeated); err != nil || !stored.RecordedAt.Equal(first.RecordedAt) {
-		t.Fatalf("repeated decision = %+v, %v; want the stored one", stored, err)
+	if stored := mustRecordResume(t, database, repeated); !stored.RecordedAt.Equal(first.RecordedAt) {
+		t.Fatalf("repeated decision = %+v, want the stored one", stored)
 	}
 	changed := first
 	changed.ExecutionID = "execution-2"
-	if _, err := database.RecordOperatorResume(changed); err == nil || err.Error() != "a different operator resume is already recorded for this exact hold" {
-		t.Fatalf("changed decision = %v, want %v", err, ErrOperatorResumeExists)
-	}
+	refuseResume(t, database, changed, "a different operator resume is already recorded for this exact hold")
 	if unchanged, err := database.GetOperation(held.Record.OperationID); err != nil || unchanged.Revision != held.Revision {
 		t.Fatalf("recording a decision changed the operation: revision %d, %v", unchanged.Revision, err)
 	}
+}
+
+// TestOperatorResumeBelongsToOneHold resumes the operation and holds it
+// again. Only the newer hold accepts a decision.
+func TestOperatorResumeBelongsToOneHold(t *testing.T) {
+	database := openTestStore(t)
+	held := heldTestOperation(t, database)
+	first := mustRecordResume(t, database, testOperatorResume(held))
+	const changed = "the operation is no longer held exactly as the operator saw it"
 
 	resumed := updateTestOperation(t, database, held, protocolstate.OperationReconciling, protocolstate.StepOutcomeUnknown)
-	if _, err := database.RecordOperatorResume(first); !errors.Is(err, ErrOperationHoldChanged) {
-		t.Fatalf("decision for a resumed operation = %v, want %v", err, ErrOperationHoldChanged)
-	}
+	refuseResume(t, database, first, changed)
 	again := holdTestOperation(t, database, resumed)
-	if _, err := database.RecordOperatorResume(first); err == nil || err.Error() != "the operation is no longer held exactly as the operator saw it" {
-		t.Fatalf("old decision for a new hold = %v, want %v", err, ErrOperationHoldChanged)
-	}
-	second := testOperatorResume(again)
-	if _, err := database.RecordOperatorResume(second); err != nil {
-		t.Fatal(err)
-	}
+	refuseResume(t, database, first, changed)
+	second := mustRecordResume(t, database, testOperatorResume(again))
 	records, err := database.ListOperatorResumes(first.OperationID)
 	if err != nil || len(records) != 2 || !records[0].HeldAt.Equal(first.HeldAt) {
 		t.Fatalf("decisions = %+v, %v; want both, oldest first", records, err)

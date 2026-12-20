@@ -117,19 +117,17 @@ func TestRecordedResumeAuthorizerRefusals(t *testing.T) {
 }
 
 func TestRecordedResumeAuthorizerSourceFailures(t *testing.T) {
-	if _, err := NewRecordedResumeAuthorizer(nil); provisionErrText(err) != "operator resume source is required" {
-		t.Fatalf("NewRecordedResumeAuthorizer(nil) = %v", err)
-	}
 	operation := resumeTestHeld(provisionCreateStep, "hosting.instance.create")
+	unsourced := NewRecordedResumeAuthorizer(nil)
+	if err := unsourced.AuthorizeResume(context.Background(), resumeTestOperator, operation); provisionErrText(err) != "operator resume source is required" {
+		t.Fatalf("AuthorizeResume without a source = %v", err)
+	}
 	broken := errors.New("store offline")
 	for want, source := range map[string]error{
 		"no operator resume is recorded for this exact hold": store.ErrOperatorResumeNotFound,
 		"store offline": broken,
 	} {
-		authorizer, err := NewRecordedResumeAuthorizer(resumeTestDecisions{err: source})
-		if err != nil {
-			t.Fatal(err)
-		}
+		authorizer := NewRecordedResumeAuthorizer(resumeTestDecisions{err: source})
 		if got := provisionErrText(authorizer.AuthorizeResume(context.Background(), resumeTestOperator, operation)); got != want {
 			t.Fatalf("AuthorizeResume = %q, want %q", got, want)
 		}
@@ -164,10 +162,7 @@ func resumableProvisionEngine(t *testing.T, f provisionPlanFixture) *Engine {
 	if workflow, err = workflow.WithOperatorResumes(f.store); err != nil {
 		t.Fatal(err)
 	}
-	authorizer, err := NewRecordedResumeAuthorizer(f.store)
-	if err != nil {
-		t.Fatal(err)
-	}
+	authorizer := NewRecordedResumeAuthorizer(f.store)
 	definitions := NewDefinitions()
 	if err := definitions.Register("server.provision", workflow); err != nil {
 		t.Fatal(err)

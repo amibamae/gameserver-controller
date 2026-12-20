@@ -100,17 +100,17 @@ func openHeldProvision(t *testing.T) heldProvisionStore {
 		Steps: []store.OperationStep{{StepID: step, CapabilityName: "hosting.instance.create", Status: protocolstate.StepOutcomeUnknown, Attempt: 1}}}}
 }
 
-func TestRecoveryShowPrintsTheHold(t *testing.T) {
-	db := openHeldProvision(t)
-	show := func(operationID string) (heldOperationOutput, error) {
-		var stdout bytes.Buffer
-		if err := (recoveryOptions{operationID: operationID}).show(db, &stdout); err != nil {
-			return heldOperationOutput{}, err
-		}
-		var printed heldOperationOutput
-		return printed, json.Unmarshal(stdout.Bytes(), &printed)
+func showRecovery(db heldProvisionStore, operationID string) (heldOperationOutput, error) {
+	var stdout bytes.Buffer
+	if err := (recoveryOptions{operationID: operationID}).show(db, &stdout); err != nil {
+		return heldOperationOutput{}, err
 	}
-	printed, err := show("op-1")
+	var printed heldOperationOutput
+	return printed, json.Unmarshal(stdout.Bytes(), &printed)
+}
+
+func TestRecoveryShowPrintsTheHold(t *testing.T) {
+	printed, err := showRecovery(openHeldProvision(t), "op-1")
 	if err != nil || printed.HeldStep == nil || printed.Capacity == nil {
 		t.Fatalf("show = %+v, %v", printed, err)
 	}
@@ -121,22 +121,30 @@ func TestRecoveryShowPrintsTheHold(t *testing.T) {
 	if *printed.Capacity != (heldCapacityOutput{State: store.CapacityCreateOutcomeUnknown, ResourceKey: "gsc-key"}) || len(printed.Decisions) != 0 {
 		t.Fatalf("capacity = %+v, decisions %+v", *printed.Capacity, printed.Decisions)
 	}
-	if _, err := show("op-2"); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("unknown operation = %v, want %v", err, store.ErrNotFound)
-	}
+}
+
+func TestRecoveryShowOmitsWhatDoesNotApply(t *testing.T) {
+	db := openHeldProvision(t)
 	db.capacity = store.ErrCapacityNotFound
 	db.held.Status = protocolstate.OperationRunning
-	if printed, err = show("op-1"); err != nil || printed.HeldStep != nil || printed.Capacity != nil {
+	if printed, err := showRecovery(db, "op-1"); err != nil || printed.HeldStep != nil || printed.Capacity != nil {
 		t.Fatalf("show of a running operation without capacity = %+v, %v", printed, err)
-	}
-	db.capacity = store.ErrCorruptStore
-	if _, err := show("op-1"); !errors.Is(err, store.ErrCorruptStore) {
-		t.Fatalf("unreadable capacity = %v, want %v", err, store.ErrCorruptStore)
 	}
 	db.held.Status, db.capacity = protocolstate.OperationNeedsOperator, nil
 	db.held.Steps[0].Status = protocolstate.StepSucceeded
-	if printed, err = show("op-1"); err != nil || printed.HeldStep != nil {
+	if printed, err := showRecovery(db, "op-1"); err != nil || printed.HeldStep != nil {
 		t.Fatalf("show of a hold without an unfinished step = %+v, %v", printed, err)
+	}
+}
+
+func TestRecoveryShowReportsReadFailures(t *testing.T) {
+	db := openHeldProvision(t)
+	if _, err := showRecovery(db, "op-2"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown operation = %v, want %v", err, store.ErrNotFound)
+	}
+	db.capacity = store.ErrCorruptStore
+	if _, err := showRecovery(db, "op-1"); !errors.Is(err, store.ErrCorruptStore) {
+		t.Fatalf("unreadable capacity = %v, want %v", err, store.ErrCorruptStore)
 	}
 }
 

@@ -151,12 +151,10 @@ type RecordedResumeAuthorizer struct {
 
 var _ ResumeAuthorizer = (*RecordedResumeAuthorizer)(nil)
 
-// NewRecordedResumeAuthorizer uses the system clock.
-func NewRecordedResumeAuthorizer(decisions OperatorResumeSource) (*RecordedResumeAuthorizer, error) {
-	if decisions == nil {
-		return nil, errors.New("operator resume source is required")
-	}
-	return &RecordedResumeAuthorizer{decisions: decisions, now: time.Now}, nil
+// NewRecordedResumeAuthorizer uses the system clock. Without a source of
+// decisions the authorizer refuses every resume.
+func NewRecordedResumeAuthorizer(decisions OperatorResumeSource) *RecordedResumeAuthorizer {
+	return &RecordedResumeAuthorizer{decisions: decisions, now: time.Now}
 }
 
 // AuthorizeResume repeats the checks made when the decision was recorded,
@@ -164,6 +162,9 @@ func NewRecordedResumeAuthorizer(decisions OperatorResumeSource) (*RecordedResum
 func (a *RecordedResumeAuthorizer) AuthorizeResume(ctx context.Context, operatorID string, operation store.OperationRecord) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if a.decisions == nil {
+		return errors.New("operator resume source is required")
 	}
 	step, err := resumableStep(operation, a.now())
 	if err != nil {
