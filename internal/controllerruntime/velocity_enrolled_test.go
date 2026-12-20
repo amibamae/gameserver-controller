@@ -122,11 +122,11 @@ func startEnrolledController(t *testing.T, binary string, spec runtime.WakeComma
 		}
 	})
 	t.Cleanup(stop)
-	waitForController(t, address, done)
+	waitForController(t, address, spec, done)
 	return stop
 }
 
-func waitForController(t *testing.T, address string, done <-chan struct{}) {
+func waitForController(t *testing.T, address string, spec runtime.WakeCommand, done <-chan struct{}) {
 	t.Helper()
 	deadline := time.After(15 * time.Second)
 	tick := time.NewTicker(50 * time.Millisecond)
@@ -138,7 +138,7 @@ func waitForController(t *testing.T, address string, done <-chan struct{}) {
 		case <-deadline:
 			t.Fatalf("controller serve did not listen on %s", address)
 		case <-tick.C:
-			conn, err := net.DialTimeout("tcp4", address, 100*time.Millisecond)
+			conn, err := tls.DialWithDialer(&net.Dialer{Timeout: time.Second}, "tcp4", address, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: spec.Roots})
 			if err == nil {
 				conn.Close()
 				return

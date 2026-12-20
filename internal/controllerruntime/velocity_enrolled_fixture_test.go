@@ -153,6 +153,7 @@ type EnrolledWake struct {
 	base                   string
 	guest                  atomic.Pointer[velocityproxy.PaperRelay]
 	connections, premature atomic.Int32
+	beforeHandshake        atomic.Int32
 }
 
 func (m ManagementReferenceFixture) PrepareEnrolledWake(t *testing.T, ip string) (*EnrolledWake, *Runtime) {
@@ -241,17 +242,19 @@ func (e *EnrolledWake) acceptRelay(ctx context.Context) {
 			raw.Close()
 			continue
 		}
-		e.connections.Add(1)
+		if e.connections.Add(1) == 1 {
+			e.beforeHandshake.Store(e.inventory.reads.Load())
+		}
 		go relay.Handle(ctx, raw)
 	}
 }
 
 func (e *EnrolledWake) Verify(t *testing.T) *Runtime {
 	t.Helper()
-	// One check before and after mutual TLS for each of registration,
-	// proxy ping, and two players, plus at least one missing enrollment.
-	if reads := e.inventory.reads.Load(); reads < 9 {
-		t.Fatalf("only %d fresh inventory reads", reads)
+	// Registration selects the peer once. All four handshakes must
+	// recheck it. Do not count retries while waiting for enrollment.
+	if reads := e.inventory.reads.Load() - e.beforeHandshake.Load(); reads != 4 {
+		t.Fatalf("got %d inventory rechecks after the first relay accept, want 4", reads)
 	}
 	if e.premature.Load() != 0 || e.connections.Load() != 4 {
 		t.Fatalf("relay accepted %d premature and %d enrolled connections, want only registration, ping and two players", e.premature.Load(), e.connections.Load())
