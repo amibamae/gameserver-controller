@@ -35,7 +35,7 @@ lifecycle implementation and no new adapter.
 | `wake_from_unknown_backup` | Names a backup that does not exist | safe refusal before acceptance |
 | `wake_restore_reply_lost` | The restore takes effect but its reply is lost | success or safe refusal |
 | `wake_readiness_unproven` | Readiness never passes | safe refusal; the server never becomes ready |
-| `wake_controller_killed` | Runs the wake in a separate controller process and kills that process 0-799 ms after it starts serving, with every reply slowed by 20 ms; restarts and resends the wake. A wake answered before the kill must keep its operation | success or safe refusal |
+| `wake_controller_killed` | Runs the wake in a separate controller process with every reply slowed by 20 ms, kills that process 0-24 ms after the adapters received one call, or as the wake is sent, then restarts and resends the wake. Each round of scenarios takes the next call (the smoke suite the create). The wake must keep its operation | success, or a safe refusal held at the killed call |
 | `returning_player_after_restart` | Wakes, restarts the controller, replays the wake, stops, then starts again for a returning player | success |
 
 Invariants checked after every trial that reached its wake, whatever its
@@ -59,12 +59,25 @@ classified after its cleanup, so a controller that fails to close fails it.
 A safe refusal is a passing fault scenario, not a successful player start.
 The report counts the two separately.
 
-`wake_controller_killed` ends in a safe refusal when the kill lands during, or
-just before, a call that changes something and whose effect cannot be proved
+`wake_controller_killed` may end in a safe refusal only when the kill landed
+during a call that changes something and whose effect cannot be proved
 afterwards. The controller records a call before it makes it, so a create that
 never reached the provider looks the same as one whose reply was lost. The
-wake then waits for an operator with its lock held. The kill moment is seeded,
-but which call it hits depends on the machine's speed.
+trial fails unless that wake waits for an operator at exactly that call, with
+the server lock held. It also fails on `no_repeated_write`: a call that changes
+something was made twice. Only the unit start may be repeated, once, after an
+inspection proved that the first one had no effect.
+
+The moment after the call is seeded, but where the kill lands also depends on
+the machine. The report counts it under `kills_landed`, read from the store
+before the restart: before acceptance, during a call, between calls or after
+the end.
+
+This scenario does not notice a controller that gives up on a lost create or
+unit start that it could have proved: that wake is held too, which is safe.
+`TestReferenceControllerRecoversAWakeKilledDuringAnyCall` covers that. It kills
+the controller in each of the 13 calls after the call took effect, and requires
+the exact recovery of each.
 
 ### Pending, not counted
 
@@ -123,7 +136,8 @@ it ends.
 Choose one scenario with `GSC_RELIABILITY_SCENARIO`, not with a subtest
 filter in `-run`: the filtered trials count as not attempted. The interrupted
 wake takes its next call every 12 trial indexes, so a run of only
-`wake_interrupted_by_restart` needs at least 61 trials to cover all six.
+`wake_interrupted_by_restart` needs at least 61 trials to cover all six, and
+one of only `wake_controller_killed` at least 157 for its 14 kill moments.
 
 To reach 30,000 cycles over time, run batches with the same seed and
 consecutive `GSC_RELIABILITY_FIRST` values, keep every report, and add up

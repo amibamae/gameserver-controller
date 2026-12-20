@@ -62,7 +62,7 @@ func killReferenceDuringCall(t *testing.T, ctx context.Context, f referenceFixtu
 	t.Cleanup(func() { cleanupHeldReadProcess(t, child, f.dir) })
 	operationID := waitReferenceMarker(t, ctx, f.dir, referenceOperationFile, logPath)
 	waitReferenceMarker(t, ctx, f.dir, referenceHeldApplied, logPath)
-	killReferenceController(t, child)
+	killReferenceController(t, child, logPath)
 	if err := os.Remove(hold); err != nil {
 		t.Fatal(err)
 	}

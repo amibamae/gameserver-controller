@@ -6,19 +6,18 @@ import (
 	"time"
 
 	runtime "github.com/amibamae/gameserver-controller/internal/controllerruntime"
+	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
-// killWindow is the span of seeded kill moments, counted from a serving
-// controller about to receive the wake. killedCallDelay slows every reply of
-// the wake, so that many kills land while a call is outstanding.
+// killedCallDelay slows every reply of the wake, so that a kill soon after a
+// call was made lands while its reply is outstanding. killJitter is the span
+// of seeded moments after the call; it passes the reply, so some kills land
+// between two calls.
 const (
-	killWindow      = 800 * time.Millisecond
 	killedCallDelay = 20 * time.Millisecond
+	killJitter      = 25 * time.Millisecond
 )
-
-var wakeCapabilities = []string{"game.compatibility.check", "storage.object.get", "hosting.instance.create",
-	"hosting.instance.wait", "hosting.bootstrap.deliver", "hosting.bootstrap.inspect", "game.install", "game.restore",
-	"game.restore.inspect", "execution.unit.create", "execution.unit.start", "execution.unit.inspect", "game.readiness.check"}
 
 // killedWake is the wake the killable controller process is sent.
 type killedWake struct {
@@ -27,31 +26,112 @@ type killedWake struct {
 	Backup string `json:"backup"`
 }
 
-// scenarioControllerKilled kills the controller process at a seeded moment
-// around or during a wake, restarts it and resends the wake. A client that
-// was answered before the kill must get the same operation. The wake may
-// recover or stop safely; the invariants decide which is safe.
+// killTarget is the call after which a round of scenarios kills the
+// controller, or "" to kill it as the wake is sent. Each round takes the
+// next one, so a run covers all of them and the smoke suite, round 0, kills
+// during the VM create.
+func killTarget(round int) string {
+	const create = 2
+	calls := runtime.ManagementReferenceWakeCalls()
+	index := (round + create) % (len(calls) + 1)
+	if index == len(calls) {
+		return ""
+	}
+	return calls[index].Capability
+}
+
+// scenarioControllerKilled kills the controller process around one call of a
+// wake, restarts it and resends the wake. The wake must keep its operation
+// and either finish or wait for an operator at the killed call.
 func scenarioControllerKilled(w *wakeTrial) {
 	w.open(false)
+	calls := runtime.ManagementReferenceWakeCalls()
 	delays := map[string]time.Duration{}
-	for _, capability := range wakeCapabilities {
-		delays[capability] = killedCallDelay
+	for _, call := range calls {
+		delays[call.Capability] = killedCallDelay
 	}
 	w.fixture.DelayReplies(w.t, delays)
-	after := time.Duration(w.random.Int64N(int64(killWindow)))
-	w.record.Detail = fmt.Sprintf("killed after %dms", after.Milliseconds())
+	target, after := killTarget(w.round), time.Duration(w.random.Int64N(int64(killJitter)))
+	w.record.Detail = fmt.Sprintf("aimed %s after call %q", after.Round(time.Millisecond), target)
 	w.h.close(w.t)
-	w.started = time.Now()
 	killable := w.fixture.StartKillableController(w.t, w.h.ctx, "TestHelperKillableWakeController",
 		killedWake{Secret: w.h.secret, Key: "wake", Backup: w.backup})
+	w.started = time.Now()
+	if target != "" {
+		killable.WaitCall(w.t, w.h.ctx, target, w.before[target]+1)
+	}
 	time.Sleep(after)
 	answered := killable.Kill(w.t)
+	killed := w.fixture.ReadKilledWake(w.t)
+	w.record.Killed = killed.Moment()
+	w.record.Detail += ", landed " + w.record.Killed
 	w.restart()
+	w.record.Retries++
 	id := w.accept("wake")
-	if answered != "" && answered != id {
-		w.violate("one_operation_per_wake", "wake answered with operation %s before the kill is %s after it", answered, id)
+	for _, earlier := range []string{answered, killed.OperationID} {
+		if earlier != "" && earlier != id {
+			w.violate("one_operation_per_wake", "wake was operation %s before the kill and is %s after it", earlier, id)
+		}
 	}
-	w.expect(w.settle(id), outcomeSuccess, outcomeSafeRefusal)
+	record := w.settle(id)
+	if err := repeatedWrite(calls, w.before, w.fixture.CapabilityCounts(w.t)); err != nil {
+		w.violate("no_repeated_write", "%v", err)
+	}
+	w.expect(record, outcomeSuccess, outcomeSafeRefusal)
+	if w.record.Outcome == outcomeSafeRefusal {
+		if err := heldAtKilledCall(record, w.fixture.LockOwner(w.t, w.h.controller), killed.Capability, calls); err != nil {
+			w.violate("expected_outcome", "%v", err)
+		}
+	}
+}
+
+// heldAtKilledCall checks that a wake that did not finish waits for an
+// operator with the server locked, because it was killed during a call that
+// changes something and whose effect is unknown.
+func heldAtKilledCall(record store.OperationRecord, lockOwner, killed string, calls []runtime.ManagementReferenceWakeCall) error {
+	if record.Status != protocolstate.OperationNeedsOperator {
+		return fmt.Errorf("unfinished wake ended %s, want %s", record.Status, protocolstate.OperationNeedsOperator)
+	}
+	if lockOwner != record.OperationID {
+		return fmt.Errorf("the server lock of held wake %s belongs to %q", record.OperationID, lockOwner)
+	}
+	for _, step := range record.Steps {
+		if step.Status == protocolstate.StepSucceeded {
+			continue
+		}
+		if step.Status != protocolstate.StepOutcomeUnknown || step.CapabilityName != killed || !writes(calls, killed) {
+			return fmt.Errorf("wake is held at %s (%s), but was killed at %q", step.CapabilityName, step.Status, killed)
+		}
+		return nil
+	}
+	return fmt.Errorf("wake %s is held with every step done", record.OperationID)
+}
+
+func writes(calls []runtime.ManagementReferenceWakeCall, capability string) bool {
+	for _, call := range calls {
+		if call.Capability == capability {
+			return call.Writes
+		}
+	}
+	return false
+}
+
+// repeatedWrite finds a call that changes something and was repeated since
+// before without proof that the first one had no effect. A wake inspects its
+// unit once after the start; a second inspection is the proof that allows
+// one more start.
+func repeatedWrite(calls []runtime.ManagementReferenceWakeCall, before, after map[string]int) error {
+	made := func(capability string) int { return after[capability] - before[capability] }
+	for _, call := range calls {
+		allowed := 1
+		if call.Capability == "execution.unit.start" && made("execution.unit.inspect") > 1 {
+			allowed = 2
+		}
+		if count := made(call.Capability); call.Writes && count > allowed {
+			return fmt.Errorf("%s was called %d times for one wake, want at most %d", call.Capability, count, allowed)
+		}
+	}
+	return nil
 }
 
 // TestHelperKillableWakeController is the controller process that

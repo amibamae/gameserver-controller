@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"testing"
@@ -146,6 +147,9 @@ func logReliabilityReport(t *testing.T, r *reliabilityReport) {
 		}
 		t.Logf("%-34s attempted %5d  success %5d  safe_refusal %5d  failed %3d  skipped %5d  timed_out %3d  retries %5d  wake_ms p50 %.0f p95 %.0f max %.0f",
 			name, s.Attempted, s.Success, s.SafeRefusal, s.Failed, s.Skipped, s.TimedOut, s.Retries, s.WakeMillis.P50, s.WakeMillis.P95, s.WakeMillis.Max)
+	}
+	for _, moment := range slices.Sorted(maps.Keys(r.Totals.Killed)) {
+		t.Logf("kills landed %s: %d", moment, r.Totals.Killed[moment])
 	}
 	for invariant, count := range r.Violations {
 		t.Logf("invariant violated: %s x%d", invariant, count)

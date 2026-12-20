@@ -1,0 +1,102 @@
+package controllerruntime_test
+
+import (
+	"testing"
+
+	runtime "github.com/amibamae/gameserver-controller/internal/controllerruntime"
+	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/store"
+)
+
+func TestKillTargetsCoverEveryCallStartingWithTheCreate(t *testing.T) {
+	calls := runtime.ManagementReferenceWakeCalls()
+	if got := killTarget(0); got != "hosting.instance.create" {
+		t.Fatalf("smoke kill target = %q, want the VM create", got)
+	}
+	seen := map[string]bool{}
+	for round := range len(calls) + 1 {
+		seen[killTarget(round)] = true
+	}
+	if len(seen) != len(calls)+1 || !seen[""] {
+		t.Fatalf("kill targets of %d rounds = %v, want each call and none", len(calls)+1, seen)
+	}
+}
+
+func TestHeldAtKilledCallAcceptsOnlyAHoldAtTheKilledWrite(t *testing.T) {
+	const install, inspect = "game.install", "game.restore.inspect"
+	step := func(capability string, status protocolstate.StepStatus) store.OperationStep {
+		return store.OperationStep{CapabilityName: capability, Status: status}
+	}
+	held := []store.OperationStep{step("hosting.instance.create", protocolstate.StepSucceeded),
+		step(install, protocolstate.StepOutcomeUnknown), step(inspect, protocolstate.StepPending)}
+	for name, test := range map[string]struct {
+		status protocolstate.OperationStatus
+		lock   string
+		killed string
+		steps  []store.OperationStep
+		want   string
+	}{
+		"held":          {protocolstate.OperationNeedsOperator, "op", install, held, ""},
+		"failed":        {protocolstate.OperationFailed, "", install, held, "unfinished wake ended failed, want needs_operator"},
+		"lock released": {protocolstate.OperationNeedsOperator, "", install, held, `the server lock of held wake op belongs to ""`},
+		"other call": {protocolstate.OperationNeedsOperator, "op", "game.restore", held,
+			`wake is held at game.install (outcome_unknown), but was killed at "game.restore"`},
+		"between calls": {protocolstate.OperationNeedsOperator, "op", "", held,
+			`wake is held at game.install (outcome_unknown), but was killed at ""`},
+		"held read": {protocolstate.OperationNeedsOperator, "op", inspect, []store.OperationStep{step(inspect, protocolstate.StepOutcomeUnknown)},
+			`wake is held at game.restore.inspect (outcome_unknown), but was killed at "game.restore.inspect"`},
+		"failed step": {protocolstate.OperationNeedsOperator, "op", install, []store.OperationStep{step(install, protocolstate.StepFailed)},
+			`wake is held at game.install (failed), but was killed at "game.install"`},
+		"all done": {protocolstate.OperationNeedsOperator, "op", install, held[:1], "wake op is held with every step done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			record := store.OperationRecord{OperationID: "op", Status: test.status, Steps: test.steps}
+			got := errorText(heldAtKilledCall(record, test.lock, test.killed, runtime.ManagementReferenceWakeCalls()))
+			if got != test.want {
+				t.Fatalf("error = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestRepeatedWriteIgnoresReadsAndEarlierCalls(t *testing.T) {
+	calls := runtime.ManagementReferenceWakeCalls()
+	before := map[string]int{"game.install": 1}
+	after := map[string]int{"game.install": 2, "game.restore": 1, "game.restore.inspect": 2}
+	if err := repeatedWrite(calls, before, after); err != nil {
+		t.Fatalf("a repeated read was refused: %v", err)
+	}
+	after["game.install"] = 3
+	if got := errorText(repeatedWrite(calls, before, after)); got != "game.install was called 2 times for one wake, want at most 1" {
+		t.Fatalf("error = %q, want the repeated install", got)
+	}
+}
+
+func TestRepeatedWriteAllowsOneStartAfterAnInspection(t *testing.T) {
+	const start, inspect = "execution.unit.start", "execution.unit.inspect"
+	for _, test := range []struct {
+		starts, inspections int
+		want                string
+	}{
+		{1, 1, ""},
+		{2, 2, ""},
+		{2, 1, "execution.unit.start was called 2 times for one wake, want at most 1"},
+		{3, 3, "execution.unit.start was called 3 times for one wake, want at most 2"},
+	} {
+		after := map[string]int{start: test.starts, inspect: test.inspections}
+		if got := errorText(repeatedWrite(runtime.ManagementReferenceWakeCalls(), nil, after)); got != test.want {
+			t.Errorf("%d starts, %d inspections: error = %q, want %q", test.starts, test.inspections, got, test.want)
+		}
+	}
+}
+
+func TestReliabilityReportCountsWhereKillsLanded(t *testing.T) {
+	r := newReliabilityReport(reliabilityConfig{Trials: 4, scenarios: []string{"a"}})
+	for index, killed := range []string{"during game.install", "during game.install", "before acceptance", ""} {
+		r.add(trialRecord{Index: index, Scenario: "a", Outcome: outcomeSuccess, Killed: killed})
+	}
+	got := r.Scenarios["a"].Killed
+	if len(got) != 2 || got["during game.install"] != 2 || got["before acceptance"] != 1 {
+		t.Fatalf("kills landed = %v, want 2 during game.install and 1 before acceptance", got)
+	}
+}

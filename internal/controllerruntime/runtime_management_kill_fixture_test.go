@@ -3,11 +3,17 @@ package controllerruntime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
 // Files a test and its killable controller process exchange in the fixture
@@ -23,10 +29,11 @@ const (
 type KillableController struct {
 	child     *exec.Cmd
 	directory string
+	logPath   string
 }
 
 // StartKillableController runs helper, a test that calls
-// ServeKillableController, in a child process and waits until its controller
+// OpenKillableHelper, in a child process and waits until its controller
 // serves. The fixture's own controller must be closed first.
 func (f ManagementReferenceFixture) StartKillableController(t *testing.T, ctx context.Context, helper string, request any) KillableController {
 	t.Helper()
@@ -36,20 +43,128 @@ func (f ManagementReferenceFixture) StartKillableController(t *testing.T, ctx co
 	child, logPath := launchReferenceHelper(t, ctx, f.f, helper)
 	t.Cleanup(func() { reapReferenceChild(child) })
 	waitReferenceMarker(t, ctx, f.f.dir, referenceKillReady, logPath)
-	return KillableController{child: child, directory: f.f.dir}
+	return KillableController{child: child, directory: f.f.dir, logPath: logPath}
+}
+
+// WaitCall waits until the adapters have recorded count calls of capability.
+// An adapter records a call before it applies and answers it.
+func (k KillableController) WaitCall(t *testing.T, ctx context.Context, capability string, count int) {
+	t.Helper()
+	category, _, _ := strings.Cut(capability, ".")
+	path := filepath.Join(k.directory, category+".jsonl")
+	entry := fmt.Sprintf(`{"capability":%q,`, capability)
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for {
+		data, err := os.ReadFile(path)
+		if err == nil && strings.Count(string(data), entry) >= count {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			log, readErr := os.ReadFile(k.logPath)
+			t.Fatalf("the controller never called %s: %v\n%s (%v)", capability, err, log, readErr)
+		case <-ticker.C:
+		}
+	}
 }
 
 // Kill kills the controller process and returns the reply it had recorded
 // with RecordReply, or "" when it was killed before that.
 func (k KillableController) Kill(t *testing.T) string {
 	t.Helper()
-	killReferenceController(t, k.child)
+	killReferenceController(t, k.child, k.logPath)
 	var reply string
 	err := referenceReadJSON(filepath.Join(k.directory, referenceKillReply), &reply)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}
 	return reply
+}
+
+// KilledWake is how far a wake was when its controller was killed.
+// OperationID is empty if it was not accepted yet. Capability is the call
+// whose result was not recorded, or empty between two calls.
+type KilledWake struct {
+	OperationID string
+	Capability  string
+	Ended       bool
+}
+
+// Moment names the moment of the kill for the report.
+func (k KilledWake) Moment() string {
+	switch {
+	case k.OperationID == "":
+		return "before acceptance"
+	case k.Ended:
+		return "after the end"
+	case k.Capability == "":
+		return "between calls"
+	default:
+		return "during " + k.Capability
+	}
+}
+
+// ReadKilledWake reads the store that a killed controller left behind,
+// before another controller recovers it.
+func (f ManagementReferenceFixture) ReadKilledWake(t *testing.T) KilledWake {
+	t.Helper()
+	durable, err := store.OpenBolt(filepath.Join(f.f.dir, "state", "controller.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := durable.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	server, err := durable.GetLogicalServer(referenceEnvironment, referenceServer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := referenceLockOwner(t, durable)
+	if owner == "" && server.Record.LifecycleState == protocolstate.ServerDestroyed {
+		return KilledWake{}
+	}
+	if owner == "" {
+		return KilledWake{OperationID: server.Record.LastOperationID, Ended: true}
+	}
+	current, err := durable.GetOperation(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return KilledWake{OperationID: owner, Capability: unrecordedCall(current.Record.Steps)}
+}
+
+// unrecordedCall is the call of the first step that started and has no
+// result.
+func unrecordedCall(steps []store.OperationStep) string {
+	for _, step := range steps {
+		switch step.Status {
+		case protocolstate.StepRunning, protocolstate.StepWaiting, protocolstate.StepOutcomeUnknown:
+			return step.CapabilityName
+		}
+	}
+	return ""
+}
+
+// LockOwner returns the operation that holds the reference server's lock, or
+// "" when it is free.
+func (f ManagementReferenceFixture) LockOwner(t *testing.T, controller *Runtime) string {
+	t.Helper()
+	return referenceLockOwner(t, controller.Store)
+}
+
+func referenceLockOwner(t *testing.T, durable *store.BoltStore) string {
+	t.Helper()
+	lock, err := durable.GetResourceLock(store.LogicalServerLockScope(referenceEnvironment, referenceServer))
+	if errors.Is(err, store.ErrNotFound) {
+		return ""
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lock.OperationID
 }
 
 // KillableHelper is the child process's side of a KillableController.
