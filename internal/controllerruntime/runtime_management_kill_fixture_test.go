@@ -148,6 +148,17 @@ func unrecordedCall(steps []store.OperationStep) string {
 	return ""
 }
 
+// ExecutionCalls returns the capabilities called on the execution adapter so
+// far, in order.
+func (f ManagementReferenceFixture) ExecutionCalls(t *testing.T) []string {
+	t.Helper()
+	var order []string
+	for _, call := range referenceCalls(t, f.f.dir, "execution") {
+		order = append(order, call.Capability)
+	}
+	return order
+}
+
 // LockOwner returns the operation that holds the reference server's lock, or
 // "" when it is free.
 func (f ManagementReferenceFixture) LockOwner(t *testing.T, controller *Runtime) string {

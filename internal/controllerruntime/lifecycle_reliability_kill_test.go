@@ -3,6 +3,7 @@ package controllerruntime_test
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
@@ -21,6 +22,13 @@ const (
 )
 
 const unitStartCall = "execution.unit.start"
+
+// provedRestart is the only order of execution calls in which a wake may
+// start its unit twice: the first start was lost, an inspection found the
+// unit stopped, and the second start ran. A blind second start has no
+// inspection before it. A start of a running unit is refused, which takes
+// one more inspection to settle.
+var provedRestart = []string{"execution.unit.create", unitStartCall, "execution.unit.inspect", unitStartCall, "execution.unit.inspect"}
 
 // killOffset is how long after its target call a round kills the controller.
 // The one kill of the smoke suite, round 0, stays well within the call's
@@ -68,6 +76,7 @@ func scenarioControllerKilled(w *wakeTrial) {
 	target, after := killTarget(w.round), killOffset(w.round, w.random)
 	w.record.Detail = fmt.Sprintf("aimed %s after call %q", after.Round(time.Millisecond), target)
 	w.h.close(w.t)
+	earlier := len(w.fixture.ExecutionCalls(w.t))
 	killable := w.fixture.StartKillableController(w.t, w.h.ctx, "TestHelperKillableWakeController",
 		killedWake{Secret: w.h.secret, Key: "wake", Backup: w.backup})
 	w.started = time.Now()
@@ -88,8 +97,9 @@ func scenarioControllerKilled(w *wakeTrial) {
 		}
 	}
 	record := w.settle(id)
-	lostStart := killed.Capability == unitStartCall && record.Status == protocolstate.OperationSucceeded
-	if err := repeatedWrite(calls, lostStart, w.before, w.fixture.CapabilityCounts(w.t)); err != nil {
+	restarted := killed.Capability == unitStartCall && record.Status == protocolstate.OperationSucceeded &&
+		slices.Equal(w.fixture.ExecutionCalls(w.t)[earlier:], provedRestart)
+	if err := repeatedWrite(calls, restarted, w.before, w.fixture.CapabilityCounts(w.t)); err != nil {
 		w.violate("no_repeated_write", "%v", err)
 	}
 	w.expect(record, outcomeSuccess, outcomeSafeRefusal)
@@ -136,15 +146,12 @@ func writes(calls []runtime.ManagementReferenceWakeCall, capability string) bool
 
 // repeatedWrite finds a call that changes something and was repeated since
 // before without proof that the first one had no effect. Only the unit start
-// has such a proof, if the kill may have cut it off: the unit was inspected
-// once more than a wake does, and the second start worked, which the adapter
-// refuses for a running unit. lostStart is whether the wake was killed during
-// the start and succeeded.
-func repeatedWrite(calls []runtime.ManagementReferenceWakeCall, lostStart bool, before, after map[string]int) error {
+// has such a proof; restarted is whether the wake has it.
+func repeatedWrite(calls []runtime.ManagementReferenceWakeCall, restarted bool, before, after map[string]int) error {
 	made := func(capability string) int { return after[capability] - before[capability] }
 	for _, call := range calls {
 		allowed := 1
-		if call.Capability == unitStartCall && lostStart && made("execution.unit.inspect") > 1 {
+		if call.Capability == unitStartCall && restarted {
 			allowed = 2
 		}
 		if count := made(call.Capability); call.Writes && count > allowed {

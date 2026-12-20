@@ -79,31 +79,29 @@ func TestRepeatedWriteIgnoresReadsAndEarlierCalls(t *testing.T) {
 	calls := runtime.ManagementReferenceWakeCalls()
 	before := map[string]int{"game.install": 1}
 	after := map[string]int{"game.install": 2, "game.restore": 1, "game.restore.inspect": 2}
-	if err := repeatedWrite(calls, true, before, after); err != nil {
+	if err := repeatedWrite(calls, false, before, after); err != nil {
 		t.Fatalf("a repeated read was refused: %v", err)
 	}
 	after["game.install"] = 3
-	if got := errorText(repeatedWrite(calls, true, before, after)); got != "game.install was called 2 times for one wake, want at most 1" {
+	if got := errorText(repeatedWrite(calls, false, before, after)); got != "game.install was called 2 times for one wake, want at most 1" {
 		t.Fatalf("error = %q, want the repeated install", got)
 	}
 }
 
-func TestRepeatedWriteAllowsOneStartAfterAnInspection(t *testing.T) {
-	const start, inspect = "execution.unit.start", "execution.unit.inspect"
+func TestRepeatedWriteAllowsOneProvedRestart(t *testing.T) {
 	for _, test := range []struct {
-		starts, inspections int
-		lostStart           bool
-		want                string
+		starts    int
+		restarted bool
+		want      string
 	}{
-		{1, 1, false, ""},
-		{2, 2, true, ""},
-		{2, 2, false, "execution.unit.start was called 2 times for one wake, want at most 1"},
-		{2, 1, true, "execution.unit.start was called 2 times for one wake, want at most 1"},
-		{3, 3, true, "execution.unit.start was called 3 times for one wake, want at most 2"},
+		{1, false, ""},
+		{2, true, ""},
+		{2, false, "execution.unit.start was called 2 times for one wake, want at most 1"},
+		{3, true, "execution.unit.start was called 3 times for one wake, want at most 2"},
 	} {
-		after := map[string]int{start: test.starts, inspect: test.inspections}
-		if got := errorText(repeatedWrite(runtime.ManagementReferenceWakeCalls(), test.lostStart, nil, after)); got != test.want {
-			t.Errorf("%d starts, %d inspections, lost start %t: error = %q, want %q", test.starts, test.inspections, test.lostStart, got, test.want)
+		after := map[string]int{unitStartCall: test.starts}
+		if got := errorText(repeatedWrite(runtime.ManagementReferenceWakeCalls(), test.restarted, nil, after)); got != test.want {
+			t.Errorf("%d starts, restarted %t: error = %q, want %q", test.starts, test.restarted, got, test.want)
 		}
 	}
 }

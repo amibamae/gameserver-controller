@@ -66,8 +66,8 @@ never reached the provider looks the same as one whose reply was lost. The
 trial fails unless that wake waits for an operator at exactly that call, with
 the server lock held. It also fails on `no_repeated_write`: a call that changes
 something was made twice. Only the unit start may be repeated, once, when the
-kill landed during it, the unit was inspected again and the wake then succeeded.
-The adapter refuses to start a running unit, so that start was really needed.
+kill landed during it, the wake succeeded and the order of its calls shows why:
+an inspection between the two starts, and only the usual one after them.
 
 The moment after the call is seeded, but where the kill lands also depends on
 the machine. The report counts it under `kills_landed`, read from the store
