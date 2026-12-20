@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -175,16 +176,23 @@ func (b *syncBuffer) String() string {
 }
 
 func TestServeReportsReadinessAndStopsWithItsContext(t *testing.T) {
+	t.Run("cancel", func(t *testing.T) { verifyServeShutdown(t, nil) })
+	t.Run("signal", func(t *testing.T) { verifyServeShutdown(t, errors.New("interrupt signal received")) })
+}
+
+func verifyServeShutdown(t *testing.T, cause error) {
+	t.Helper()
 	value, configPath := servingConfig(t)
 	stdout := &syncBuffer{}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
 	done := make(chan error, 1)
 	go func() { done <- serveTestHTTPS(ctx, value, configPath, stdout) }()
 	ready := "Management HTTPS listener ready at " + value.Controller.ManagementAPI.ListenAddress + "\n"
 	deadline := time.Now().Add(5 * time.Second)
 	for !strings.Contains(stdout.String(), ready) {
 		if time.Now().After(deadline) {
-			cancel()
+			cancel(cause)
 			t.Fatalf("no readiness line in %q", stdout.String())
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -194,7 +202,7 @@ func TestServeReportsReadinessAndStopsWithItsContext(t *testing.T) {
 	if stdout.String() != ready {
 		t.Fatalf("startup output = %q, want only %q", stdout.String(), ready)
 	}
-	cancel()
+	cancel(cause)
 	select {
 	case err := <-done:
 		if err != nil {

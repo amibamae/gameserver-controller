@@ -31,15 +31,15 @@ const wakeAdapters = `adapters:
     velocity:
       environment_id: staging
       bridge_url: %q
-      proxy_instance_id: lobby
+      proxy_instance_id: %q
       wake:
         server_id: reference-paper
         backend_id: survival
-        backup_id: backup-1
+        backup_id: %q
         inventory_adapter_id: hosting.inventory
         enrollment_path: %q
         local_port: %d
-        relay_port: 25566
+        relay_port: %d
   - id: hosting.inventory
     category: hosting
     implementation: vultr
@@ -50,12 +50,22 @@ const wakeAdapters = `adapters:
 
 func wakeConfig(t *testing.T, f referenceFixture, root, bridge string, port int) config.Config {
 	t.Helper()
+	text := stagingWakeText(t, f, root)
+	adapters := fmt.Sprintf(wakeAdapters, bridge, "lobby", "backup-1", filepath.Join(f.dir, "guest.der"), port, 25566)
+	text = withWakeAdapters(text, adapters)
+	return f.load(t, text)
+}
+
+func withWakeAdapters(text, adapters string) string {
+	return strings.NewReplacer("adapters:\n", adapters, "game: game.paper}", "game: game.paper, integration: integration.lobby}").Replace(text)
+}
+
+func stagingWakeText(t *testing.T, f referenceFixture, root string) string {
+	t.Helper()
 	text := f.backupConfigText(t, root) + referenceProvisionRestoreYAML
-	adapters := fmt.Sprintf(wakeAdapters, bridge, filepath.Join(f.dir, "guest.der"), port)
-	text = strings.NewReplacer("adapters:\n", adapters, "game: game.paper}", "game: game.paper, integration: integration.lobby}",
+	return strings.NewReplacer(
 		"production_backup_access: read_only", "production_backup_access: none", "provider: reference", "provider: vultr",
 		"capacity_limit: 2", "capacity_limit: 1", "capacity_group_limit: 2", "capacity_group_limit: 1").Replace(text)
-	return f.load(t, text)
 }
 
 func TestVelocityWakeScope(t *testing.T) {

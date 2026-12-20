@@ -101,8 +101,8 @@ func serve(ctx context.Context, value config.Config, configPath string, stdout i
 	return serveHTTPS(ctx, value, configPath, stdout, tlsConfig)
 }
 
-func serveHTTPS(ctx context.Context, value config.Config, configPath string, stdout io.Writer, tlsConfig *tls.Config) error {
-	ctx, cancel := context.WithCancelCause(ctx)
+func serveHTTPS(parent context.Context, value config.Config, configPath string, stdout io.Writer, tlsConfig *tls.Config) error {
+	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 	management := value.Controller.ManagementAPI
 	runtime, err := controllerruntime.Build(ctx, value, configPath, controllerruntime.Options{
@@ -138,7 +138,9 @@ func serveHTTPS(ctx context.Context, value config.Config, configPath string, std
 	}()
 	reportStartup(stdout, runtime, management.ListenAddress)
 	err = awaitServerExit(ctx, server, serveResult)
-	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, ctx.Err()) {
+	// NotifyContext supplies a signal-specific cause for normal shutdown.
+	// Only a failure originating in the private listener is a new error.
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Cause(parent)) {
 		return errors.Join(err, cause)
 	}
 	return err
