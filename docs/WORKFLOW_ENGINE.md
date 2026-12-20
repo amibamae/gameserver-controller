@@ -76,6 +76,16 @@ operation for reconciliation. `Resume` requires an injected authorizer for the
 exact persisted operation and resumes through reconciliation, never by
 directly replaying an uncertain action.
 
+The controller's authorizer, `RecordedResumeAuthorizer`, accepts only a held
+`server.provision` for which an operator recorded a decision about that exact
+hold. `controller-setup recovery` records it while the controller is stopped,
+and `StartRunner` applies it before the first scan. A decision may name the
+execution that an interrupted bootstrap delivery or restore started. Provision
+reconciliation then inspects that execution, and completes the step only if
+the inspection matches the recorded target and input. A name that is not
+confirmed is never written to the step. [Recovering a held
+provision](HELD_PROVISION_RECOVERY.md) lists each hold and its safe exit.
+
 A read-only call that fails because the controller is stopping normally fails
 its step. A definition that implements `InterruptedReadRetrier` can keep the
 step instead: the engine writes nothing, so the step stays `running` as after a
