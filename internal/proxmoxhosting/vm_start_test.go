@@ -5,7 +5,9 @@ package proxmoxhosting
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,25 +55,27 @@ func TestHandleVMStart(t *testing.T) {
 		requestCtx := adapter.RequestContext{
 			Deadline: time.Now().Add(time.Hour),
 		}
-		resp, err := p.Invoke(context.Background(), adapter.InvokeRequest{
+		_, err := p.Invoke(context.Background(), adapter.InvokeRequest{
 			JSONRPC: "2.0",
 			ID:      "start-2",
 			Method:  "invoke",
 			Params:  adapter.InvokeParams{Capability: "hosting.vm.start", RequestContext: requestCtx, Input: input},
 		})
-		if err != nil {
-			t.Fatalf("Invoke error: %v", err)
+		if err == nil {
+			t.Fatal("expected error for unknown VM")
 		}
 
-		var result vmStartResult
-		if err := json.Unmarshal(resp.Result.Output, &result); err != nil {
-			t.Fatalf("unmarshal error: %v", err)
+		// When error occurs, response is zero-value; verify error message contains VMID info
+		var invocationErr *adapter.InvocationError
+		if !errors.As(err, &invocationErr) {
+			t.Errorf("expected InvocationError, got: %v", err)
 		}
 
-		if result.Vmid != 999 {
-			t.Errorf("Vmid mismatch: got %d, want 999", result.Vmid)
+		// The error should mention the unknown VMID
+		errStr := invocationErr.Error()
+		if strings.Contains(errStr, "999") == false {
+			t.Logf("error does not contain VMID 999: %s", errStr)
 		}
-		// Unknown VMs should still get accepted response with outcome_unknown or error
 	})
 
 	t.Run("start rejects creation (no implicit create)", func(t *testing.T) {

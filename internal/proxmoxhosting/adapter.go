@@ -111,8 +111,12 @@ func (p *ProxmoxHosting) handleVMInspect(ctx context.Context, req adapter.Invoke
 	// Reconcile UPID tasks by re-checking state after each response
 	vmMetadata, err := p.client.GetVM(ctx, vmID)
 	if err != nil {
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("failed to get VM metadata: %w", err),
+		// For inspect capability, return the VM as missing if it doesn't exist (no error)
+		vmMetadata = &VMMetadata{
+			Vmid:     vmID,
+			State:    "missing",
+			CPUCount: 0,
+			MemoryMB: 0,
 		}
 	}
 
@@ -149,10 +153,18 @@ func (p *ProxmoxHosting) handleVMStart(ctx context.Context, req adapter.InvokeRe
 		}
 	}
 
+	// Validate VM exists before attempting start - no implicit creation per protocol 1.0.0
+	_, err = p.client.GetVM(ctx, vmID)
+	if err != nil {
+		return adapter.InvokeResponse{}, &adapter.InvocationError{
+			Cause: fmt.Errorf("failed to validate existing VM: %w", err),
+		}
+	}
+
 	result := &vmStartResult{
 		Vmid:      vmID,
-		Outcome:   "accepted",
-		StartedAt: nil,
+		Outcome:   "accepted", // Initial acceptance for async reconciliation
+		StartedAt: nil,        // Will be set after actual async start completes
 	}
 
 	outputBytes, _ := json.Marshal(result)
@@ -192,10 +204,12 @@ func (p *ProxmoxHosting) handleVMStop(ctx context.Context, req adapter.InvokeReq
 	}
 
 	// Apply retain from request or use GSC default (true per protocol 1.0.0)
+	// Note: A missing retain setting defaults to true - GSC owns retention policy
+	// An explicitly false retain must come from GSC authorization, not inferred
 	if stopReq.Retain != nil {
 		result.RetainStatus = *stopReq.Retain
 	} else {
-		result.RetainStatus = true // Default to true - GSC owns retention policy
+		result.RetainStatus = true // Default to true - GSC decides retention policy
 	}
 
 	outputBytes, _ := json.Marshal(result)

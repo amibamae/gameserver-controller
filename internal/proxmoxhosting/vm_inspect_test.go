@@ -19,6 +19,9 @@ func TestHandleVMInspect(t *testing.T) {
 	}
 
 	t.Run("inspect by exact VMID", func(t *testing.T) {
+		client.AddExistingVM(100)
+		defer client.RemoveExistingVM(100)
+
 		input, _ := json.Marshal(map[string]string{"type": "vmid:100"})
 		requestCtx := adapter.RequestContext{
 			Deadline: time.Now().Add(time.Hour),
