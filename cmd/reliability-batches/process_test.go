@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +17,13 @@ import (
 )
 
 // processMode makes TestLifecycleReliability below act as a trial process.
-const processMode = "RELIABILITY_BATCHES_TEST_PROCESS"
+const (
+	processMode = "RELIABILITY_BATCHES_TEST_PROCESS"
+	// hangUntil names a file that ends the hang mode, and runnerLock the
+	// lock that TestHelperRunner takes.
+	hangUntil  = "RELIABILITY_BATCHES_TEST_RELEASE"
+	runnerLock = "RELIABILITY_BATCHES_TEST_LOCK"
+)
 
 // TestLifecycleReliability has the name trialProcess runs, so this test
 // binary can stand in for the trials' one. It does nothing in a normal run.
@@ -32,7 +39,12 @@ func TestLifecycleReliability(t *testing.T) {
 		os.Exit(2)
 	case "hang":
 		fmt.Println("hanging")
-		time.Sleep(time.Minute)
+		for range 1200 {
+			if _, err := os.Stat(os.Getenv(hangUntil)); err == nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
 }
 
@@ -57,8 +69,11 @@ func openLock(t *testing.T) (string, *os.File) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Some tests close it earlier, so a second close may fail.
-	t.Cleanup(func() { _ = lock.Close() })
+	t.Cleanup(func() {
+		if err := lock.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return path, lock
 }
 
@@ -75,8 +90,8 @@ func TestTrialProcessRunsTheTrials(t *testing.T) {
 func TestTrialProcessReportsACrash(t *testing.T) {
 	_, lock := openLock(t)
 	err := startTrialProcess(t, t.Context(), "crash", filepath.Join(t.TempDir(), "log"), lock)
-	if exitCode(err) != 2 {
-		t.Fatalf("error = %v, want exit code 2", err)
+	if !exitedItself(err, runtime.GOOS) {
+		t.Fatalf("error = %v, want a crash", err)
 	}
 	// An interrupt that arrives as well does not excuse the crash.
 	interruptedRun, interrupt := context.WithCancel(t.Context())
@@ -95,38 +110,77 @@ func TestTrialProcessThatCannotRunDidNotStart(t *testing.T) {
 	}
 }
 
-// A trial process keeps the directory in use when its runner is gone, and an
-// interrupt stops it.
-func TestTrialProcessHoldsTheLockUntilItEnds(t *testing.T) {
-	path, lock := openLock(t)
-	if _, err := lockFile(path); !errors.Is(err, errInUse) {
-		t.Fatalf("second lock = %v, want %v", err, errInUse)
-	}
+// An interrupt must reach the process and end it.
+func TestTrialProcessStopsOnAnInterrupt(t *testing.T) {
+	_, lock := openLock(t)
 	log := filepath.Join(t.TempDir(), "log")
 	ctx, interrupt := context.WithCancel(t.Context())
-	checked := make(chan error, 1)
 	go func() {
-		defer interrupt()
 		waitForText(ctx, log, "hanging")
-		// As if the runner had been killed: only the child has the lock.
-		closeErr := lock.Close()
-		_, err := lockFile(path)
-		checked <- errors.Join(closeErr, err)
+		interrupt()
 	}()
 	started := time.Now()
-	if err := startTrialProcess(t, ctx, "hang", log, lock); err == nil || time.Since(started) > 30*time.Second {
+	err := startTrialProcess(t, ctx, "hang", log, lock)
+	if err == nil || time.Since(started) > 30*time.Second {
 		t.Fatalf("interrupted process ended with %v after %s", err, time.Since(started))
 	}
-	if err := <-checked; !errors.Is(err, errInUse) {
-		t.Fatalf("lock while the orphan runs = %v, want %v", err, errInUse)
+	if exitedItself(err, runtime.GOOS) {
+		t.Fatalf("a killed process (%v) was taken for a crashed one", err)
+	}
+}
+
+// TestHelperRunner is a runner process that the test below kills: it holds
+// the lock named in its environment while trials hang.
+func TestHelperRunner(t *testing.T) {
+	path := os.Getenv(runnerLock)
+	if path == "" {
+		return
+	}
+	lock, err := lockFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = trialProcess(os.Args[0], time.Minute, lock)(t.Context(), append(os.Environ(), processMode+"=hang"), path+".log")
+	t.Fatalf("the test did not kill this runner: %v", err)
+}
+
+// Trials that outlive a killed runner keep the directory in use.
+func TestLockIsHeldByTheTrialsOfAKilledRunner(t *testing.T) {
+	directory := t.TempDir()
+	path, release := filepath.Join(directory, "lock"), filepath.Join(directory, "release")
+	if err := os.MkdirAll(filepath.Join(directory, trialsPackage), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	killed := exec.CommandContext(t.Context(), binary, "-test.run=^TestHelperRunner$")
+	killed.Dir = directory
+	killed.Env = append(os.Environ(), runnerLock+"="+path, hangUntil+"="+release)
+	if err := killed.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitForText(t.Context(), path+".log", "hanging")
+	if err := killed.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := killed.Wait(); err == nil {
+		t.Fatal("the runner ended before it was killed")
+	}
+	if _, err := lockFile(path); !errors.Is(err, errInUse) {
+		t.Fatalf("lock while the trials still run = %v, want %v", err, errInUse)
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	freed, err := lockFile(path)
-	for wait := 0; errors.Is(err, errInUse) && wait < 100; wait++ {
+	for wait := 0; errors.Is(err, errInUse) && wait < 200; wait++ {
 		time.Sleep(50 * time.Millisecond)
 		freed, err = lockFile(path)
 	}
 	if err != nil {
-		t.Fatalf("lock after the orphan ended: %v", err)
+		t.Fatalf("lock after the trials ended: %v", err)
 	}
 	if err := freed.Close(); err != nil {
 		t.Fatal(err)
@@ -161,6 +215,28 @@ func TestOutsideRepositoryRefusesADirectoryInTheWorkingTree(t *testing.T) {
 	wantError(t, outsideRepository(t.Context(), "reports"), "-dir must be outside the repository")
 	wantError(t, outsideRepository(t.Context(), "."), "-dir must be outside the repository")
 	wantError(t, outsideRepository(t.Context(), t.TempDir()), "")
+}
+
+func TestBuildCleanRefusesACheckoutThatChangesDuringTheBuild(t *testing.T) {
+	enterRepository(t)
+	before, err := cleanRevision(t.Context())
+	wantError(t, err, "")
+	revision, digest, err := buildClean(t.Context(), func() (string, error) { return "digest", nil })
+	if err != nil || revision != before || digest != "digest" {
+		t.Fatalf("clean build = %q, %q, %v", revision, digest, err)
+	}
+	_, _, err = buildClean(t.Context(), func() (string, error) { return "", errors.New("no compiler") })
+	wantError(t, err, "no compiler")
+	_, _, err = buildClean(t.Context(), func() (string, error) {
+		writeSource(t, "new.go", "package x\n")
+		commitAll(t)
+		return "digest", nil
+	})
+	after, revisionErr := cleanRevision(t.Context())
+	wantError(t, revisionErr, "")
+	wantError(t, err, "the checkout moved from "+before+" to "+after+" during the build; start again")
+	_, _, err = buildClean(t.Context(), func() (string, error) { return "digest", os.WriteFile("late.go", nil, 0o600) })
+	wantError(t, err, `after the build: the working tree has 1 local changes, such as "?? late.go"; commit or remove them first`)
 }
 
 // tinyTrials is a trials package that writes the smallest valid report.
@@ -223,6 +299,10 @@ func TestRunBuildsAndRunsTheTrialsOfACleanCheckout(t *testing.T) {
 	dir = "reports"
 	wantFailure(t, command, "-dir must be outside the repository")
 	dir = kept
+	// Same commit, another build.
+	t.Setenv("GOFLAGS", "")
+	wantFailure(t, command, "-dir holds a run with test binary ")
+	t.Setenv("GOFLAGS", "-trimpath")
 	lock, err := lockFile(filepath.Join(dir, "lock"))
 	if err != nil {
 		t.Fatal(err)
@@ -352,7 +432,7 @@ func TestAvailableMemory(t *testing.T) {
 	if _, ok := availableMemory(path + ".missing"); ok {
 		t.Fatal("a missing file reported memory")
 	}
-	if got := memoryUse(5*1024, 2*1024); got != ", up to 3 MB more host memory in use" {
+	if got := memoryUse([]int{5 * 1024, 2 * 1024, 4 * 1024}); got != ", up to 3 MB more host memory in use" {
 		t.Fatalf("memory use = %q", got)
 	}
 }

@@ -191,6 +191,33 @@ func TestReliabilityRecorderWritesEachTrialAsItEnds(t *testing.T) {
 	}
 }
 
+// A trial that failed and then hangs is never classified, so its failure
+// must be in the report before that.
+func TestReliabilityTrialReportsAViolationWhileItRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+	recorder := &reliabilityRecorder{path: path, started: time.Now(),
+		report: newReliabilityReport(reliabilityConfig{Trials: 2, scenarios: []string{"a"}})}
+	if err := recorder.begin(1); err != nil {
+		t.Fatal(err)
+	}
+	trial := &wakeTrial{t: t, record: &trialRecord{Index: 1, Scenario: "a"}, failing: func() {
+		if err := recorder.failing(1); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	trial.note("one_instance_per_wake")
+	trial.note("no_unauthorized_destroy")
+	if got := readReliabilityReport(t, path); !slices.Equal(got.Failing, []int{1}) || !slices.Equal(got.Unfinished, []int{1}) {
+		t.Fatalf("failing %v, unfinished %v; want trial 1 in both", got.Failing, got.Unfinished)
+	}
+	if err := recorder.end(trialRecord{Index: 1, Scenario: "a", Outcome: outcomeFailed}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readReliabilityReport(t, path); len(got.Failing) != 0 || got.Totals.Failed != 1 {
+		t.Fatalf("failing %v, failed %d; want none and 1", got.Failing, got.Totals.Failed)
+	}
+}
+
 func TestReliabilityRecorderReportsAFailedWrite(t *testing.T) {
 	recorder := &reliabilityRecorder{path: filepath.Join(t.TempDir(), "missing", "report.json"), started: time.Now(),
 		report: newReliabilityReport(reliabilityConfig{Trials: 1, scenarios: []string{"a"}})}

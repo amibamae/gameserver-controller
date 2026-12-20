@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,7 +21,7 @@ func watchMemory() func() string {
 	if !ok {
 		return func() string { return "" }
 	}
-	lowest := before
+	readings := []int{before}
 	done := make(chan struct{})
 	var group sync.WaitGroup
 	group.Go(func() {
@@ -32,7 +33,7 @@ func watchMemory() func() string {
 				return
 			case <-ticker.C:
 				if now, ok := availableMemory("/proc/meminfo"); ok {
-					lowest = min(lowest, now)
+					readings = append(readings, now)
 				}
 			}
 		}
@@ -40,13 +41,14 @@ func watchMemory() func() string {
 	return func() string {
 		close(done)
 		group.Wait()
-		return memoryUse(before, lowest)
+		return memoryUse(readings)
 	}
 }
 
-// memoryUse describes the drop between two MemAvailable readings in kB.
-func memoryUse(before, lowest int) string {
-	return fmt.Sprintf(", up to %d MB more host memory in use", (before-lowest)/1024)
+// memoryUse describes the largest drop from the first of some MemAvailable
+// readings in kB.
+func memoryUse(readings []int) string {
+	return fmt.Sprintf(", up to %d MB more host memory in use", (readings[0]-slices.Min(readings))/1024)
 }
 
 // availableMemory reads MemAvailable in kB.

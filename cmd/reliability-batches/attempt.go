@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -48,13 +50,13 @@ func (a attempt) endedEarly() bool {
 
 // howEnded classifies a test process that the runner saw end. A failed trial
 // fails the process too. A process that fails without one crashed, even if
-// an interrupt arrived as well.
+// an interrupt arrived as well. An interrupt kills the process.
 func (a attempt) howEnded(ctx context.Context, processErr error) string {
-	failedTrials := a.report.Totals.Failed > 0
+	failedTrials := a.report.failed() > 0
 	if a.report.complete() && (processErr == nil || failedTrials) {
 		return endFinished
 	}
-	crash := !failedTrials && (a.crashed || exitCode(processErr) == 2)
+	crash := !failedTrials && (a.crashed || exitedItself(processErr, runtime.GOOS))
 	if !crash && interrupted(ctx) {
 		return endInterrupted
 	}
@@ -64,14 +66,18 @@ func (a attempt) howEnded(ctx context.Context, processErr error) string {
 	return fmt.Sprintf("%d of %d trials attempted, test process: %v", a.report.Attempted, a.report.Planned, processErr)
 }
 
-// exitCode is the code a process ended with, or -1 if it has none. Go
-// crashes exit with 2; a killed process has no code on Unix and 1 on
-// Windows.
-func exitCode(err error) int {
-	if exit := new(exec.ExitError); errors.As(err, &exit) {
-		return exit.ExitCode()
+// exitedItself reports whether a failed process ended on its own instead of
+// being killed. A killed process has no exit code on Unix. On Windows it has
+// code 1, like failed tests, so only the code 2 of a Go crash tells.
+func exitedItself(err error, system string) bool {
+	exit := new(exec.ExitError)
+	if !errors.As(err, &exit) {
+		return false
 	}
-	return -1
+	if system == "windows" {
+		return exit.ExitCode() == 2
+	}
+	return exit.ExitCode() > 0
 }
 
 func interrupted(ctx context.Context) bool {
@@ -120,8 +126,11 @@ func (r runner) loadAttempt(b batch, number int) (attempt, error) {
 	if a.ending, err = readEnding(path + endingSuffix); err != nil {
 		return attempt{}, err
 	}
-	if a.ending == endUnknown && a.crashed && a.report.Totals.Failed == 0 {
+	switch {
+	case a.ending == endUnknown && a.crashed && a.report.failed() == 0:
 		a.ending = "its ending was not recorded, and its log shows a crash"
+	case a.ending == endFinished && !a.report.complete():
+		a.ending = "it finished, but its report is missing or incomplete"
 	}
 	return a, nil
 }
@@ -140,21 +149,28 @@ func readEnding(path string) (string, error) {
 	return "its ending file is empty", nil
 }
 
-// logShowsCrash looks for the lines Go prints when a test binary crashes,
-// times out or fails. The log of a healthy process that was killed has none.
+// crashSign matches what Go prints when a test binary panics, times out, dies
+// by a signal or fails. A panic message can follow other text on its line,
+// but the goroutine dump after it starts a new one. Trial output is indented.
+var crashSign = regexp.MustCompile(`(?m)^(panic: |fatal error: |SIG[A-Z]+: |goroutine \d+ .*\[.+\]:\r?$|--- FAIL: |FAIL(\t|\r?$))`)
+
+// logShowsCrash looks for a crash in an attempt's log. The log of a healthy
+// process that was killed shows none.
 func logShowsCrash(path string) (bool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, fmt.Errorf("read an attempt's log: %w", err)
 	}
-	for line := range strings.Lines(string(data)) {
-		for _, sign := range []string{"panic: ", "fatal error: ", "--- FAIL", "FAIL"} {
-			if strings.HasPrefix(line, sign) {
-				return true, nil
-			}
-		}
+	return crashSign.Match(data), nil
+}
+
+// syncFile makes a file that another process wrote survive a power loss.
+func syncFile(path string) error {
+	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
 	}
-	return false, nil
+	return errors.Join(file.Sync(), file.Close())
 }
 
 func anyExists(paths ...string) (bool, error) {

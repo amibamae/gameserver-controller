@@ -27,6 +27,7 @@ type report struct {
 	Attempted     int               `json:"attempted"`
 	NotAttempted  int               `json:"not_attempted"`
 	Unfinished    []int             `json:"unfinished_trials"`
+	Failing       []int             `json:"failing_trials"`
 	TrialsPerMin  float64           `json:"run_trials_per_minute"`
 	Totals        counts            `json:"totals"`
 	Scenarios     map[string]counts `json:"scenarios"`
@@ -125,6 +126,12 @@ func (r report) matches(revision string, seed uint64, b batch) error {
 	return nil
 }
 
+// failed counts the trials that failed, also the ones that were cut off
+// after they had failed.
+func (r report) failed() int {
+	return r.Totals.Failed + len(r.Failing)
+}
+
 // complete reports whether every planned trial ran. A skipped trial did not.
 func (r report) complete() bool {
 	return r.Attempted == r.Planned && r.NotAttempted == 0 && r.Totals.Skipped == 0
@@ -150,6 +157,7 @@ type summary struct {
 	scenarios  map[string]counts
 	violations map[string]int
 	failures   []failure
+	cutOff     []int
 	extras     []attempt
 }
 
@@ -184,11 +192,12 @@ func (s *summary) addFindings(a attempt) {
 		s.violations[invariant] += count
 	}
 	s.failures = append(s.failures, a.report.Failures...)
+	s.cutOff = append(s.cutOff, a.report.Failing...)
 }
 
 // problem is why the run is not a pass, or nil.
 func (s summary) problem() error {
-	failed := s.totals.Failed + s.extra.Failed
+	failed := s.totals.Failed + s.extra.Failed + len(s.cutOff)
 	var violations int
 	for _, count := range s.violations {
 		violations += count
@@ -213,10 +222,13 @@ func (r runner) print(attempts []attempt) summary {
 	fmt.Fprintf(r.out, "planned %d, not attempted %d\n", s.planned, s.planned-s.totals.Attempted)
 	for _, a := range s.extras {
 		fmt.Fprintf(r.out, "extra attempt, not in the total: batch %d attempt %d, ending %s, attempted %d, failed %d, cut off while running %d %v\n",
-			a.batch.First, a.number, cmp.Or(a.ending, "unknown"), a.report.Attempted, a.report.Totals.Failed, len(a.report.Unfinished), a.report.Unfinished)
+			a.batch.First, a.number, cmp.Or(a.ending, "unknown"), a.report.Attempted, a.report.failed(), len(a.report.Unfinished), a.report.Unfinished)
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.violations)) {
 		fmt.Fprintf(r.out, "invariant violated: %s x%d\n", name, s.violations[name])
+	}
+	for _, index := range s.cutOff {
+		fmt.Fprintf(r.out, "failed trial %d was cut off before its result; see its batch log\n", index)
 	}
 	for _, f := range s.failures[:min(len(s.failures), printedFailures)] {
 		fmt.Fprintf(r.out, "failed trial %d (%s): %s\n", f.Trial, f.Scenario, f.Repro)

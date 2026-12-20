@@ -24,7 +24,7 @@ const (
 var (
 	// errNotStarted marks a batch whose test process never ran.
 	errNotStarted = errors.New("the trials did not start")
-	errInUse      = errors.New("-dir is in use by another run, or by trials that a killed run left behind; wait until they end")
+	errInUse      = errors.New("-dir is in use by another run, or by trials or scripted adapters that a stopped run left behind; wait until they end")
 )
 
 // environment replaces every harness setting of the caller, so a scenario
@@ -59,7 +59,7 @@ func trialProcess(binary string, timeout time.Duration, lock *os.File) func(cont
 			return fmt.Errorf("%w: create the batch log: %w", errNotStarted, err)
 		}
 		defer func() { err = errors.Join(err, log.Close()) }()
-		command := exec.CommandContext(ctx, binary, "-test.run=^TestLifecycleReliability$", "-test.count=1",
+		command := exec.CommandContext(ctx, binary, "-test.run=^TestLifecycleReliability$", "-test.count=1", "-test.v",
 			"-test.timeout="+timeout.String())
 		command.Dir, command.Env, command.Stdout, command.Stderr = filepath.FromSlash(trialsPackage), env, log, log
 		shareLock(command, lock)
@@ -68,6 +68,27 @@ func trialProcess(binary string, timeout time.Duration, lock *os.File) func(cont
 		}
 		return command.Wait()
 	}
+}
+
+// buildClean runs build on a checkout without local changes and returns the
+// commit it was built from and the binary's digest. A checkout that changed
+// during the build is refused, because the commit would be a guess.
+func buildClean(ctx context.Context, build func() (string, error)) (revision, digest string, err error) {
+	revision, err = cleanRevision(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if digest, err = build(); err != nil {
+		return "", "", err
+	}
+	after, err := cleanRevision(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("after the build: %w", err)
+	}
+	if after != revision {
+		return "", "", fmt.Errorf("the checkout moved from %s to %s during the build; start again", revision, after)
+	}
+	return revision, digest, nil
 }
 
 // buildTrials builds the trials' test binary and returns its digest.
@@ -105,9 +126,9 @@ func outsideRepository(ctx context.Context, dir string) error {
 		return err
 	}
 	root, rootErr := filepath.EvalSymlinks(filepath.FromSlash(root))
+	dir, absErr := filepath.Abs(dir) // first, so links above the current directory are resolved too
 	dir, dirErr := filepath.EvalSymlinks(dir)
-	dir, absErr := filepath.Abs(dir)
-	if err := errors.Join(rootErr, dirErr, absErr); err != nil {
+	if err := errors.Join(rootErr, absErr, dirErr); err != nil {
 		return fmt.Errorf("resolve -dir: %w", err)
 	}
 	// Rel fails for another drive, which is outside too.

@@ -2,12 +2,19 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // killedRunner leaves batch 0 as a runner that was killed would: a report
@@ -67,6 +74,7 @@ func TestRunFailsForGoodOnAnUnrecordedCrash(t *testing.T) {
 	const failed = "batch 0 attempt 1 ended early: %s; this run has failed, see its log and start a new run in another -dir"
 	for name, log := range map[string]string{
 		"panic": "panic: boom\n", "fatal error": "x\nfatal error: out of memory\n", "failed test": "--- FAIL: TestLifecycleReliability\n", "exit": "FAIL\n",
+		"signal": "SIGQUIT: quit\n", "panic after text": "unfinished panic: boom\n\ngoroutine 7 [running]:\n", "windows line end": "FAIL\r\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := &fakeTrials{}
@@ -86,6 +94,120 @@ func TestRunFailsForGoodOnAnUnrecordedCrash(t *testing.T) {
 		wantError(t, r.run(t.Context()), fmt.Sprintf(failed, "its ending file is empty"))
 		wantStarts(t, fake)
 	})
+}
+
+func TestLogShowsCrashIgnoresHarmlessLines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log")
+	wantCrash := func(want bool) {
+		t.Helper()
+		if got, err := logShowsCrash(path); err != nil || got != want {
+			t.Fatalf("crash = %t, %v; want %t", got, err, want)
+		}
+	}
+	wantCrash(false) // no log
+	if err := os.WriteFile(path, []byte("FAILOVER done\n=== RUN   T\n    x_test.go:1: panic: quoted\nthe goroutine 7 [running]:\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantCrash(false)
+}
+
+// A trial that failed and then hung has no result, but it did fail.
+func TestRunFailsOnATrialThatFailedBeforeItWasCutOff(t *testing.T) {
+	fake := &fakeTrials{}
+	r, out := newTestRunner(t, 10, fake)
+	left := fakeReport(0, 10)
+	stopAfter(&left, 4)
+	left.Unfinished, left.Failing = []int{4, 5}, []int{5}
+	killedRunner(t, r, left, "--- FAIL: x\n")
+	wantError(t, r.run(t.Context()), "1 trials failed, with 0 invariant violations")
+	wantStarts(t, fake, "0+10")
+	wantOutput(t, out, "attempted 4, failed 1, cut off while running 2 [4 5]\n", "failed trial 5 was cut off before its result; see its batch log\n")
+}
+
+// After a power loss the ending can survive without its report. Running the
+// batch again could turn a lost failure into a pass.
+func TestRunFailsWhenAFinishedAttemptHasNoCompleteReport(t *testing.T) {
+	for name, lose := range map[string]func(string) error{
+		"missing": os.Remove,
+		"partial": func(path string) error {
+			left := fakeReport(0, 10)
+			stopAfter(&left, 4)
+			data, err := json.Marshal(left)
+			return errors.Join(err, os.WriteFile(path, data, 0o600))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeTrials{}
+			r, _ := newTestRunner(t, 10, fake)
+			wantError(t, r.run(t.Context()), "")
+			if err := lose(r.path(batch{0, 10}, 1) + ".json"); err != nil {
+				t.Fatal(err)
+			}
+			wantError(t, r.run(t.Context()), "batch 0 attempt 1 ended early: it finished, but its report is missing or incomplete; this run has failed, see its log and start a new run in another -dir")
+			wantStarts(t, fake, "0+10")
+		})
+	}
+}
+
+// A process can end by an interrupt just before the runner hears of it.
+func TestHowEndedWaitsForALateInterrupt(t *testing.T) {
+	ctx, interrupt := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer interrupt()
+	a := attempt{report: report{Planned: 10, NotAttempted: 10}}
+	if got := a.howEnded(ctx, errors.New("signal: interrupt")); got != endInterrupted {
+		t.Fatalf("ending = %q, want %q", got, endInterrupted)
+	}
+}
+
+func TestExitedItselfTellsACrashFromAKill(t *testing.T) {
+	code := func(n string) error {
+		command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHelperExit$")
+		command.Env = append(os.Environ(), exitWith+"="+n)
+		return command.Run()
+	}
+	for _, test := range []struct {
+		code, system string
+		want         bool
+	}{{"1", "linux", true}, {"2", "linux", true}, {"1", "windows", false}, {"2", "windows", true}} {
+		if got := exitedItself(code(test.code), test.system); got != test.want {
+			t.Errorf("exit code %s on %s: exited itself = %t, want %t", test.code, test.system, got, test.want)
+		}
+	}
+	if exitedItself(errors.New("no process"), "linux") {
+		t.Error("an error without a process passed for an exit")
+	}
+}
+
+const exitWith = "RELIABILITY_BATCHES_TEST_EXIT"
+
+// TestHelperExit is the process of the test above.
+func TestHelperExit(t *testing.T) {
+	value := os.Getenv(exitWith)
+	if value == "" {
+		return
+	}
+	code, err := strconv.Atoi(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(code)
+}
+
+// nohup ignores SIGHUP; the run must not undo that.
+func TestStopSignalsKeepsWhatTheCallerIgnores(t *testing.T) {
+	// Notify undoes an ignore, also one that this test run inherited.
+	caught := make(chan os.Signal, 1)
+	notify := func() { signal.Notify(caught, os.Interrupt, syscall.SIGHUP) }
+	notify()
+	defer signal.Stop(caught)
+	if got, want := stopSignals(), []os.Signal{syscall.SIGTERM, os.Interrupt, syscall.SIGHUP}; !slices.Equal(got, want) {
+		t.Fatalf("stop signals = %v, want %v", got, want)
+	}
+	signal.Ignore(syscall.SIGHUP)
+	defer notify()
+	if got, want := stopSignals(), []os.Signal{syscall.SIGTERM, os.Interrupt}; !slices.Equal(got, want) {
+		t.Fatalf("stop signals with an ignored SIGHUP = %v, want %v", got, want)
+	}
 }
 
 // An interrupt does not excuse a process whose log shows a crash.

@@ -112,7 +112,8 @@ trials two minutes before `-timeout`, so give even a one-trial reproduction
 more than that (the default of 10m is enough). Trials that never started are reported
 as not attempted, and the test then fails as an incomplete run. The report is
 written whenever a trial starts or ends, so a killed run keeps every finished
-trial and lists the ones it cut off under `unfinished_trials`. Each trial uses its own temporary directory, removed when
+trial and lists the ones it cut off under `unfinished_trials`, and under
+`failing_trials` too if they had already failed. Each trial uses its own temporary directory, removed when
 it ends.
 
 Choose one scenario with `GSC_RELIABILITY_SCENARIO`, not with a subtest
@@ -170,13 +171,20 @@ listed as an extra attempt with the ending `unknown`. If its log shows a
 crash, the run has failed for good. If a full disk kept both the ending and
 the log from being written, a crash can look like a killed runner, so check
 the free space and read the log of every `unknown` attempt. Its trial
-process may still run for a while; the directory stays in use, and a resume is
-refused, until it ends. Any interruption can leave `Test*` directories in the
+process and scripted adapters may still run for a while; the directory stays in
+use, and a resume is refused, until they end. Any interruption can leave `Test*` directories in the
 temporary directory.
 
 A trial that is running when the run is interrupted has no result. It is
-listed as cut off, not as a failure, and runs again with its batch. If the
-same trial is cut off more than once, run it alone before trusting the result.
+listed as cut off and runs again with its batch. If it had already broken an
+invariant or failed its scenario, it counts as a failed trial. A failure only
+in its cleanup, such as a controller that does not close, is not counted: the
+batch log names it. If the same trial is cut off more than once, run it alone
+before trusting the result.
+
+Start a run of many hours so that it survives a dropped SSH connection, for
+example under `nohup` or in `tmux`. Otherwise the hangup interrupts it, and you
+have to resume it.
 
 The commit in the reports does not cover build settings such as
 `GOFLAGS=-overlay`. The command prints a warning when `GOFLAGS` is set.

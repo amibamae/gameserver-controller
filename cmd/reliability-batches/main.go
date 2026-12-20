@@ -29,7 +29,7 @@ import (
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals()...)
 	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
@@ -63,10 +63,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // runBatches builds the trials once, so every batch of this invocation runs
 // the same binary.
 func runBatches(ctx context.Context, opts options, stdout io.Writer) (err error) {
-	revision, err := cleanRevision(ctx)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(opts.Dir, 0o750); err != nil {
 		return fmt.Errorf("create the report directory: %w", err)
 	}
@@ -88,7 +84,7 @@ func runBatches(ctx context.Context, opts options, stdout io.Writer) (err error)
 	if runtime.GOOS == "windows" {
 		binary += ".exe" // the controller refuses other names as adapter executables
 	}
-	digest, err := buildTrials(ctx, binary)
+	revision, digest, err := buildClean(ctx, func() (string, error) { return buildTrials(ctx, binary) })
 	if err != nil {
 		return err
 	}
@@ -98,6 +94,19 @@ func runBatches(ctx context.Context, opts options, stdout io.Writer) (err error)
 	r := runner{options: opts, revision: revision, binary: digest, out: stdout,
 		start: trialProcess(binary, opts.Duration+timeoutMargin, lock)}
 	return r.run(ctx)
+}
+
+// stopSignals are the signals that interrupt the run. One that the caller
+// ignores stays ignored, as SIGHUP is under nohup, so that a dropped SSH
+// connection does not stop a run of many hours.
+func stopSignals() []os.Signal {
+	signals := []os.Signal{syscall.SIGTERM}
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGHUP} {
+		if !signal.Ignored(s) {
+			signals = append(signals, s)
+		}
+	}
+	return signals
 }
 
 // warnOfBuildFlags names a setting that can change the source or the build

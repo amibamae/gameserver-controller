@@ -93,13 +93,24 @@ func (r reliabilityRun) trial(t *testing.T, index int) {
 	}
 	name, random := r.config.trial(index)
 	record := &trialRecord{Index: index, Scenario: name}
-	trial := &wakeTrial{t: t, record: record, random: random, round: index / len(r.config.scenarios)}
+	failing := func() {
+		if err := r.recorder.failing(index); err != nil {
+			t.Error(err)
+		}
+	}
+	trial := &wakeTrial{t: t, record: record, random: random, round: index / len(r.config.scenarios), failing: failing}
 	t.Cleanup(func() {
 		trial.classify()
 		if err := r.recorder.end(*record); err != nil {
 			t.Error(err)
 		}
 	})
+	defer func() {
+		// Before the cleanup, which can hang after the failure.
+		if t.Failed() {
+			failing()
+		}
+	}()
 	defer trial.checkInvariants()
 	reliabilityScenario(name).run(trial)
 }

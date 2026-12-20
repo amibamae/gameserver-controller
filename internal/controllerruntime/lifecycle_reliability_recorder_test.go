@@ -22,10 +22,22 @@ func (r *reliabilityRecorder) begin(index int) error {
 	return r.update(func() { r.report.Unfinished = append(r.report.Unfinished, index) })
 }
 
+// failing records that trial index has failed although it still runs, so the
+// failure is kept if the trial then hangs or is cut off.
+func (r *reliabilityRecorder) failing(index int) error {
+	return r.update(func() {
+		if !slices.Contains(r.report.Failing, index) {
+			r.report.Failing = append(r.report.Failing, index)
+		}
+	})
+}
+
 // end records the trial's result. Its record must be classified already.
 func (r *reliabilityRecorder) end(record trialRecord) error {
+	ended := func(index int) bool { return index == record.Index }
 	return r.update(func() {
-		r.report.Unfinished = slices.DeleteFunc(r.report.Unfinished, func(index int) bool { return index == record.Index })
+		r.report.Unfinished = slices.DeleteFunc(r.report.Unfinished, ended)
+		r.report.Failing = slices.DeleteFunc(r.report.Failing, ended)
 		r.report.add(record)
 	})
 }

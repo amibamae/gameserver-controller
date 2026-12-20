@@ -140,8 +140,13 @@ func (r runner) runAttempt(ctx context.Context, b batch, number int) (attempt, e
 		return attempt{}, err
 	}
 	fmt.Fprintf(r.out, "  attempted %d of %d, failed %d, %.1f trials/min%s\n",
-		a.report.Attempted, b.Trials, a.report.Totals.Failed, a.report.TrialsPerMin, used)
+		a.report.Attempted, b.Trials, a.report.failed(), a.report.TrialsPerMin, used)
 	a.ending = a.howEnded(ctx, processErr)
+	if a.ending == endFinished {
+		if err := syncFile(path + ".json"); err != nil {
+			return attempt{}, fmt.Errorf("store the report of batch %d attempt %d: %w", b.First, number, err)
+		}
+	}
 	if err := writeDurably(path+endingSuffix, []byte(a.ending+"\n")); err != nil {
 		return attempt{}, fmt.Errorf("record that batch %d attempt %d ended (%s): %w", b.First, number, a.ending, err)
 	}
