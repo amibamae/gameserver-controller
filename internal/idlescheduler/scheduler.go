@@ -227,19 +227,15 @@ func (s *Scheduler) evaluatePolicy(ctx context.Context, server Server, now time.
 		return outcome
 	}
 
-	// If still in decision window, handle billing-aware planning logic.
-	if now.Before(windowEnd) && !now.Before(windowStart) {
+	// If still in decision window (not at or past the end), handle billing-aware planning logic.
+	// At exactly windowEnd, we're outside the window - let ScaleDown return waiting_for_decision_window.
+	if now.Before(windowStart) || (now.After(windowStart) && now.Before(windowEnd)) {
 		return s.plan(ctx, server, now, windowEnd, windowStart, policy)
 	}
 
 	// Outside decision window for billing-aware server - return policy's not-before decision with proper NotBefore.
 	decision := policy.ScaleDown(server.CreatedAt, now, server.Idle.IdleSince, server.IdleShutdown)
-	return Outcome{
-		ServerID:          server.ID,
-		ShutdownRequested: false,
-		Reason:            decision.Reason,
-		NotBefore:         decision.NotBefore,
-	}
+	return outcomeFromPolicy(server.ID, decision)
 }
 
 // plan handles billing-aware planning within the decision window.
