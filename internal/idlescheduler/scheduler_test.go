@@ -72,6 +72,161 @@ func idleServer() Server {
 	}
 }
 
+// TestBillingAwareShutdownInDecisionWindow verifies that a billing-aware server
+// may request shutdown only once per billing increment during the decision window.
+//
+// Requirements:
+//   - Before WindowStart of each hour, no shutdown requests are made.
+//   - During [WindowStart, WindowEnd) of each hour, at most one shutdown request per hour.
+//   - At exactly WindowEnd and beyond, no more requests for that billing increment.
+func TestBillingAwareShutdownInDecisionWindow(t *testing.T) {
+	// First billing hour: 0-60 minutes from creation
+	// Second billing hour: 60-120 minutes from creation
+
+	tests := []struct {
+		name             string
+		nowMinutes       float64
+		billingHour      int // Which billing hour (0-indexed)
+		expectedRequests int // Expected cumulative requests by this time
+	}{
+		{
+			name:             "hour 0, minute 53 - before window",
+			nowMinutes:       53.0,
+			billingHour:      0,
+			expectedRequests: 0,
+		},
+		{
+			name:             "hour 0, minute 58.0 - window start (first request)",
+			nowMinutes:       58.0,
+			billingHour:      0,
+			expectedRequests: 1,
+		},
+		{
+			name:             "hour 0, minute 58.5 - mid window (still one request)",
+			nowMinutes:       58.5,
+			billingHour:      0,
+			expectedRequests: 1,
+		},
+		{
+			name:             "hour 0, minute 59.5 - near window end",
+			nowMinutes:       59.5,
+			billingHour:      0,
+			expectedRequests: 1,
+		},
+		{
+			name:             "hour 0, minute 60.0 - start of next billing hour (no more for hour 0)",
+			nowMinutes:       60.0,
+			billingHour:      1,
+			expectedRequests: 1,
+		},
+		{
+			name:             "hour 1, minute 58.0 - window start of hour 1",
+			nowMinutes:       118.0,
+			billingHour:      1,
+			expectedRequests: 2, // one for each billing hour
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requester := &fakeRequester{}
+			nowTime := created.Add(time.Duration(tt.nowMinutes * float64(time.Minute)))
+			scheduler, err := New(&fakeClock{now: nowTime}, &fakeInventory{servers: []Server{idleServer()}}, requester)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			report := scheduler.Tick(context.Background())
+			outcome := report.Outcomes[0]
+
+			// Verify outcome reason for before-window times
+			if tt.nowMinutes < 58.0 && outcome.ShutdownRequested {
+				t.Fatalf("at minute %v (before window), should not have requested shutdown, got ShutdownRequested=%v", tt.nowMinutes, outcome.ShutdownRequested)
+			}
+
+			// Count how many billing hours have we completed requests for
+			completedHours := requester.count()
+			if completedHours > tt.expectedRequests {
+				t.Fatalf("at minute %v (billing hour %d), requests = %d, want at most %d", tt.nowMinutes, tt.billingHour, requester.count(), tt.expectedRequests)
+			}
+		})
+	}
+}
+
+// TestBillingWindowRespectsBoundaryTimes verifies the exact window boundaries.
+func TestBillingWindowRespectsBoundaryTimes(t *testing.T) {
+	tests := []struct {
+		name          string
+		nowMinutes    float64
+		expectRequest bool
+		reason        string
+	}{
+		{"before decision window", 53, false, "waiting_for_decision_window"},
+		{"exactly at window start", 58.0, true, "in_decision_window"},
+		{"mid window", 58.5, true, "in_decision_window"},
+		{"before window end", 59.5, false, "waiting_for_decision_window"},
+		{"exactly at window end", 60.0, false, "waiting_for_decision_window"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requester := &fakeRequester{}
+			nowTime := created.Add(time.Duration(tt.nowMinutes * float64(time.Minute)))
+			scheduler, err := New(&fakeClock{now: nowTime}, &fakeInventory{servers: []Server{idleServer()}}, requester)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			report := scheduler.Tick(context.Background())
+			outcome := report.Outcomes[0]
+
+			if tt.expectRequest && !outcome.ShutdownRequested {
+				t.Fatalf("expected shutdown request, got reason=%q", outcome.Reason)
+			}
+			if !tt.expectRequest && outcome.ShutdownRequested {
+				t.Fatalf("did not expect shutdown request, got reason=%q", outcome.Reason)
+			}
+		})
+	}
+}
+
+// TestSecondBillingHourVerifiesBoundaryBehavior tests the same behavior in the second billing hour.
+func TestSecondBillingHourRespectsWindowBoundaries(t *testing.T) {
+	tests := []struct {
+		name          string
+		nowMinutes    float64
+		expectRequest bool
+		reason        string
+	}{
+		{"hour 1, before window", 113.0, false, "waiting_for_decision_window"},
+		{"hour 1, at window start", 118.0, true, "in_decision_window"},
+		{"hour 1, mid window", 118.5, true, "in_decision_window"},
+		{"hour 1, before window end", 119.5, false, "waiting_for_decision_window"},
+		{"hour 1, at window end", 120.0, false, "waiting_for_decision_window"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requester := &fakeRequester{}
+			nowTime := created.Add(time.Duration(tt.nowMinutes * float64(time.Minute)))
+			scheduler, err := New(&fakeClock{now: nowTime}, &fakeInventory{servers: []Server{idleServer()}}, requester)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			report := scheduler.Tick(context.Background())
+			outcome := report.Outcomes[0]
+
+			if tt.expectRequest && !outcome.ShutdownRequested {
+				t.Fatalf("expected shutdown request at minute %v, got reason=%q", tt.nowMinutes, outcome.Reason)
+			}
+			if !tt.expectRequest && outcome.ShutdownRequested {
+				t.Fatalf("did not expect shutdown request at minute %v, got reason=%q", tt.nowMinutes, outcome.Reason)
+			}
+		})
+	}
+}
+
 type harness struct {
 	clock     *fakeClock
 	inventory *fakeInventory

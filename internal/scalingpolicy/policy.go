@@ -123,8 +123,7 @@ func parseCost(value string) (int64, error) {
 	return w*1_000_000 + f, nil
 }
 
-// Window returns the decision window that is open at now, or the next one,
-// for a server created at createdAt.
+// Window returns the decision window that is open at now for a server created at createdAt.
 func (p Policy) Window(createdAt, now time.Time) (start, end time.Time) {
 	elapsed := now.Sub(createdAt)
 	if elapsed < 0 {
@@ -133,10 +132,6 @@ func (p Policy) Window(createdAt, now time.Time) (start, end time.Time) {
 	increment := elapsed / p.BillingIncrement
 	start = createdAt.Add(time.Duration(increment)*p.BillingIncrement + p.WindowStart)
 	end = createdAt.Add(time.Duration(increment)*p.BillingIncrement + p.WindowEnd)
-	if !now.Before(end) {
-		start = start.Add(p.BillingIncrement)
-		end = end.Add(p.BillingIncrement)
-	}
 	return start, end
 }
 
@@ -182,7 +177,13 @@ func (p Policy) ScaleDown(createdAt, now, idleSince time.Time, idleShutdown time
 	if p.InWindow(createdAt, now) {
 		return Decision{Allowed: true, Reason: "in_decision_window"}
 	}
-	start, _ := p.Window(createdAt, now)
+	start, end := p.Window(createdAt, now)
+	// If the window has already closed (now >= end), advance to the next billing increment's window start.
+	if !now.Before(end) {
+		increment := 1 + now.Sub(createdAt)/p.BillingIncrement
+		nextStart := createdAt.Add(time.Duration(increment)*p.BillingIncrement + p.WindowStart)
+		return Decision{NotBefore: nextStart, Reason: "waiting_for_decision_window"}
+	}
 	return Decision{NotBefore: start, Reason: "waiting_for_decision_window"}
 }
 

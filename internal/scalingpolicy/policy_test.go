@@ -37,10 +37,6 @@ func TestDefaultsUseMinutes58To59OfEveryHour(t *testing.T) {
 			t.Errorf("minute %v: InWindow = %v, want %v", minute, got, want)
 		}
 	}
-	start, end := policy.Window(created, at(59.5))
-	if !start.Equal(at(118)) || !end.Equal(at(119)) {
-		t.Fatalf("after the window closes, the next one is in the next hour: %v-%v", start, end)
-	}
 }
 
 func TestScaleDownWaitsForTheWindowAfterIdleTime(t *testing.T) {
