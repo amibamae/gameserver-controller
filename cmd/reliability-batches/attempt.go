@@ -126,13 +126,21 @@ func (r runner) loadAttempt(b batch, number int) (attempt, error) {
 	if a.ending, err = readEnding(path + endingSuffix); err != nil {
 		return attempt{}, err
 	}
+	a.ending = a.settledEnding()
+	return a, nil
+}
+
+// settledEnding is how the attempt ended, given its log and report: a crash
+// that no failed trial explains, or a finished run without its full report,
+// is a failure.
+func (a attempt) settledEnding() string {
 	switch {
 	case a.ending == endUnknown && a.crashed && a.report.failed() == 0:
-		a.ending = "its ending was not recorded, and its log shows a crash"
+		return "its ending was not recorded, and its log shows a crash"
 	case a.ending == endFinished && !a.report.complete():
-		a.ending = "it finished, but its report is missing or incomplete"
+		return "it finished, but its report is missing or incomplete"
 	}
-	return a, nil
+	return a.ending
 }
 
 func readEnding(path string) (string, error) {

@@ -152,16 +152,7 @@ func TestLockIsHeldByTheTrialsOfAKilledRunner(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(directory, trialsPackage), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	binary, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	killed := exec.CommandContext(t.Context(), binary, "-test.run=^TestHelperRunner$")
-	killed.Dir = directory
-	killed.Env = append(os.Environ(), runnerLock+"="+path, hangUntil+"="+release)
-	if err := killed.Start(); err != nil {
-		t.Fatal(err)
-	}
+	killed := startHelperRunner(t, directory, runnerLock+"="+path, hangUntil+"="+release)
 	if !waitForText(t.Context(), path+".log", "hanging") {
 		t.Error("the trials did not start")
 	}
@@ -177,17 +168,40 @@ func TestLockIsHeldByTheTrialsOfAKilledRunner(t *testing.T) {
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	freed, err := lockFile(path)
-	for wait := 0; errors.Is(err, errInUse) && wait < 200; wait++ {
-		time.Sleep(50 * time.Millisecond)
-		freed, err = lockFile(path)
-	}
+	freed, err := lockWithin(path, 10*time.Second)
 	if err != nil {
 		t.Fatalf("lock after the trials ended: %v", err)
 	}
 	if err := freed.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// startHelperRunner starts TestHelperRunner in directory with env added.
+func startHelperRunner(t *testing.T, directory string, env ...string) *exec.Cmd {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := exec.CommandContext(t.Context(), binary, "-test.run=^TestHelperRunner$")
+	runner.Dir = directory
+	runner.Env = append(os.Environ(), env...)
+	if err := runner.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return runner
+}
+
+// lockWithin locks path, waiting up to limit while it is in use.
+func lockWithin(path string, limit time.Duration) (*os.File, error) {
+	deadline := time.Now().Add(limit)
+	freed, err := lockFile(path)
+	for errors.Is(err, errInUse) && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		freed, err = lockFile(path)
+	}
+	return freed, err
 }
 
 // waitForText reports whether the file at path contained text in time.

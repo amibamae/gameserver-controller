@@ -3,6 +3,7 @@ package controllerruntime_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -182,9 +183,9 @@ func TestReliabilityRecorderWritesEachTrialAsItEnds(t *testing.T) {
 		}
 	}
 	got := readReliabilityReport(t, path)
-	if got.Totals.Failed != 2 || got.Attempted != 2 || got.NotAttempted != 1 || !slices.Equal(got.Unfinished, []int{0}) {
-		t.Fatalf("report = %d failed, %d attempted, %d not attempted, unfinished %v; want 2, 2, 1 and [0]",
-			got.Totals.Failed, got.Attempted, got.NotAttempted, got.Unfinished)
+	summary := fmt.Sprintf("%d failed, %d attempted, %d not attempted, unfinished %v", got.Totals.Failed, got.Attempted, got.NotAttempted, got.Unfinished)
+	if want := "2 failed, 2 attempted, 1 not attempted, unfinished [0]"; summary != want {
+		t.Fatalf("report = %s; want %s", summary, want)
 	}
 	if len(got.Failures) != 2 || got.Failures[0].Trial != 1 {
 		t.Fatalf("failures = %+v, want trials 1 and 2 in order", got.Failures)
