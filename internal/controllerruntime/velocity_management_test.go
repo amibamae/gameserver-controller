@@ -367,6 +367,11 @@ func verifyWakeOrder(t *testing.T, h *referenceHTTP, id string) {
 
 func verifyManifest(t *testing.T, h *referenceHTTP, id string) {
 	t.Helper()
+	verifyManifestBytes(t, h, id, []byte("synthetic reference world"))
+}
+
+func verifyManifestBytes(t *testing.T, h *referenceHTTP, id string, world []byte) {
+	t.Helper()
 	stored, err := h.controller.Store.GetOperation(id)
 	if err != nil {
 		t.Fatal(err)
@@ -391,7 +396,7 @@ func verifyManifest(t *testing.T, h *referenceHTTP, id string) {
 	if result.Data.BackupID != id || len(objects) != 1 {
 		t.Fatal("expected exactly one selected backup object")
 	}
-	want := fmt.Sprintf("%x", sha256.Sum256([]byte("synthetic reference world")))
+	want := fmt.Sprintf("%x", sha256.Sum256(world))
 	if objects[0].Ref.Version != "stored-v1" || objects[0].Checksum != want {
 		t.Fatal("unexpected backup version or digest")
 	}
