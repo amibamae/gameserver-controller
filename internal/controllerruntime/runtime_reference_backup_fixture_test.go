@@ -25,6 +25,7 @@ const (
 	referenceStoredObjectFile  = "storage-object.bin"
 	referenceStoredRefFile     = "storage-object-ref.json"
 	referenceCorruptReadback   = "corrupt-readback"
+	referenceShortCapture      = "short-capture"
 	referenceBackupCheck       = "paper.level-dat"
 	referenceLocalStreamFormat = "local-unix-stream-v1"
 )
@@ -108,7 +109,12 @@ func (p *referenceProvider) requireStoppedUnit() error {
 }
 
 func (p *referenceProvider) captureBackup(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
-	if err := writeReferenceStream(ctx, []byte(p.fixtureWorld())); err != nil {
+	data := []byte(p.fixtureWorld())
+	// Close the sink normally but falsely report the original size and digest.
+	if referenceFileExists(p.directory, referenceShortCapture) {
+		data = data[:len(data)-1]
+	}
+	if err := writeReferenceStream(ctx, data); err != nil {
 		return nil, err
 	}
 	output := maps.Clone(input)
