@@ -225,28 +225,34 @@ test binaries run unprivileged in a fresh Linux network namespace with only
 loopback. Java receives no account credentials. All JVMs use separate temporary
 directories. Do not expose these offline-mode listeners on a shared network.
 
-- In a temporary flat world, freeze the in-game clock, place a diamond block
-  at a randomized position in chunk (0,0), and put a random stack of emeralds
-  in First's fifth hotbar slot. Query all three in Paper and stop cleanly.
-- Back up only `world/level.dat`, `world/region/r.0.0.mca`, and First's offline
-  UUID file under `world/playerdata/`. The fixture uses three length-prefixed
-  fields in that order, capped at 8 MiB total. No file names, executables or
-  plugins come from the backup. This format is local to the test.
-- Before approving simulated retirement, check the version and exact bytes
-  in scripted storage. Start an independent Paper process from that copy,
-  connect First on isolated loopback, verify the clock, block and exact
-  item count in slot `hotbar.4`, then stop it. Only the seed writes the markers.
-- Use a separate Paper lobby, real Velocity, and three synthetic 1.21.4 players.
+- Create a temporary flat Overworld. Freeze the clock and save its value on
+  a scoreboard. Place distinct blocks in Overworld regions (-1,0), (0,0) and
+  (1,0), the Nether and the End. Give First and Second different hotbar slots,
+  items, counts and ender-chest contents. Grant each the story advancement.
+  Query these markers in Paper and stop cleanly. Only the seed sets them.
+- Collect the supported game data under `world`, `world_nether` and
+  `world_the_end`. Include terrain, external chunks, entities, points of
+  interest, world metadata, saved data, player files, advancements and stats.
+  Require all five marked regions and both players' files. Exclude session
+  locks, settings, datapacks, plugins and executables. The test-only snapshot
+  uses sorted, length-prefixed names and bytes with a 4,096-file, 32 MiB cap.
+- Before simulated retirement, verify the stored version and exact bytes.
+  Restore into an empty directory, compare every captured file byte for byte
+  before startup, then run an independent Paper process. Connect both players
+  directly over loopback, query the markers and stop that server.
+- Use a separate Paper lobby, real Velocity and three synthetic players.
   A hostname join and `/gsc server survival` must share one operation despite a
   dropped 202. Require one simulated create and the selected version and digest.
-- Start the replacement in a fresh directory using only the controller's
-  `game.restore` output. Check the clock and loaded block before reporting the
-  unit running. After the enrolled transfer, query First's actual inventory
-  again. Require both original clients to receive the survival challenge and
-  the reconnected Return client to receive a fresh lobby-only challenge.
+- Repeat the file comparison in a fresh directory using only the controller's
+  `game.restore` output. Start Paper and check all five blocks, the clock and
+  scoreboard before reporting the unit running. After transfer, query both
+  players' advancements and exact stacks. Require both original connections
+  to receive the survival challenge and the reconnected Return client to
+  receive a fresh lobby-only challenge.
 
-Save the operation ID, backup version and digest, tick, coordinates, slot and
-count, relay count and transfer results from both logs. Hosting, storage, unit
-management and game adapter responses are scripted. One region and one offline
-player cannot establish full world, other dimension, plugin or online-account
-recovery. Provider behavior and a live rehearsal remain separate.
+Save the operation ID, version, digest, file and byte counts, clock, coordinates,
+inventory markers, relay count and transfer results from both runner logs.
+Hosting, storage, unit management and game adapters are scripted. Passing covers
+this bounded Paper 1.21.4 save and offline identities. Large or modded worlds,
+online-account migration, provider enforcement and a live rehearsal require
+separate evidence.
