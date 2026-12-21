@@ -208,3 +208,37 @@ accepted ID, create count, backup ID, object version, SHA-256 and survival login
    or instance, missing or expired readiness, future observations and failed ping.
    The proxy rechecks the controller assertion's expiry after the ping and when
    admitting the connection.
+
+## Optional real Paper wake
+
+Use the **Velocity plugin** workflow's manual run only after the operator has
+accepted the [Minecraft EULA](https://www.minecraft.net/eula) and authorized
+temporary isolated servers. Select `paper_eula` for that run. Push and pull
+request runs leave it off. A skipped job or passing scripted case supplies no
+Paper evidence. Check the commit and both native runner logs for an explicit
+`PASS: TestVelocityPaperWake`.
+
+The opt-in step downloads [Paper 1.21.4 build 232](https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/232)
+and the corresponding Mojang server input before network isolation. The workflow
+and test both check SHA-256. The enrolled test's race-enabled controller and
+test binaries run unprivileged in a fresh Linux network namespace with only
+loopback. Java receives no account credentials. All JVMs use separate temporary
+directories. Do not expose these offline-mode listeners on a shared network.
+
+- Start a temporary Paper world, freeze its clock at a random tick, query it
+  and stop cleanly. Back up only its `world/level.dat` through the reference
+  adapters and the controller's stream transport. No executable comes from
+  the backup.
+- Use a separate Paper lobby, real Velocity, and two minimal 1.21.4 clients.
+  A hostname join and `/gsc server survival` must share one operation despite a
+  dropped 202. Require one simulated create and the selected version and digest.
+- Start a fresh Paper process only from the restored file at the replacement
+  start step. Require its in-game clock to match before reporting running.
+  Use the enrolled route and require both original clients to receive a fresh
+  message sent only when both players are present on the destination.
+
+Record the operation, backup version and digest, tick, relay count, destination
+and player names from the run. Hosting, inventory, storage, unit management and
+game adapter responses are scripted. This exercise does not establish terrain,
+inventory or plugin recovery, production authentication, real guest boot time,
+or provider behavior. Keep the separate supervised rehearsal on hold.

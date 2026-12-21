@@ -151,6 +151,9 @@ func TestHelperReferenceAdapter(t *testing.T) {
 		directory:   os.Getenv(referenceDirectoryEnv),
 		pauseCreate: os.Getenv(referencePauseEnv) == "1",
 	}
+	if err := provider.loadFixtureWorld(); err != nil {
+		t.Fatal(err)
+	}
 	if err := serveReferenceProvider(provider, schemas); err != nil {
 		t.Fatal(err)
 	}
@@ -188,6 +191,7 @@ type referenceProvider struct {
 	*fakeadapter.Scripted
 	directory   string
 	pauseCreate bool
+	world       string
 }
 
 type referenceCall struct {
@@ -346,10 +350,10 @@ func (p *referenceProvider) requireRestoredReplacement() error {
 		return nil
 	}
 	data, err := os.ReadFile(filepath.Join(p.directory, referenceRestoredWorldFile))
-	if err != nil || string(data) != referenceBackupWorld {
-		return fmt.Errorf("replacement VM started without the restored world: %q, %w", data, err)
+	if err != nil || string(data) != p.fixtureWorld() {
+		return errors.New("replacement VM started without the restored world")
 	}
-	return nil
+	return p.awaitPaperReadback()
 }
 
 // inspectVM reports the VM destroyed once the fixture destroyed it, or the

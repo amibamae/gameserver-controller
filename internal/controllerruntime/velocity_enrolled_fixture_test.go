@@ -158,10 +158,18 @@ type EnrolledWake struct {
 
 func (m ManagementReferenceFixture) PrepareEnrolledWake(t *testing.T, ip string) (*EnrolledWake, *Runtime) {
 	t.Helper()
+	return m.prepareWake(t, ip, nil)
+}
+
+func (m ManagementReferenceFixture) prepareWake(t *testing.T, ip string, level []byte) (*EnrolledWake, *Runtime) {
+	t.Helper()
 	requireReferenceLocalStreams(t)
 	f := m.f
 	e := &EnrolledWake{f: f, issuer: newBridgeTestCA(t, "staging guest"), controller: newBridgeTestCA(t, "controller"),
 		inventory: newInventoryStub(t, f.dir), relay: testTCP(t, ip), base: stagingWakeText(t, f, privateReferenceStreamRoot(t))}
+	if level != nil {
+		e.usePaperLevel(t, level)
+	}
 	go e.acceptRelay(t.Context())
 	return e, f.openConfig(t, e.base+referenceAllowDestroyYAML)
 }
