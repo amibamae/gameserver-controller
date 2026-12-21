@@ -56,6 +56,7 @@ var reliabilityScenarios = []reliabilityScenarioSpec{
 	{"wake_from_unknown_backup", scenarioUnknownBackup},
 	{"wake_restore_reply_lost", scenarioRestoreReplyLost},
 	{"wake_readiness_unproven", scenarioReadinessUnproven},
+	{"wake_during_dependency_outage", scenarioDependencyOutage},
 	{"returning_player_after_restart", scenarioReturningPlayer},
 	{"wake_controller_killed", scenarioControllerKilled},
 }

@@ -92,3 +92,71 @@ func (f ManagementReferenceFixture) FailReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// referenceRefuseCalls, when present, names a capability the scripted
+// adapters refuse before it takes effect, as during an outage of the
+// provider, host or game server behind it. A refused call never reaches the
+// adapter's call log; it is recorded in referenceRefusedCalls instead.
+const (
+	referenceRefuseCalls  = "refuse-calls.json"
+	referenceRefusedCalls = "refused.jsonl"
+)
+
+var errReferenceOutage = errors.New("the dependency is unavailable")
+
+// admit refuses a call during an outage of its capability and logs any
+// other call as one that reached the adapter.
+func (p *referenceProvider) admit(call referenceCall) error {
+	if err := p.refuseCallIfRequested(call.Capability); err != nil {
+		return err
+	}
+	return p.log(call)
+}
+
+// refuseCallIfRequested records and refuses a call of the refused
+// capability. An outage the test ended while the call arrived refuses
+// nothing.
+func (p *referenceProvider) refuseCallIfRequested(capability string) error {
+	var refused string
+	err := referenceReadJSON(filepath.Join(p.directory, referenceRefuseCalls), &refused)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if refused != capability {
+		return nil
+	}
+	return errors.Join(appendReferenceJSONLine(filepath.Join(p.directory, referenceRefusedCalls), referenceCall{Capability: capability}), errReferenceOutage)
+}
+
+// RefuseCalls makes the scripted adapters refuse every call of capability
+// before it takes effect, until EndRefusals.
+func (f ManagementReferenceFixture) RefuseCalls(t *testing.T, capability string) {
+	t.Helper()
+	if err := referenceWriteJSON(filepath.Join(f.f.dir, referenceRefuseCalls), capability); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// EndRefusals ends the outage RefuseCalls began.
+func (f ManagementReferenceFixture) EndRefusals(t *testing.T) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(f.f.dir, referenceRefuseCalls)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// RefusedCalls counts the calls the scripted adapters refused.
+func (f ManagementReferenceFixture) RefusedCalls(t *testing.T) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.f.dir, referenceRefusedCalls))
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(data), "\n")
+}

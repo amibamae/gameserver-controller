@@ -94,7 +94,7 @@ jobs:
         run: |
           go test -count=1 -v ./internal/controllerruntime -run '^TestLifecycleReliability$' | tee reliability-smoke.log
           if grep -q -- '--- SKIP' reliability-smoke.log; then echo "a reliability trial was skipped"; exit 1; fi
-          test "$(grep -c -- '^        --- PASS' reliability-smoke.log)" -eq 12
+          test "$(grep -c -- '^        --- PASS' reliability-smoke.log)" -eq 13
       - name: Build packages
         run: go build ./...
       - name: Test optional Python observability helpers
@@ -163,7 +163,7 @@ jobs:
         run: |
           go test -count=1 -v ./internal/controllerruntime -run '^TestLifecycleReliability$' | tee reliability-smoke.log
           if grep -q -- '--- SKIP' reliability-smoke.log; then echo "a reliability trial was skipped"; exit 1; fi
-          test "$(grep -c -- '^        --- PASS' reliability-smoke.log)" -eq 12
+          test "$(grep -c -- '^        --- PASS' reliability-smoke.log)" -eq 13
       - name: Build packages
         run: go build ./...
       - name: Check for race conditions
