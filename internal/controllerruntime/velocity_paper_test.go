@@ -10,9 +10,9 @@ import (
 )
 
 type paperScenario struct {
-	lobby *paperServer
-	level []byte
-	tick  int
+	lobby   *paperServer
+	world   []byte
+	markers paperMarkers
 }
 
 func TestVelocityPaperWake(t *testing.T) {
@@ -23,11 +23,26 @@ func TestVelocityPaperWake(t *testing.T) {
 		t.Fatal("requires an unprivileged isolated controller run")
 	}
 	binary := isolatedController(t)
-	level, tick := seedPaperLevel(t)
-	paper := &paperScenario{launchPaper(t, nil), level, tick}
+	world, markers := seedPaperWorld(t)
+	paper := &paperScenario{launchPaper(t, nil), world, markers}
 	fixture := runtime.NewManagementReferenceFixture(t)
-	wake, seed := fixture.PreparePaperWake(t, offlineGuest, level)
+	wake, seed := fixture.PreparePaperWake(t, offlineGuest, world)
 	exerciseEnrolledWake(t, binary, "hostname", fixture, wake, seed, paper)
+}
+
+// Check the exact stored object in a separate, disposable JVM before
+// simulated retirement. Never reuse its working directory on the new VM.
+func (p *paperScenario) verifyStoredWorld(t *testing.T, stored []byte) {
+	t.Helper()
+	server := directPaper(t, stored)
+	server.loadMarkerChunk(t)
+	server.checkTerrain(t, p.markers)
+	server.checkInventory(t, p.markers)
+	server.stop()
+	if t.Failed() {
+		t.Fatal("Paper readback did not stop cleanly")
+	}
+	t.Logf("independent Paper readback before retirement: tick=%d diamond_block=(%d,64,8) First hotbar.4=%d emeralds", p.markers.tick, p.markers.x, p.markers.count)
 }
 
 func (p *paperScenario) checkPair(t *testing.T, address string, gate *provisionGate, wake *runtime.EnrolledWake, backup string) string {
@@ -58,17 +73,19 @@ func (p *paperScenario) checkPair(t *testing.T, address string, gate *provisionG
 
 	// Start a new JVM with only the controller-restored data. Execution cannot
 	// succeed until the new process answers a command against this world.
-	restored := wake.PaperStart(t, p.level)
+	restored := wake.PaperStart(t, p.world)
 	destination := launchPaper(t, restored)
-	destination.checkClock(t, p.tick)
+	destination.loadMarkerChunk(t)
+	destination.checkTerrain(t, p.markers)
 	wake.PaperReadback(t)
 	wake.Enroll(t, backup, destination.addr)
 	first.expect(t, "Connecting to survival.")
 	second.expect(t, "Connecting to survival.")
 	destination.expect(t, "First joined the game", 8*time.Second)
 	destination.expect(t, "Second joined the game", 8*time.Second)
+	destination.checkInventory(t, p.markers)
 	p.confirmPlayers(t, destination, first, second, replacement)
-	t.Logf("accepted=%s level.dat=%d bytes restored daytime=%d destination=survival Paper 1.21.4 players=First,Second reconnected=Return@lobby", id, len(restored), p.tick)
+	t.Logf("accepted=%s world=%d bytes restored daytime=%d diamond_block=(%d,64,8) First hotbar.4=%d emeralds destination=survival Paper 1.21.4 players=First,Second reconnected=Return@lobby", id, len(restored), p.markers.tick, p.markers.x, p.markers.count)
 	return id
 }
 

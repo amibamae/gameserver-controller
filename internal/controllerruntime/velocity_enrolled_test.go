@@ -58,7 +58,15 @@ func exerciseEnrolledWake(t *testing.T, binary, mode string, fixture runtime.Man
 	t.Helper()
 	h := serveReferenceHTTP(t, seed)
 	h.issueKey(t, wakeReferencePermissions)
-	backup := destroyReferenceServerAfterBackup(t, h)
+	backup := backupStoppedReferenceServer(t, h)
+	if paper != nil {
+		stored, err := wake.StoredPaperWorld(paper.world)
+		if err != nil {
+			t.Fatal(err)
+		}
+		paper.verifyStoredWorld(t, stored)
+	}
+	destroyReferenceServerWithBackup(t, h, backup)
 	h.issueKey(t, []string{"server.inspect", "server.provision"})
 	h.close(t)
 	before := fixture.CapabilityCounts(t)
@@ -96,7 +104,7 @@ func exerciseEnrolledWake(t *testing.T, binary, mode string, fixture runtime.Man
 		fixture.AssertRestoredWorld(t)
 		verifyManifest(t, after, backup)
 	} else {
-		verifyManifestBytes(t, after, backup, paper.level)
+		verifyManifestBytes(t, after, backup, paper.world)
 	}
 }
 

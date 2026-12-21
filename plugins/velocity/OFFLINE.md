@@ -225,23 +225,28 @@ test binaries run unprivileged in a fresh Linux network namespace with only
 loopback. Java receives no account credentials. All JVMs use separate temporary
 directories. Do not expose these offline-mode listeners on a shared network.
 
-- Start a temporary Paper world, freeze its clock at a random tick, query it
-  and stop cleanly. Back up only its `world/level.dat` through the reference
-  adapters and the controller's stream transport. No executable comes from
-  the backup.
+- In a temporary flat world, freeze the in-game clock, place a diamond block
+  at a randomized position in chunk (0,0), and put a random stack of emeralds
+  in First's fifth hotbar slot. Query all three in Paper and stop cleanly.
+- Back up only `world/level.dat`, `world/region/r.0.0.mca`, and First's offline
+  UUID file under `world/playerdata/`. The fixture uses three length-prefixed
+  fields in that order, capped at 8 MiB total. No file names, executables or
+  plugins come from the backup. This format is local to the test.
+- Before approving simulated retirement, check the version and exact bytes
+  in scripted storage. Start an independent Paper process from that copy,
+  connect First on isolated loopback, verify the clock, block and exact
+  item count in slot `hotbar.4`, then stop it. Only the seed writes the markers.
 - Use a separate Paper lobby, real Velocity, and three synthetic 1.21.4 players.
   A hostname join and `/gsc server survival` must share one operation despite a
   dropped 202. Require one simulated create and the selected version and digest.
-- Start a fresh Paper process only from the restored file at the replacement
-  start step. Require its in-game clock to match before reporting running.
-  Use the enrolled route and require both original clients to receive a fresh
-  message sent only when both players are present on the destination.
-  Have a third waiter disconnect and reconnect with the same identity before
-  enrollment. Require the new connection to receive a fresh lobby-only message
-  after both transfers, with no additional relay connection.
+- Start the replacement in a fresh directory using only the controller's
+  `game.restore` output. Check the clock and loaded block before reporting the
+  unit running. After the enrolled transfer, query First's actual inventory
+  again. Require both original clients to receive the survival challenge and
+  the reconnected Return client to receive a fresh lobby-only challenge.
 
-Record the operation, backup version and digest, tick, relay count, destination
-and player names from the run. Hosting, inventory, storage, unit management and
-game adapter responses are scripted. This exercise does not establish terrain,
-inventory or plugin recovery, production authentication, real guest boot time,
-or provider behavior. Keep the separate supervised rehearsal on hold.
+Save the operation ID, backup version and digest, tick, coordinates, slot and
+count, relay count and transfer results from both logs. Hosting, storage, unit
+management and game adapter responses are scripted. One region and one offline
+player cannot establish full world, other dimension, plugin or online-account
+recovery. Provider behavior and a live rehearsal remain separate.
