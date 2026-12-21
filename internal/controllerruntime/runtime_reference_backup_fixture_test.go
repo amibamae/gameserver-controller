@@ -77,8 +77,12 @@ func (p *referenceProvider) observeRequest(ctx context.Context, request adapter.
 }
 
 func (p *referenceProvider) describeData(_ adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
+	paths := []string{"world"}
+	if p.world != "" {
+		paths = PaperWorldRoots()
+	}
 	return referenceDocument{"target": input["target"], "release_id": input["release_id"], "observed_at": now,
-		"data_sets": []referenceDocument{{"data_set_id": referenceBackupDataSet, "relative_paths": []string{"world"},
+		"data_sets": []referenceDocument{{"data_set_id": referenceBackupDataSet, "relative_paths": paths,
 			"required": true, "supported_consistency_modes": []string{"offline"}}}}, nil
 }
 

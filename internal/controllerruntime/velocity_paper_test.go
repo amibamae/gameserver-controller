@@ -35,14 +35,14 @@ func TestVelocityPaperWake(t *testing.T) {
 func (p *paperScenario) verifyStoredWorld(t *testing.T, stored []byte) {
 	t.Helper()
 	server := directPaper(t, stored)
-	server.loadMarkerChunk(t)
+	server.loadMarkerChunks(t, p.markers)
 	server.checkTerrain(t, p.markers)
 	server.checkInventory(t, p.markers)
 	server.stop()
 	if t.Failed() {
 		t.Fatal("Paper readback did not stop cleanly")
 	}
-	t.Logf("independent Paper readback before retirement: tick=%d diamond_block=(%d,64,8) First hotbar.4=%d emeralds", p.markers.tick, p.markers.x, p.markers.count)
+	t.Logf("independent Paper readback before retirement: %s", p.markers)
 }
 
 func (p *paperScenario) checkPair(t *testing.T, address string, gate *provisionGate, wake *runtime.EnrolledWake, backup string) string {
@@ -75,7 +75,7 @@ func (p *paperScenario) checkPair(t *testing.T, address string, gate *provisionG
 	// succeed until the new process answers a command against this world.
 	restored := wake.PaperStart(t, p.world)
 	destination := launchPaper(t, restored)
-	destination.loadMarkerChunk(t)
+	destination.loadMarkerChunks(t, p.markers)
 	destination.checkTerrain(t, p.markers)
 	wake.PaperReadback(t)
 	wake.Enroll(t, backup, destination.addr)
@@ -85,7 +85,7 @@ func (p *paperScenario) checkPair(t *testing.T, address string, gate *provisionG
 	destination.expect(t, "Second joined the game", 8*time.Second)
 	destination.checkInventory(t, p.markers)
 	p.confirmPlayers(t, destination, first, second, replacement)
-	t.Logf("accepted=%s world=%d bytes restored daytime=%d diamond_block=(%d,64,8) First hotbar.4=%d emeralds destination=survival Paper 1.21.4 players=First,Second reconnected=Return@lobby", id, len(restored), p.markers.tick, p.markers.x, p.markers.count)
+	t.Logf("accepted=%s world=%d bytes restored %s destination=survival Paper 1.21.4 players=First,Second reconnected=Return@lobby", id, len(restored), p.markers)
 	return id
 }
 

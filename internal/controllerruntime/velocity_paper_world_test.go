@@ -5,116 +5,61 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	runtime "github.com/amibamae/gameserver-controller/internal/controllerruntime"
 )
 
-// The offline fixture has exactly three length-prefixed fields. No extracted
-// name, link, mode, executable or launch setting comes from the backup.
-var paperWorldFiles = [...]string{
-	"world/level.dat",
-	"world/region/r.0.0.mca",
-	"world/playerdata/2f119bfe-a6bb-3983-8c44-17ec4196e6b4.dat", // OfflinePlayer:First
-}
-
-func capturePaperWorld(dir string) ([]byte, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	var data []byte
-	for _, name := range paperWorldFiles {
-		file, err := readPaperFile(root, name, runtime.PaperWorldLimit-len(data)-4)
-		if err != nil {
-			return nil, fmt.Errorf("capture %s: %w", name, err)
-		}
-		data = binary.BigEndian.AppendUint32(data, uint32(len(file)))
-		data = append(data, file...)
-	}
-	return data, nil
-}
-
-func readPaperFile(root *os.Root, name string, limit int) ([]byte, error) {
-	info, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > int64(limit) {
-		return nil, errors.New("invalid Paper world file")
-	}
-	f, err := root.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, info.Size()+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) != info.Size() {
-		return nil, errors.New("Paper world changed during capture")
-	}
-	return data, nil
-}
-
-// Validate the complete layout before writing anything into a fresh directory.
-func decodePaperWorld(data []byte) ([][]byte, error) {
-	if len(data) > runtime.PaperWorldLimit {
-		return nil, errors.New("Paper world exceeds fixture limit")
-	}
-	files := make([][]byte, len(paperWorldFiles))
-	for i, name := range paperWorldFiles {
-		if len(data) < 4 {
-			return nil, fmt.Errorf("missing Paper world file %s", name)
-		}
-		size := binary.BigEndian.Uint32(data)
-		data = data[4:]
-		if size == 0 || size > uint32(len(data)) {
-			return nil, fmt.Errorf("invalid Paper world file %s", name)
-		}
-		files[i], data = data[:size], data[size:]
-	}
-	if len(data) != 0 {
-		return nil, errors.New("unexpected trailing Paper world data")
-	}
-	return files, nil
-}
-
-func stagePaperWorld(t *testing.T, dir string, data []byte) {
+func writeSyntheticPaperFiles(t *testing.T, dir string, names []string) {
 	t.Helper()
-	files, err := decodePaperWorld(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, name := range paperWorldFiles {
-		putPaperFile(t, dir, name, files[i])
+	for i, name := range names {
+		putPaperFile(t, dir, name, []byte{0xff, 0, byte(i)})
 	}
 }
 
 func TestPaperWorldRoundTrip(t *testing.T) {
 	seed, restored := t.TempDir(), t.TempDir()
-	for i, name := range paperWorldFiles {
-		putPaperFile(t, seed, name, []byte{0xff, 0, byte(i)})
+	// Extra regions, terrain sidecars, saved data and another player must
+	// survive even though none of their names appears in the required set.
+	names := append(requiredPaperFiles(),
+		"world/region/r.-4.5.mca",
+		"world/region/c.4.-3.mcc",
+		"world/poi/r.-3.0.mca",
+		"world/entities/r.3.4.mca",
+		"world/data/map_14.dat",
+		"world/uid.dat",
+		"world/level.dat_old",
+		"world/playerdata/00000000-0000-4000-8000-000000000099.dat",
+		"world_nether/level.dat",
+		"world_nether/DIM-1/data/raids.dat",
+		"world_the_end/DIM1/region/r.1.2.mca",
+		"world_nether/data/chunks.dat",
+	)
+	excluded := []string{
+		"world/plugins/untrusted.jar",
+		"world/playerdata/other.dat",
+		"world/paper-world.yml",
+		"world/session.lock",
+		"world/datapacks/custom.zip",
+		"world_nether/DIM-1/region/evil.jar",
 	}
-	putPaperFile(t, seed, "world/plugins/untrusted.jar", []byte("ignored"))
-	putPaperFile(t, seed, "world/playerdata/other.dat", []byte("ignored"))
+	writeSyntheticPaperFiles(t, seed, names)
+	writeSyntheticPaperFiles(t, seed, excluded)
 	data, err := capturePaperWorld(seed)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stagePaperWorld(t, restored, data)
-	for i, name := range paperWorldFiles {
+	for i, name := range names {
 		got, err := os.ReadFile(filepath.Join(restored, name))
 		if err != nil || !bytes.Equal(got, []byte{0xff, 0, byte(i)}) {
 			t.Fatalf("wrong restored file %s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"world/plugins/untrusted.jar", "world/playerdata/other.dat"} {
+	for _, name := range excluded {
 		if _, err := os.Stat(filepath.Join(restored, name)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("unexpected restored path %s: %v", name, err)
 		}
@@ -122,38 +67,115 @@ func TestPaperWorldRoundTrip(t *testing.T) {
 }
 
 func TestPaperWorldRequiresAllFiles(t *testing.T) {
-	for _, missing := range paperWorldFiles {
-		dir := t.TempDir()
-		for _, name := range paperWorldFiles {
-			if name != missing {
-				putPaperFile(t, dir, name, []byte("saved"))
-			}
+	dir := t.TempDir()
+	names := requiredPaperFiles()
+	writeSyntheticPaperFiles(t, dir, names)
+	for _, name := range names {
+		path := filepath.Join(dir, name)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
 		}
-		if _, err := capturePaperWorld(dir); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("missing %s: %v", missing, err)
+		if _, err := capturePaperWorld(dir); err == nil || err.Error() != "missing Paper world file "+name {
+			t.Fatalf("missing %s: %v", name, err)
 		}
-		putPaperFile(t, dir, missing, nil)
-		if _, err := capturePaperWorld(dir); err == nil || err.Error() != "capture "+missing+": invalid Paper world file" {
-			t.Fatalf("empty %s: %v", missing, err)
+		putPaperFile(t, dir, name, nil)
+		if _, err := capturePaperWorld(dir); err == nil || err.Error() != "capture "+name+": invalid Paper world file" {
+			t.Fatalf("empty %s: %v", name, err)
+		}
+		putPaperFile(t, dir, name, []byte("saved"))
+	}
+}
+
+func TestPaperWorldRefusesLink(t *testing.T) {
+	dir := t.TempDir()
+	writeSyntheticPaperFiles(t, dir, requiredPaperFiles())
+	if err := os.Symlink(filepath.Join(dir, "world", "level.dat"), filepath.Join(dir, "world", "region", "r.5.5.mca")); err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			t.Skip("symlinks unavailable on this host")
+		}
+		t.Fatal(err)
+	}
+	if _, err := capturePaperWorld(dir); err == nil || err.Error() != "link in Paper world" {
+		t.Fatalf("linked region: %v", err)
+	}
+}
+
+func paperTestEntries(names ...string) []byte {
+	data := binary.BigEndian.AppendUint32(nil, uint32(len(names)))
+	for _, name := range names {
+		data = binary.BigEndian.AppendUint16(data, uint16(len(name)))
+		data = binary.BigEndian.AppendUint32(data, 1)
+		data = append(data, name...)
+		data = append(data, 42)
+	}
+	return data
+}
+
+func TestPaperWorldRejectsUnsafePaths(t *testing.T) {
+	for _, name := range []string{
+		"world/../world/level.dat",
+		"/world/level.dat",
+		"world//level.dat",
+		"world\\level.dat",
+		"world/region/r.0.0.mca.jar",
+		"world/data/../plugins/evil.jar",
+		"world/data/a.dat:stream",
+		"world/datapacks/data.dat",
+		"world_the_end/DIM-1/region/r.0.0.mca",
+		"world/stats/not-a-player.json",
+		"world/region/r.0.1.mca\x00",
+	} {
+		if _, err := decodePaperWorld(paperTestEntries(name)); err == nil || err.Error() != "disallowed Paper world path" {
+			t.Fatalf("path %q: %v", name, err)
 		}
 	}
 }
 
 func TestPaperWorldRejectsMalformedData(t *testing.T) {
-	one := []byte{0, 0, 0, 1, 42}
+	const level = "world/level.dat"
+	one := paperTestEntries(level)
+	empty := slices.Clone(one)
+	binary.BigEndian.PutUint32(empty[6:10], 0)
 	for _, tc := range []struct {
 		name string
 		data []byte
 		want string
 	}{
 		{"oversized", make([]byte, runtime.PaperWorldLimit+1), "Paper world exceeds fixture limit"},
-		{"empty level", make([]byte, 4), "invalid Paper world file world/level.dat"},
-		{"missing region", one, "missing Paper world file world/region/r.0.0.mca"},
-		{"truncated player", bytes.Repeat(one, 3)[:14], "invalid Paper world file " + paperWorldFiles[2]},
-		{"extra file", bytes.Repeat(one, 4), "unexpected trailing Paper world data"},
+		{"no header", nil, "missing Paper world header"},
+		{"no files", paperTestEntries(), "invalid Paper world file count"},
+		{"too many", binary.BigEndian.AppendUint32(nil, maxPaperFiles+1), "invalid Paper world file count"},
+		{"entry", one[:9], "truncated Paper world entry"},
+		{"path", one[:11], "invalid Paper world path length"},
+		{"empty", empty, "invalid Paper world file size"},
+		{"truncated", one[:len(one)-1], "invalid Paper world file size"},
+		{"duplicate", paperTestEntries(level, level), "duplicate or unordered Paper world file"},
+		{"unordered", paperTestEntries(level, "world/data/map.dat"), "duplicate or unordered Paper world file"},
+		{"missing", one, "missing Paper world file world/data/scoreboard.dat"},
+		{"extra", append(slices.Clone(one), 1), "unexpected trailing Paper world data"},
 	} {
 		if _, err := decodePaperWorld(tc.data); err == nil || err.Error() != tc.want {
 			t.Fatalf("%s: %v, want %q", tc.name, err, tc.want)
+		}
+	}
+}
+
+func TestPaperMarkersSpanThreeRegionsAndPlayers(t *testing.T) {
+	for _, seed := range []int{0, 8999} {
+		m := newPaperMarkers(seed)
+		regions := map[string]bool{}
+		for _, b := range m.blocks {
+			if b.dimension == "overworld" {
+				regions[fmt.Sprintf("world/region/r.%d.0.mca", b.x>>9)] = true
+			}
+		}
+		if len(regions) != 3 || m.counts[0] == m.counts[1] {
+			t.Fatalf("markers: %s", m)
+		}
+		for region := range regions {
+			if !slices.Contains(requiredPaperFiles(), region) {
+				t.Fatalf("unprotected marker region %s", region)
+			}
 		}
 	}
 }
