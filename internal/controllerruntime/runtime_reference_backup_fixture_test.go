@@ -26,6 +26,8 @@ const (
 	referenceStoredRefFile     = "storage-object-ref.json"
 	referenceCorruptReadback   = "corrupt-readback"
 	referenceShortCapture      = "short-capture"
+	referenceSecondObject      = "second-object"
+	referencePartialPut        = "partial-put"
 	referenceBackupCheck       = "paper.level-dat"
 	referenceLocalStreamFormat = "local-unix-stream-v1"
 )
@@ -123,18 +125,47 @@ func (p *referenceProvider) captureBackup(ctx adapter.RequestContext, input refe
 	return output, nil
 }
 
+// Only the two-backup tests opt into a second slot. Reusing the first
+// key must still hit the original object so an overwrite cannot go unnoticed.
+func (p *referenceProvider) objectDirectory(ref referenceDocument) (string, error) {
+	if !referenceFileExists(p.directory, referenceSecondObject) {
+		return p.directory, nil
+	}
+	var first referenceDocument
+	if err := referenceReadJSON(filepath.Join(p.directory, referenceStoredRefFile), &first); err != nil {
+		return "", err
+	}
+	if ref["key"] == first["key"] {
+		return p.directory, nil
+	}
+	return filepath.Join(p.directory, referenceSecondObject), nil
+}
+
 func (p *referenceProvider) putObject(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
 	data, err := readReferenceStream(ctx)
 	if err != nil {
 		return nil, err
 	}
 	target, _ := input["target"].(map[string]any)
-	object := maps.Clone(target)
-	object["version_id"] = referenceBackupVersion
-	if err := os.WriteFile(filepath.Join(p.directory, referenceStoredObjectFile), data, 0o600); err != nil {
+	dir, err := p.objectDirectory(target)
+	if err != nil {
 		return nil, err
 	}
-	if err := referenceWriteJSON(filepath.Join(p.directory, referenceStoredRefFile), object); err != nil {
+	// The adapter received the entire stream. Simulate storage persisting
+	// only a prefix, without issuing a completed version for those bytes.
+	partial := referenceFileExists(dir, referencePartialPut)
+	if partial {
+		data = data[:len(data)/2]
+	}
+	if err := os.WriteFile(filepath.Join(dir, referenceStoredObjectFile), data, 0o600); err != nil {
+		return nil, err
+	}
+	if partial {
+		return referenceDocument{"target": target, "upload_state": "unknown", "observed_at": now}, nil
+	}
+	object := maps.Clone(target)
+	object["version_id"] = referenceBackupVersion
+	if err := referenceWriteJSON(filepath.Join(dir, referenceStoredRefFile), object); err != nil {
 		return nil, err
 	}
 	return referenceDocument{"target": target, "object_ref": object, "upload_state": "uploaded",
@@ -145,14 +176,19 @@ func (p *referenceProvider) putObject(ctx adapter.RequestContext, input referenc
 // still claims the stored checksum, so only the controller's own
 // verification of the readback stream can refuse it.
 func (p *referenceProvider) getObject(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
+	ref, _ := input["object_ref"].(referenceDocument)
+	dir, err := p.objectDirectory(ref)
+	if err != nil {
+		return nil, err
+	}
 	var stored any
-	if err := referenceReadJSON(filepath.Join(p.directory, referenceStoredRefFile), &stored); err != nil {
+	if err := referenceReadJSON(filepath.Join(dir, referenceStoredRefFile), &stored); err != nil {
 		return nil, err
 	}
 	if !reflect.DeepEqual(input["object_ref"], stored) {
 		return nil, fmt.Errorf("readback requested %v, not the stored object version", input["object_ref"])
 	}
-	data, err := os.ReadFile(filepath.Join(p.directory, referenceStoredObjectFile))
+	data, err := os.ReadFile(filepath.Join(dir, referenceStoredObjectFile))
 	if err != nil {
 		return nil, err
 	}
