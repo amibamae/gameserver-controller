@@ -118,10 +118,10 @@ func TestInsideWindowRequestsTheShutdownSequence(t *testing.T) {
 		t.Fatalf("outcome = %+v, want %+v", got, want)
 	}
 	wantRequest := ShutdownRequest{
-		ServerID:       "srv-1",
-		RequestedAt:    at(58.5),
-		Steps:          []Step{StepStop, StepVerifiedBackup, StepDestroy},
-		Reason:         "shutdown_planned",
+		ServerID:    "srv-1",
+		RequestedAt: at(58.5),
+		Steps:       []Step{StepStop, StepVerifiedBackup, StepDestroy},
+		Reason:      "shutdown_planned",
 	}
 	if len(h.requester.requests) != 1 {
 		t.Fatalf("expected exactly one request, got %d", len(h.requester.requests))
