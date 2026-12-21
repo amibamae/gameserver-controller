@@ -9,12 +9,6 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/scalingpolicy"
 )
 
-var created = time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
-
-func at(minutes float64) time.Time {
-	return created.Add(time.Duration(minutes * float64(time.Minute)))
-}
-
 func mustResolve(t *testing.T, settings scalingpolicy.Settings) scalingpolicy.Policy {
 	t.Helper()
 	policy, err := scalingpolicy.Resolve(settings)

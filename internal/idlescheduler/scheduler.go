@@ -228,8 +228,8 @@ func (s *Scheduler) evaluatePolicy(ctx context.Context, server Server, now time.
 	}
 
 	// If still in decision window (not at or past the end), handle billing-aware planning logic.
-	// At exactly windowEnd, we're outside the window - let ScaleDown return waiting_for_decision_window.
-	if now.Before(windowStart) || (now.After(windowStart) && now.Before(windowEnd)) {
+	// Window is [windowStart, windowEnd) - inclusive of start, exclusive of end.
+	if !now.Before(windowStart) && now.Before(windowEnd) {
 		return s.plan(ctx, server, now, windowEnd, windowStart, policy)
 	}
 
