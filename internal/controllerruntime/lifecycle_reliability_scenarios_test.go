@@ -35,6 +35,8 @@ type wakeTrial struct {
 	opened  bool
 	ops     []string
 	started time.Time
+	// failing reports that the trial has failed although it still runs.
+	failing func()
 }
 
 type reliabilityScenarioSpec struct {
@@ -171,6 +173,7 @@ func (w *wakeTrial) violate(invariant, format string, args ...any) {
 func (w *wakeTrial) note(invariant string) {
 	if !slices.Contains(w.record.Violations, invariant) {
 		w.record.Violations = append(w.record.Violations, invariant)
+		w.failing()
 	}
 }
 

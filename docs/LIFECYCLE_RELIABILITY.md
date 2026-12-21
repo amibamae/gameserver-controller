@@ -130,8 +130,9 @@ Set `-timeout` above the maximum duration. A long run also stops starting
 trials two minutes before `-timeout`, so give even a one-trial reproduction
 more than that (the default of 10m is enough). Trials that never started are reported
 as not attempted, and the test then fails as an incomplete run. The report is
-written after every batch of 8 trials per worker, so a killed run keeps its
-last complete batch. Each trial uses its own temporary directory, removed when
+written whenever a trial starts or ends, so a killed run keeps every finished
+trial and lists the ones it cut off under `unfinished_trials`, and under
+`failing_trials` too if they had already failed. Each trial uses its own temporary directory, removed when
 it ends.
 
 Choose one scenario with `GSC_RELIABILITY_SCENARIO`, not with a subtest
@@ -140,10 +141,77 @@ wake takes its next call every 12 trial indexes, so a run of only
 `wake_interrupted_by_restart` needs at least 61 trials to cover all six, and
 one of only `wake_controller_killed` at least 157 for its 14 kill moments.
 
-To reach 30,000 cycles over time, run batches with the same seed and
-consecutive `GSC_RELIABILITY_FIRST` values, keep every report, and add up
-their `attempted` and outcome counts. Never rerun only the failed trials to
-replace their results: a rerun is a new run with its own report.
+Never rerun only the failed trials to replace their results: a rerun is a new
+run with its own report.
+
+### Long runs in batches
+
+`reliability-batches` runs a large number of trials in batches and adds up
+their reports. Run it from the repository root on an otherwise idle, dedicated
+Linux test host with Go and git, not in CI. It needs a clean checkout, because
+every report is labelled with the commit. Start small, check the rate and the
+memory each batch reports, then raise `-trials` in a new directory:
+
+```sh
+go build -o /var/tmp/reliability-batches ./cmd/reliability-batches
+/var/tmp/reliability-batches -trials 1000 -workers 4 -dir /var/tmp/gsc-reliability-1000
+/var/tmp/reliability-batches -trials 30000 -workers 4 -dir /var/tmp/gsc-reliability-30000
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-trials` | required | total trials, 1 to 1,000,000 |
+| `-dir` | required | directory for the reports and logs, outside the repository |
+| `-batch` | 1000 | trials in each batch |
+| `-workers` | 2 | trials running at once, 1 to 16 |
+| `-seed` | 1 | seed of the whole run |
+| `-batch-duration` | 2h | longest time one batch may take |
+
+After an interruption, run the same command again to resume. Finished batches
+are kept, and the interrupted batch runs again from its start. The accounting
+rules are:
+
+- Each batch counts once, by its first finished attempt: every trial ran and
+  the runner saw the process end. Every other attempt keeps its report, is
+  listed as an extra attempt with its own counts and the trials it cut off,
+  and still fails the run if one of its recorded trials failed.
+- Only an interruption of the runner can be resumed. When a test process
+  crashes, skips a trial or reaches its time limit, the run has failed for
+  good: rerunning the command reports the same failure. Keep the directory and
+  start again in a new one.
+- Failed trials do not stop the run, and no rerun replaces them.
+- A directory holds one run. `run.json` records its `-trials`, `-batch`,
+  `-seed`, commit and the digest of the built test binary, and a resume with
+  any other value is refused. Only one runner can use the directory at a time.
+- A report whose counts do not add up is refused.
+
+A runner that is killed outright (`SIGKILL`, a crash or a reboot) cannot
+record how its batch ended. The batch runs again, and the earlier attempt is
+listed as an extra attempt with the ending `unknown`. If its log shows a
+crash, the run has failed for good. If a full disk kept both the ending and
+the log from being written, a crash can look like a killed runner, so check
+the free space and read the log of every `unknown` attempt. Its trial
+process and scripted adapters may still run for a while; the directory stays in
+use, and a resume is refused, until they end. Any interruption can leave `Test*` directories in the
+temporary directory.
+
+A trial that is running when the run is interrupted has no result. It is
+listed as cut off and runs again with its batch. If it had already broken an
+invariant or failed its scenario, it counts as a failed trial. A failure only
+in its cleanup, such as a controller that does not close, is not counted: the
+batch log names it. If the same trial is cut off more than once, run it alone
+before trusting the result.
+
+Start a run of many hours so that it survives a dropped SSH connection, for
+example under `nohup` or in `tmux`. Otherwise the hangup interrupts it, and you
+have to resume it.
+
+The commit in the reports does not cover build settings such as
+`GOFLAGS=-overlay`. The command prints a warning when `GOFLAGS` is set.
+
+The memory figure is the largest drop in the host's available memory during
+the batch, so anything else running on the host is included. Temporary file
+use is not measured.
 
 ## Seeds and reproducing a failure
 

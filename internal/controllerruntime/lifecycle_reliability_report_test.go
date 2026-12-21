@@ -90,6 +90,8 @@ type reliabilityReport struct {
 	Planned        int                         `json:"planned"`
 	Attempted      int                         `json:"attempted"`
 	NotAttempted   int                         `json:"not_attempted"`
+	Unfinished     []int                       `json:"unfinished_trials"`
+	Failing        []int                       `json:"failing_trials"`
 	ElapsedSeconds float64                     `json:"elapsed_seconds"`
 	TrialsPerMin   float64                     `json:"run_trials_per_minute"`
 	Totals         scenarioSummary             `json:"totals"`
@@ -113,7 +115,7 @@ func newReliabilityReport(c reliabilityConfig) *reliabilityReport {
 		Revision: revision, GoVersion: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		Seed: c.Seed, FirstTrial: c.First, Smoke: c.Smoke, Parallel: c.Parallel, Planned: c.Trials,
 		Scenarios: map[string]*scenarioSummary{}, Violations: map[string]int{},
-		Failures: []failureRecord{}, Pending: reliabilityPendingScenarios, config: c,
+		Unfinished: []int{}, Failing: []int{}, Failures: []failureRecord{}, Pending: reliabilityPendingScenarios, config: c,
 	}
 	// A run that never starts a trial reports all of them as not attempted.
 	r.finish(0)
@@ -187,8 +189,10 @@ func (r *reliabilityReport) onlySkipped() bool {
 }
 
 // finish computes the totals of the trials so far. It can run after every
-// batch.
+// trial. A trial that started but has no result is not attempted, and is
+// also listed as unfinished, and as failing if it has failed already.
 func (r *reliabilityReport) finish(elapsed time.Duration) {
+	slices.SortFunc(r.Failures, func(a, b failureRecord) int { return a.Trial - b.Trial })
 	r.NotAttempted = r.Planned - r.Attempted
 	r.ElapsedSeconds = math.Round(elapsed.Seconds()*1000) / 1000
 	if elapsed > 0 {

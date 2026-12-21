@@ -3,10 +3,12 @@ package controllerruntime_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +163,67 @@ func TestReliabilityReportNeverReplacesAnEarlierRun(t *testing.T) {
 	}
 	if got := readReliabilityReport(t, path); got.Attempted != 1 || got.NotAttempted != 1 {
 		t.Fatalf("kept report: attempted %d, not attempted %d; want 1 and 1", got.Attempted, got.NotAttempted)
+	}
+}
+
+// A killed run must keep each finished trial, above all a failed one, and
+// name the trials it cut off.
+func TestReliabilityRecorderWritesEachTrialAsItEnds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+	recorder := &reliabilityRecorder{path: path, started: time.Now(),
+		report: newReliabilityReport(reliabilityConfig{Trials: 3, scenarios: []string{"a"}})}
+	for _, index := range []int{1, 0, 2} {
+		if err := recorder.begin(index); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, record := range []trialRecord{{Index: 2, Scenario: "a", Outcome: outcomeFailed}, {Index: 1, Scenario: "a", Outcome: outcomeFailed}} {
+		if err := recorder.end(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := readReliabilityReport(t, path)
+	summary := fmt.Sprintf("%d failed, %d attempted, %d not attempted, unfinished %v", got.Totals.Failed, got.Attempted, got.NotAttempted, got.Unfinished)
+	if want := "2 failed, 2 attempted, 1 not attempted, unfinished [0]"; summary != want {
+		t.Fatalf("report = %s; want %s", summary, want)
+	}
+	if len(got.Failures) != 2 || got.Failures[0].Trial != 1 {
+		t.Fatalf("failures = %+v, want trials 1 and 2 in order", got.Failures)
+	}
+}
+
+// A trial that failed and then hangs is never classified, so its failure
+// must be in the report before that.
+func TestReliabilityTrialReportsAViolationWhileItRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+	recorder := &reliabilityRecorder{path: path, started: time.Now(),
+		report: newReliabilityReport(reliabilityConfig{Trials: 2, scenarios: []string{"a"}})}
+	if err := recorder.begin(1); err != nil {
+		t.Fatal(err)
+	}
+	trial := &wakeTrial{t: t, record: &trialRecord{Index: 1, Scenario: "a"}, failing: func() {
+		if err := recorder.failing(1); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	trial.note("one_instance_per_wake")
+	trial.note("no_unauthorized_destroy")
+	if got := readReliabilityReport(t, path); !slices.Equal(got.Failing, []int{1}) || !slices.Equal(got.Unfinished, []int{1}) {
+		t.Fatalf("failing %v, unfinished %v; want trial 1 in both", got.Failing, got.Unfinished)
+	}
+	if err := recorder.end(trialRecord{Index: 1, Scenario: "a", Outcome: outcomeFailed}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readReliabilityReport(t, path); len(got.Failing) != 0 || got.Totals.Failed != 1 {
+		t.Fatalf("failing %v, failed %d; want none and 1", got.Failing, got.Totals.Failed)
+	}
+}
+
+func TestReliabilityRecorderReportsAFailedWrite(t *testing.T) {
+	recorder := &reliabilityRecorder{path: filepath.Join(t.TempDir(), "missing", "report.json"), started: time.Now(),
+		report: newReliabilityReport(reliabilityConfig{Trials: 1, scenarios: []string{"a"}})}
+	if err := recorder.begin(0); !errors.Is(err, fs.ErrNotExist) || !strings.HasPrefix(err.Error(), "write the reliability report: ") {
+		t.Fatalf("error = %v, want the failed write", err)
 	}
 }
 
