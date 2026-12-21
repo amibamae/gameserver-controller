@@ -107,7 +107,7 @@ func (c *paperClient) play(r *bufio.Reader, id byte, data []byte) error {
 			return err
 		}
 		return c.configure(r)
-	case 0x73:
+	case 0x1e, 0x73: // Profileless chat (Paper /say) and system chat (Velocity).
 		select {
 		case c.messages <- string(data):
 		default:
@@ -185,6 +185,9 @@ func TestPaperClientSwitch(t *testing.T) {
 	}
 	send(0x73, []byte("world marker")...)
 	c.expect(t, "world marker")
+	// Paper broadcasts console /say through the profileless chat packet.
+	send(0x1e, []byte("arrival challenge")...)
+	c.expect(t, "arrival challenge")
 	send(0x42, 128)
 	if err := <-c.stopped; err.Error() != "invalid teleport ID" {
 		t.Fatal(err)
