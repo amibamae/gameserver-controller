@@ -2,6 +2,7 @@ package controllerruntime_test
 
 import (
 	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
@@ -85,6 +86,26 @@ func TestRepeatedWriteIgnoresReadsAndEarlierCalls(t *testing.T) {
 	after["game.install"] = 3
 	if got := errorText(repeatedWrite(calls, false, before, after)); got != "game.install was called 2 times for one wake, want at most 1" {
 		t.Fatalf("error = %q, want the repeated install", got)
+	}
+}
+
+func TestProvedRestartNeedsTheKillAtTheStartSuccessAndTheOrder(t *testing.T) {
+	blind := []string{"execution.unit.create", unitStartCall, unitStartCall, "execution.unit.inspect", "execution.unit.inspect"}
+	for _, test := range []struct {
+		killedAt  string
+		succeeded bool
+		calls     []string
+		want      bool
+	}{
+		{unitStartCall, true, provedRestart, true},
+		{"execution.unit.create", true, provedRestart, false},
+		{unitStartCall, false, provedRestart, false},
+		{unitStartCall, true, blind, false},
+		{unitStartCall, true, append(slices.Clone(provedRestart), "execution.unit.inspect"), false},
+	} {
+		if got := provedRestartOf(test.killedAt, test.succeeded, test.calls); got != test.want {
+			t.Errorf("killed at %s, succeeded %t, calls %v: got %t, want %t", test.killedAt, test.succeeded, test.calls, got, test.want)
+		}
 	}
 }
 

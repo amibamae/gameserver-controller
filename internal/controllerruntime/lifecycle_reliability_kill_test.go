@@ -97,8 +97,7 @@ func scenarioControllerKilled(w *wakeTrial) {
 		}
 	}
 	record := w.settle(id)
-	restarted := killed.Capability == unitStartCall && record.Status == protocolstate.OperationSucceeded &&
-		slices.Equal(w.fixture.ExecutionCalls(w.t)[earlier:], provedRestart)
+	restarted := provedRestartOf(killed.Capability, record.Status == protocolstate.OperationSucceeded, w.fixture.ExecutionCalls(w.t)[earlier:])
 	if err := repeatedWrite(calls, restarted, w.before, w.fixture.CapabilityCounts(w.t)); err != nil {
 		w.violate("no_repeated_write", "%v", err)
 	}
@@ -144,7 +143,13 @@ func writes(calls []runtime.ManagementReferenceWakeCall, capability string) bool
 	return false
 }
 
-// repeatedWrite finds a call that changes something and was repeated since
+// provedRestartOf reports whether a wake killed at killedAt may have started
+// its unit twice: it succeeded, and its execution calls are provedRestart.
+func provedRestartOf(killedAt string, succeeded bool, executionCalls []string) bool {
+	return killedAt == unitStartCall && succeeded && slices.Equal(executionCalls, provedRestart)
+}
+
+// repeatedWrite reports a call that changes something and was repeated since
 // before without proof that the first one had no effect. Only the unit start
 // has such a proof; restarted is whether the wake has it.
 func repeatedWrite(calls []runtime.ManagementReferenceWakeCall, restarted bool, before, after map[string]int) error {
