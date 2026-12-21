@@ -205,7 +205,7 @@ func (p *referenceProvider) Invoke(ctx context.Context, request adapter.InvokeRe
 		return adapter.InvokeResponse{}, err
 	}
 	capability := request.Params.Capability
-	if err := p.log(referenceCall{Capability: capability, Input: request.Params.Input}); err != nil {
+	if err := p.admit(referenceCall{Capability: capability, Input: request.Params.Input}); err != nil {
 		return adapter.InvokeResponse{}, err
 	}
 	now := time.Now().UTC()
@@ -258,12 +258,21 @@ func (p *referenceProvider) holdReplyIfRequested(ctx context.Context, capability
 }
 
 func (p *referenceProvider) log(call referenceCall) error {
-	category := string(p.Descriptor().Category)
-	file, err := os.OpenFile(filepath.Join(p.directory, category+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	return appendReferenceJSONLine(p.callLog(), call)
+}
+
+// callLog is the record of the calls that reached this adapter.
+func (p *referenceProvider) callLog() string {
+	return filepath.Join(p.directory, string(p.Descriptor().Category)+".jsonl")
+}
+
+// appendReferenceJSONLine appends value to path as one JSON line.
+func appendReferenceJSONLine(path string, value any) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
-	return errors.Join(json.NewEncoder(file).Encode(call), file.Close())
+	return errors.Join(json.NewEncoder(file).Encode(value), file.Close())
 }
 
 func (p *referenceProvider) observe(ctx context.Context, capability string, input referenceDocument, now string) (referenceDocument, error) {
