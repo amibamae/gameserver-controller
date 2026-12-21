@@ -258,8 +258,12 @@ func (p *referenceProvider) holdReplyIfRequested(ctx context.Context, capability
 }
 
 func (p *referenceProvider) log(call referenceCall) error {
-	category := string(p.Descriptor().Category)
-	return appendReferenceJSONLine(filepath.Join(p.directory, category+".jsonl"), call)
+	return appendReferenceJSONLine(p.callLog(), call)
+}
+
+// callLog is the record of the calls that reached this adapter.
+func (p *referenceProvider) callLog() string {
+	return filepath.Join(p.directory, string(p.Descriptor().Category)+".jsonl")
 }
 
 // appendReferenceJSONLine appends value to path as one JSON line.

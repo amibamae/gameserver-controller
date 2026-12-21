@@ -53,8 +53,8 @@ outcome:
 
 Scenarios also fail on `one_operation_per_wake` (a replay or concurrent join
 got a second operation), `no_start_from_bad_evidence` (a refused wake
-created, restored or started anything), `outage_reached` (no call was refused
-in an outage trial) and `expected_outcome`. A failed trial
+created, restored or started anything), `outage_reached` (an outage
+trial's call was not refused as described below) and `expected_outcome`. A failed trial
 whose state could not be read reports `invariants_not_checked`. A trial is
 classified after its cleanup, so a controller that fails to close fails it.
 
@@ -87,10 +87,19 @@ A refused call that changes something looks to the controller like one whose
 reply was lost, so the trial fails unless the wake waits for an operator at
 exactly that call, with the server lock held, and still refuses a new join
 after the outage ends. A refused call is recorded apart from the calls that
-reached the scripted adapters, so it never counts as a VM create. On main, a
-wake held this way stays held across a controller restart: recovering from a
-short outage needs an operator. Automatic reconciliation of such a call would
-change this scenario's expected outcome.
+reached the scripted adapters, so it never counts as a VM create. The
+controller reconciles each refused call, but continues only on proof: it
+looks the VM up by its resource key and holds the wake when none is found;
+it holds a restore that never began, which leaves nothing to inspect; and it
+inspects the unit, finds it stopped and starts it once more, which the outage
+refuses again. The trial therefore fails unless the call was refused exactly
+once, or, for the unit start only, twice with one unit inspection between,
+and the wake is held with `core.reconciliation.operator_required`, or with
+`core.operation.retry_limit` after the unit start's one retry.
+On main, a wake held this way stays held across a controller restart, so an
+outage that refuses the create or the restore needs an operator. By the
+code, one that ends before the unit start is repeated would not, but no
+trial ends an outage that early.
 
 ### Pending, not counted
 
