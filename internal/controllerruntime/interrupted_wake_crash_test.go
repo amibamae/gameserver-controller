@@ -43,6 +43,22 @@ var wakeCalls = []struct {
 	{"game.readiness.check", callRepeated},
 }
 
+// ManagementReferenceWakeCall is one call of a wake. Writes is set for a
+// call that changes something, which must never be repeated blindly.
+type ManagementReferenceWakeCall struct {
+	Capability string
+	Writes     bool
+}
+
+// ManagementReferenceWakeCalls returns all calls of a wake, in order.
+func ManagementReferenceWakeCalls() []ManagementReferenceWakeCall {
+	calls := make([]ManagementReferenceWakeCall, len(wakeCalls))
+	for i, call := range wakeCalls {
+		calls[i] = ManagementReferenceWakeCall{Capability: call.capability, Writes: call.after != callRepeated}
+	}
+	return calls
+}
+
 // TestReferenceControllerRecoversAWakeKilledDuringAnyCall kills the
 // controller process during each call of a wake, after the call took effect.
 // The restarted controller finishes the wake on its one VM, or holds it for
@@ -110,12 +126,19 @@ func (c *coldReference) requireHeldWake(t *testing.T, operationID string, index 
 }
 
 // requireWritesOnce checks that each writing call among the first reached
-// calls of the wake was made once, and each later one never.
+// calls of the wake was made once, and each later one never. No call outside
+// the wake, such as a destroy, may have been made, except a lookup.
 func (c *coldReference) requireWritesOnce(t *testing.T, reached int) {
 	t.Helper()
 	want := map[string]int{}
+	for capability := range referenceCapabilityCounts(t, c.f.dir) {
+		want[capability] = 0
+	}
+	// The lookup that proves an interrupted create only reads.
+	delete(want, "hosting.instance.find_by_resource_key")
 	for position, call := range wakeCalls {
 		if call.after == callRepeated {
+			delete(want, call.capability)
 			continue
 		}
 		want[call.capability] = 0
