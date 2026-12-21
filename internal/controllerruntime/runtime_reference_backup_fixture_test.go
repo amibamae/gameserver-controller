@@ -192,7 +192,7 @@ func (p *referenceProvider) getObject(ctx adapter.RequestContext, input referenc
 	if err != nil {
 		return nil, err
 	}
-	if referenceFileExists(p.directory, referenceCorruptReadback) {
+	if referenceFileExists(dir, referenceCorruptReadback) {
 		data[0] ^= 1
 	}
 	if err := writeReferenceStream(ctx, data); err != nil {
