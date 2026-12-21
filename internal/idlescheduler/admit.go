@@ -11,17 +11,17 @@ import (
 // the policy decides, the Outcome carries the scalingpolicy reason instead,
 // such as "in_decision_window" or "waiting_for_decision_window".
 const (
-	ReasonMissingServerID         = "server_id_missing"
-	ReasonDuplicateServerID       = "server_id_duplicate"
-	ReasonShutdownInFlight        = "shutdown_in_flight"
-	ReasonUnknownCreatedAt        = "created_at_unknown"
-	ReasonCreatedAtAfterNow       = "created_at_after_now"
-	ReasonMissingIdleEvidence     = "idle_evidence_missing"
-	ReasonIdleSinceAfterNow       = "idle_since_after_now"
-	ReasonInvalidIdleShutdown     = "idle_shutdown_invalid"
-	ReasonInvalidScalingPolicy    = "scaling_policy_invalid"
-	ReasonRequestFailed           = "shutdown_request_failed"
-	ReasonShutdownPlanned         = "shutdown_planned"
+	ReasonMissingServerID     = "server_id_missing"
+	ReasonDuplicateServerID   = "server_id_duplicate"
+	ReasonShutdownInFlight    = "shutdown_in_flight"
+	ReasonUnknownCreatedAt    = "created_at_unknown"
+	ReasonCreatedAtAfterNow   = "created_at_after_now"
+	ReasonMissingIdleEvidence = "idle_evidence_missing"
+	ReasonIdleSinceAfterNow   = "idle_since_after_now"
+	ReasonInvalidIdleShutdown = "idle_shutdown_invalid"
+	ReasonInvalidScalingPolicy = "scaling_policy_invalid"
+	ReasonRequestFailed       = "shutdown_request_failed"
+	ReasonShutdownPlanned     = "shutdown_planned"
 )
 
 // evidenceCheck returns a Reason* constant when the server's evidence is not
