@@ -11,7 +11,7 @@ synthetic world. No account, deployed lobby, cloud resource or public listener i
 export GSC_VELOCITY_JAR=/absolute/path/to/velocity-3.4.0-566.jar
 test -r "$GSC_VELOCITY_JAR" || exit 1
 sh plugins/velocity/gradlew -p plugins/velocity --offline jar test
-go test -count=1 -v ./internal/controllerruntime -run '^TestVelocity(ScriptedManagement|ReferenceProvision|Private|Route|WakeInventory)'
+go test -count=1 -v ./internal/controllerruntime -run '^TestVelocity(ScriptedManagement|ReferenceProvision|Private|Route|Wake|GuestEnrollment|EnrolledInventory)'
 go test -race -count=1 -v ./internal/controllerruntime -run '^TestVelocityReferenceProvision$'
 ```
 
@@ -82,12 +82,99 @@ invalidates its transfer permit, even if the new address is unchanged.
 **Keep the remote rehearsal on hold.** The Linux fixture explicitly starts
 `Runtime.ServeVelocityWake` against the built controller. It supplies a
 simulated provider ledger, ephemeral test identities and a loopback relay.
-The scripted cases substitute store records too. No service starts by
-default. The guest enrollment channel, real provider inventory and service
-startup still need independent verification. Keep the controller and proxy
-on an isolated trusted host. Never expose the local listener or give the
-guest the bridge credential. Stop the route and the proxy together before
-reusing the port.
+The scripted cases substitute store records too.
+
+## Opt-in controller startup and guest enrollment
+
+With management HTTPS enabled, `controller serve` starts a private listener
+only when a Velocity adapter has a `velocity.wake` block. Use one dedicated
+adapter with a numeric loopback bridge. Set the server's `adapters.integration`
+to that adapter and leave `network.join_mode` at `none`. Use the isolated
+`staging` environment with production backup access `none`, a Vultr reference
+profile, both capacity limits set to one, `restore.provision_from_backup: true`,
+destroy disabled and no idle shutdown. Match the plugin's server, backend
+and verified backup selection. This fragment uses example values only.
+
+```yaml
+# Under the adapter's velocity settings
+wake:
+  server_id: reference-paper
+  backend_id: survival
+  backup_id: backup-1
+  inventory_adapter_id: hosting.inventory
+  enrollment_path: /run/gsc-enrollment/survival.der
+  local_port: 25567
+  relay_port: 25566
+```
+
+* Keep the existing bridge secret references. Add distinct systemd references
+  under the adapter's `secret_refs` for `wake_client_cert`, `wake_client_key`
+  and `wake_guest_ca`. Use a dedicated staging guest CA. The relay trusts a
+  separate controller client CA. Keep the bridge token off the guest.
+* Declare `hosting.inventory` as a separate hosting adapter with
+  `implementation: vultr`, `vultr.environment_id: staging` and a distinct
+  `api_token` reference for read-only access to the same isolated account.
+  The provisioning adapter still creates the VM. Complete inventory must
+  contain exactly one matching resource-key label and that VM must be active,
+  running and healthy. Its ID must match the durable reservation. The
+  controller never takes a relay address from the public interface or a label.
+* Enrollment is operator-mediated. Generate the relay key on the guest.
+  Before signing a CSR, an independent staging issuer must authenticate the
+  guest through a separately verified host key or console and confirm the
+  reserved VM ID, resource key and private IP. Never approve guest-supplied
+  names or addresses on trust. Issue a short-lived server-auth-only leaf
+  directly from the dedicated CA with one RFC 1918 or IPv6 ULA IP SAN and one
+  URI SAN. Use the following form with each segment escaped by Go's
+  `url.PathEscape` and the **creating** adapter ID.
+
+  ```text
+  gsc://staging/<hosting-adapter>/<server>/<backup>/<resource-key>/<vm-id>
+  ```
+
+* Install the signed leaf on the relay. Atomically publish only that public
+  leaf as a single DER file (64 KiB maximum) in a trusted directory writable
+  only by the enrollment operator. Keep it outside the guest and proxy's
+  control. The controller waits for the file and requires proof of possession
+  over mutual TLS. Missing or changed evidence blocks new streams. Removing
+  the file does not terminate existing streams. For revocation or rotation,
+  stop the route and proxy together, drain connections and remove the old
+  registration before reusing the loopback port on 127.0.0.1.
+
+`TestVelocityWakeConfiguredRuntime` requires Linux to build the reference
+runtime with local stream adapters. `TestVelocityWakeStartup` uses a resolved
+test profile, a temporary store and an HTTP bridge fixture. Enrollment and
+inventory tests use ephemeral certificates and an in-memory Vultr transport.
+These tests do not issue credentials on a real VM, install the relay, verify
+provider permissions or establish private connectivity. Those steps and a
+combined live rehearsal require separate approval.
+
+## Enrolled wake through normal startup
+
+Use the enrolled-wake step in [the Velocity workflow](../../.github/workflows/velocity-plugin.yml)
+on a disposable Linux runner after preparing the pinned JAR and bridge above.
+It builds the shipping controller and the test binary in normal and race modes.
+The launcher creates a fresh network namespace, brings up only loopback and
+assigns it the synthetic guest address `10.77.0.2/32`. It drops privileges and
+clears the environment before running the test. Never add this address to a
+host interface. The test refuses a network with a non-loopback interface.
+
+Each route seeds a temporary durable store with a scripted world, a verified
+backup and an explicitly approved simulated destroy. The setup controller
+then closes. The test launches `controller serve --config` over that store
+with destroy disabled and the staging route enabled. A local fault injector
+forwards the plugin's requests to the real management HTTPS listener and
+drops the first accepted reply. A local TLS inventory fixture reads only the
+simulated provider ledger. It never forwards a request. Only the isolated
+controller receives its synthetic trust configuration.
+
+Require `TestVelocityEnrolledWake` to pass for `hostname`, `command` and
+`alias` on amd64 and arm64, with and without the race detector. Withhold the
+guest leaf through the first inventory lookup. Reject early guest contact.
+After enrollment, expect four private relay connections (registration, ping
+and two players). Shut down the process, reopen its store and match the
+replayed Location to the successful operation, restore order, exact object
+version and digest. The approval, provider, issuer, world and game peers are
+fixtures. This does not authorize an external rehearsal.
 
 ## Evidence
 
@@ -121,3 +208,40 @@ accepted ID, create count, backup ID, object version, SHA-256 and survival login
    or instance, missing or expired readiness, future observations and failed ping.
    The proxy rechecks the controller assertion's expiry after the ping and when
    admitting the connection.
+
+## Optional real Paper wake
+
+Use the **Velocity plugin** workflow's manual run only after the operator has
+accepted the [Minecraft EULA](https://www.minecraft.net/eula) and authorized
+temporary isolated servers. Select `paper_eula` for that run. Push and pull
+request runs leave it off. A skipped job or passing scripted case supplies no
+Paper evidence. Check the commit and both native runner logs for an explicit
+`PASS: TestVelocityPaperWake`.
+
+The opt-in step downloads [Paper 1.21.4 build 232](https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/232)
+and the corresponding Mojang server input before network isolation. The workflow
+and test both check SHA-256. The enrolled test's race-enabled controller and
+test binaries run unprivileged in a fresh Linux network namespace with only
+loopback. Java receives no account credentials. All JVMs use separate temporary
+directories. Do not expose these offline-mode listeners on a shared network.
+
+- Start a temporary Paper world, freeze its clock at a random tick, query it
+  and stop cleanly. Back up only its `world/level.dat` through the reference
+  adapters and the controller's stream transport. No executable comes from
+  the backup.
+- Use a separate Paper lobby, real Velocity, and three synthetic 1.21.4 players.
+  A hostname join and `/gsc server survival` must share one operation despite a
+  dropped 202. Require one simulated create and the selected version and digest.
+- Start a fresh Paper process only from the restored file at the replacement
+  start step. Require its in-game clock to match before reporting running.
+  Use the enrolled route and require both original clients to receive a fresh
+  message sent only when both players are present on the destination.
+  Have a third waiter disconnect and reconnect with the same identity before
+  enrollment. Require the new connection to receive a fresh lobby-only message
+  after both transfers, with no additional relay connection.
+
+Record the operation, backup version and digest, tick, relay count, destination
+and player names from the run. Hosting, inventory, storage, unit management and
+game adapter responses are scripted. This exercise does not establish terrain,
+inventory or plugin recovery, production authentication, real guest boot time,
+or provider behavior. Keep the separate supervised rehearsal on hold.

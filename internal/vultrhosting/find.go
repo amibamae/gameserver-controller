@@ -42,6 +42,31 @@ func (a *Adapter) findByResourceKey(ctx context.Context, input json.RawMessage) 
 	if err := decodeStrict(input, &request); err != nil || !resourceKeyPattern.MatchString(request.ResourceKey) {
 		return nil, errors.New("invalid Vultr resource key lookup input")
 	}
+	matches, err := a.resourceMatches(ctx, request.ResourceKey)
+	if err != nil {
+		return nil, err
+	}
+	return findOutput{ResourceKey: request.ResourceKey, InventoryComplete: true,
+		Matches: matches, ObservedAt: a.observedAt()}, nil
+}
+
+// ActiveInstanceID returns a candidate for independent identity verification.
+// A stopped or ambiguous label match is never sufficient for a private route.
+func (a *Adapter) ActiveInstanceID(ctx context.Context, key string) (string, error) {
+	if !resourceKeyPattern.MatchString(key) {
+		return "", errors.New("invalid Vultr resource key lookup input")
+	}
+	matches, err := a.resourceMatches(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	if len(matches) != 1 || matches[0].State != "active" {
+		return "", errors.New("Vultr inventory requires exactly one active resource match")
+	}
+	return matches[0].InstanceRef.ExternalID, nil
+}
+
+func (a *Adapter) resourceMatches(ctx context.Context, key string) ([]findMatch, error) {
 	var instances []vultrapi.Instance
 	err := a.withToken(func(token []byte) error {
 		var listErr error
@@ -51,8 +76,7 @@ func (a *Adapter) findByResourceKey(ctx context.Context, input json.RawMessage) 
 	if err != nil {
 		return nil, errors.New("Vultr inventory lookup failed; matches are unknown")
 	}
-	return findOutput{ResourceKey: request.ResourceKey, InventoryComplete: true,
-		Matches: a.matches(instances, request.ResourceKey), ObservedAt: a.observedAt()}, nil
+	return a.matches(instances, key), nil
 }
 
 // matches keeps distinct instances whose label is exactly key, at most two.

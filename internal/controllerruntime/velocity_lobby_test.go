@@ -135,13 +135,25 @@ type lobbyRun struct {
 	lobby, world, other *wireBackend
 }
 
-func launchVelocity(t *testing.T, handler http.Handler, secret, body, mode string, private *runtime.PrivateWakeTest) *lobbyRun {
+type lobbySetup struct {
+	run            *lobbyRun
+	socket, bridge net.Listener
+	key            string
+}
+
+func newLobbySetup(t *testing.T, mode string) lobbySetup {
 	t.Helper()
-	jar, plugin := velocityFiles(t)
 	socket := localSocket(t)
 	v := &lobbyRun{socket.Addr().String(), newWireBackend(t, "lobby", false), newWireBackend(t, "survival", mode == "ping"), newWireBackend(t, "other", false)}
 	bridge := localSocket(t)
 	key := rand.Text()
+	return lobbySetup{v, socket, bridge, key}
+}
+
+func launchVelocity(t *testing.T, handler http.Handler, secret, body, mode string, private *runtime.PrivateWakeTest) *lobbyRun {
+	t.Helper()
+	setup := newLobbySetup(t, mode)
+	v, bridge, key := setup.run, setup.bridge, setup.key
 	publisherKey := key
 	if mode == "wrongKey" {
 		publisherKey = secret // A management key must never authenticate a bridge write.
@@ -153,6 +165,13 @@ func launchVelocity(t *testing.T, handler http.Handler, secret, body, mode strin
 	} else {
 		handler = v.publisher(t, handler, mode, bridgeClient)
 	}
+	return setup.start(t, handler, secret, body, mode, backend)
+}
+
+func (s lobbySetup) start(t *testing.T, handler http.Handler, secret, body, mode, backend string) *lobbyRun {
+	t.Helper()
+	jar, plugin := velocityFiles(t)
+	v, socket, bridge, key := s.run, s.socket, s.bridge, s.key
 	api := httptest.NewServer(handler)
 	t.Cleanup(api.Close)
 	dir := t.TempDir()

@@ -57,6 +57,7 @@ var reliabilityScenarios = []reliabilityScenarioSpec{
 	{"wake_restore_reply_lost", scenarioRestoreReplyLost},
 	{"wake_readiness_unproven", scenarioReadinessUnproven},
 	{"returning_player_after_restart", scenarioReturningPlayer},
+	{"wake_controller_killed", scenarioControllerKilled},
 }
 
 func reliabilityScenarioNames() []string {

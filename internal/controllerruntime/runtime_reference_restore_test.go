@@ -175,7 +175,7 @@ func (p *referenceProvider) restoreWorld(ctx adapter.RequestContext, input refer
 	if err != nil {
 		return nil, err
 	}
-	if string(data) != referenceBackupWorld {
+	if string(data) != p.fixtureWorld() {
 		return nil, errors.New("game restore did not receive the exact backed-up bytes")
 	}
 	if err := os.WriteFile(filepath.Join(p.directory, referenceRestoredWorldFile), data, 0o600); err != nil {

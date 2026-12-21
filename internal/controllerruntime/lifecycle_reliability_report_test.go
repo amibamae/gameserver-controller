@@ -31,6 +31,9 @@ type trialRecord struct {
 	Wake       time.Duration
 	Violations []string
 	Detail     string
+	// Killed is where a kill landed in the wake, in the scenario that kills
+	// the controller.
+	Killed string
 }
 
 type durationSummary struct {
@@ -48,6 +51,7 @@ type scenarioSummary struct {
 	Skipped     int             `json:"skipped"`
 	TimedOut    int             `json:"timed_out"`
 	Retries     int             `json:"retries"`
+	Killed      map[string]int  `json:"kills_landed,omitempty"`
 	WakeMillis  durationSummary `json:"wake_ms"`
 	wake        []float64
 }
@@ -165,6 +169,12 @@ func (s *scenarioSummary) count(rec trialRecord) {
 	if rec.TimedOut {
 		s.TimedOut++
 	}
+	if rec.Killed != "" {
+		if s.Killed == nil {
+			s.Killed = map[string]int{}
+		}
+		s.Killed[rec.Killed]++
+	}
 	// Only a successful wake has a duration a player would see. Refusals,
 	// failures and timeouts are counted by their outcome instead.
 	if rec.Outcome == outcomeSuccess && rec.Wake > 0 {
@@ -248,5 +258,4 @@ var reliabilityPendingScenarios = []pendingScenario{
 	{"pre_delete_restore_check", "the retirement boot test in CORE_DESIGN.md is planned, not implemented"},
 	{"proxmox_hosting", "no Proxmox hosting adapter on main"},
 	{"lobby_transfer_after_readiness", "Velocity transfer is proved by the Velocity tests, not driven by this harness"},
-	{"controller_kill_during_wake", "trials stop the controller gracefully; TestReferenceControllerRecoversAWakeKilledDuringAnyCall proves a process kill"},
 }

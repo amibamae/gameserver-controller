@@ -33,6 +33,16 @@ New bootstraps refuse the old `minecraft-sync.sh` mirror. For any existing VM th
 
    Restore reads the receipt's exact protected version and publishes the local archive only after checking its size and SHA-256. Review the archive before extracting it into a disposable, isolated world. This proves archive integrity. Game-level readiness, inventories, lineage and safe world extraction need their own check. The receipt is outside the managed `server.backup` lifecycle and does not grant destroy approval.
 
+## Planned: direct restore to a verified replacement VM
+
+This is a proposed cold-wake optimization, not an enabled restore mode or a replacement for the independent recovery drill above. The controller remains responsible for authorization, backup selection, and readiness; the guest downloads the archive directly from Wasabi so the controller does not relay the payload.
+
+1. Select the authorized, verified backup for the intended world and generation. Pin its bucket, key, exact version ID, size, and SHA-256 from the trusted record. Never substitute the latest object or silently fall back to another backup.
+2. Verify the exact replacement VM and SSH host identity through the existing [host-key handoff](SUPERVISED_PILOT.md#ssh-keys-and-the-host-key-handoff) or an independently verified host key. Only then deliver a short-lived [presigned HTTPS download URL](https://docs.wasabi.com/docs/more-options-for-folders-and-files) for a GET of that exact version. The guest receives no reusable Wasabi credential or permission to list, write, or delete. Treat the URL as a bearer secret: keep it out of bootstrap user data, command-line arguments, logs, and durable records. If it expires, recheck authorization and guest identity before issuing a new URL for the same version.
+3. Download into private, inactive staging. Enforce the expected byte count and staging limit, verify SHA-256 against the trusted record, safely extract, and validate the restored world before activating it. A mismatch, interrupted download, or unverified guest leaves Paper stopped and players in the lobby. Do not mark the VM ready or register it with Velocity until the existing restore, game and route checks pass.
+
+Before enabling, test exact-version binding, expiration, interrupted transfers, corrupt archives, wrong guest identity, and secret redaction with synthetic fixtures. In a separately authorized staging rehearsal, compare controller-relayed and direct cold wakes using the same archive, measuring time to readiness and bytes downloaded, including retries. Preserve the controller-relayed path and all existing safety gates; this plan does not modify Protocol 1.0.0 or authorize live changes.
+
 ## Supervised rehearsal still required
 
 Use only a dedicated staging bucket and synthetic data. Check these cases using separate provider identities.
