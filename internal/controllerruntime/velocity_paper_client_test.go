@@ -101,11 +101,7 @@ func (c *paperClient) play(r *bufio.Reader, id byte, data []byte) error {
 	case 0x37:
 		return mcWrite(c, 0x2b, data)
 	case 0x42:
-		_, n := binary.Uvarint(data)
-		if n <= 0 || n > 5 {
-			return errors.New("invalid teleport ID")
-		}
-		return mcWrite(c, 0, data[:n])
+		return c.confirmTeleport(data)
 	case 0x70:
 		if err := mcWrite(c, 0x0e); err != nil {
 			return err
@@ -119,6 +115,14 @@ func (c *paperClient) play(r *bufio.Reader, id byte, data []byte) error {
 		}
 	}
 	return nil
+}
+
+func (c *paperClient) confirmTeleport(data []byte) error {
+	_, n := binary.Uvarint(data)
+	if n <= 0 || n > 5 {
+		return errors.New("invalid teleport ID")
+	}
+	return mcWrite(c, 0, data[:n])
 }
 
 func (c *paperClient) expect(t *testing.T, marker string) {

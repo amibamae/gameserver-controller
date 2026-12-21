@@ -229,13 +229,16 @@ directories. Do not expose these offline-mode listeners on a shared network.
   and stop cleanly. Back up only its `world/level.dat` through the reference
   adapters and the controller's stream transport. No executable comes from
   the backup.
-- Use a separate Paper lobby, real Velocity, and two minimal 1.21.4 clients.
+- Use a separate Paper lobby, real Velocity, and three synthetic 1.21.4 players.
   A hostname join and `/gsc server survival` must share one operation despite a
   dropped 202. Require one simulated create and the selected version and digest.
 - Start a fresh Paper process only from the restored file at the replacement
   start step. Require its in-game clock to match before reporting running.
   Use the enrolled route and require both original clients to receive a fresh
   message sent only when both players are present on the destination.
+  Have a third waiter disconnect and reconnect with the same identity before
+  enrollment. Require the new connection to receive a fresh lobby-only message
+  after both transfers, with no additional relay connection.
 
 Record the operation, backup version and digest, tick, relay count, destination
 and player names from the run. Hosting, inventory, storage, unit management and

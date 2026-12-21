@@ -114,6 +114,10 @@ func TestPaperBackupFixture(t *testing.T) {
 	if err := p.loadFixtureWorld(); err != nil || !bytes.Equal([]byte(p.fixtureWorld()), level) {
 		t.Fatalf("binary level.dat: %v", err)
 	}
+}
+
+func TestPaperRejectsInvalidLevelSize(t *testing.T) {
+	p := &referenceProvider{directory: t.TempDir()}
 	for _, size := range []int{0, paperMaxLevel + 1} {
 		writeWakeFile(t, p.directory, paperSource, make([]byte, size))
 		if err := p.loadFixtureWorld(); err == nil || err.Error() != "invalid Paper level size" {

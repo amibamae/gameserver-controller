@@ -138,13 +138,18 @@ func (s *paperServer) command(t *testing.T, command string) {
 
 func (s *paperServer) expect(t *testing.T, marker string, timeout time.Duration) {
 	t.Helper()
+	s.expectCount(t, marker, 1, timeout)
+}
+
+func (s *paperServer) expectCount(t *testing.T, marker string, count int, timeout time.Duration) {
+	t.Helper()
 	deadline := time.After(timeout)
 	for {
 		data, err := os.ReadFile(filepath.Join(s.dir, "console.log"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(data), marker) {
+		if strings.Count(string(data), marker) >= count {
 			return
 		}
 		tail := string(data[max(0, len(data)-1200):])
@@ -152,7 +157,7 @@ func (s *paperServer) expect(t *testing.T, marker string, timeout time.Duration)
 		case <-s.done:
 			t.Fatalf("Paper stopped before %q: %s", marker, tail)
 		case <-deadline:
-			t.Fatalf("Paper never reported %q: %s", marker, tail)
+			t.Fatalf("Paper did not report %q %d time(s): %s", marker, count, tail)
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
