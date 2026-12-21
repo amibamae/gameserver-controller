@@ -98,7 +98,7 @@ For future releases, build the same reviewed source for both targets, verify the
 - [ ] Measure idle CPU and memory, database growth, boot/restore/readiness time, player wait, backup and verification duration, network/disk usage, recovery time and billed VM hours. Compare total operating cost against fixed-price hosting for representative workloads; distinguish measurements from estimates.
 - [ ] Evaluate actual session-cost accounting, configurable spending limits and alerts, and billing-aware shutdown using documented provider behavior. Do not let cost optimization bypass data safety or active-player protections.
 - [ ] Evaluate optional scheduled prewarming and idle grace policies to reduce cold starts; disclose the cost tradeoff and keep scale-to-zero available.
-- [ ] Evaluate incremental/deduplicated backups and direct VM-to-object-storage transfers with independent verification. Prefer mature tools where compatible with world lineage, authorization and restore guarantees.
+- [ ] Evaluate incremental/deduplicated backups and direct VM-to-object-storage transfers with independent verification. Prefer mature tools where compatible with world lineage, authorization and restore guarantees. Use the [backup storage cost and migration guide](BACKUP_STORAGE_OPERATIONS.md) for operator estimates and provider qualification.
 
 ### P3: Expand through justified optional integrations
 
