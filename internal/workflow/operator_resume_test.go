@@ -315,35 +315,54 @@ func TestOperatorResumeOfALostBootstrap(t *testing.T) {
 		Operator: resumeTestOperator, Evidence: resumeTestEvidence}, time.Now()); !errors.Is(err, ErrResumeNeedsID) {
 		t.Fatalf("resume without an execution ID = %v, want %v", err, ErrResumeNeedsID)
 	}
-	for _, attempt := range []struct {
-		executionID string
-		status      protocolstate.OperationStatus
-		step        protocolstate.StepStatus
-		ref         string
-	}{
+	for _, attempt := range []namedBootstrapAttempt{
 		{"bootstrap-other", protocolstate.OperationNeedsOperator, protocolstate.StepOutcomeUnknown, ""},
 		{"bootstrap-r3", protocolstate.OperationRunning, protocolstate.StepSucceeded, provisionR3BootstrapRef},
 	} {
-		recordTestResume(t, f, provisionBootstrapStep, attempt.executionID)
-		if _, err := engine.Resume(context.Background(), resumeTestOperator, f.operation.OperationID); err != nil {
-			t.Fatal(err)
-		}
-		advanced, err := engine.Advance(context.Background(), f.operation.OperationID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		step := operationStep(advanced.Record, provisionBootstrapStep)
-		if advanced.Record.Status != attempt.status || step.Status != attempt.step || step.Attempt != 1 {
-			t.Fatalf("%s: operation %s, step %s attempt %d; want %s, %s attempt 1", attempt.executionID, advanced.Record.Status, step.Status, step.Attempt, attempt.status, attempt.step)
-		}
-		if attempt.ref == "" && len(step.ExternalOperationRef) != 0 || attempt.ref != "" && !equalJSON(step.ExternalOperationRef, json.RawMessage(attempt.ref)) {
-			t.Fatalf("%s: recorded reference = %s, want %q", attempt.executionID, step.ExternalOperationRef, attempt.ref)
-		}
-		requireTestLock(t, f)
+		resumeNamedBootstrap(t, f, engine, attempt)
 	}
 	if delivered := provisionCallCount(f, "hosting.bootstrap.deliver"); delivered != 1 {
 		t.Fatalf("bootstrap deliveries = %d, want 1", delivered)
 	}
+}
+
+// namedBootstrapAttempt is one operator decision for a held bootstrap and
+// what the operation, the step and its recorded reference must then be.
+type namedBootstrapAttempt struct {
+	executionID string
+	status      protocolstate.OperationStatus
+	step        protocolstate.StepStatus
+	ref         string
+}
+
+// resumeNamedBootstrap records the decision, applies it and advances once.
+func resumeNamedBootstrap(t *testing.T, f provisionPlanFixture, engine *Engine, attempt namedBootstrapAttempt) {
+	t.Helper()
+	recordTestResume(t, f, provisionBootstrapStep, attempt.executionID)
+	if _, err := engine.Resume(context.Background(), resumeTestOperator, f.operation.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	advanced, err := engine.Advance(context.Background(), f.operation.OperationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := operationStep(advanced.Record, provisionBootstrapStep)
+	if advanced.Record.Status != attempt.status || step.Status != attempt.step || step.Attempt != 1 {
+		t.Fatalf("%s: operation %s, step %s attempt %d; want %s, %s attempt 1", attempt.executionID, advanced.Record.Status, step.Status, step.Attempt, attempt.status, attempt.step)
+	}
+	if !recordedRef(step, attempt.ref) {
+		t.Fatalf("%s: recorded reference = %s, want %q", attempt.executionID, step.ExternalOperationRef, attempt.ref)
+	}
+	requireTestLock(t, f)
+}
+
+// recordedRef reports whether the step records exactly want, or nothing when
+// want is empty.
+func recordedRef(step store.OperationStep, want string) bool {
+	if want == "" {
+		return len(step.ExternalOperationRef) == 0
+	}
+	return equalJSON(step.ExternalOperationRef, json.RawMessage(want))
 }
 
 func TestRecordOperatorResumeRefusesWhatTheOperatorDidNotSee(t *testing.T) {

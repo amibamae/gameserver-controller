@@ -44,20 +44,8 @@ func runNamedExecution(t *testing.T, inspected provisionR3Inspected, test namedE
 	}
 	reply := provisionR3InspectionOf(inspected.stepID, test.inspection)(t, c)
 	provisionR3Reply(t, fake, inspected.capability, reply)
-	operation := provisionR3Clone(c.operation)
-	if test.operation != nil {
-		test.operation(t, &operation)
-	}
-	step := operationStep(operation, inspected.stepID)
-	step.Status, step.Output, step.ExternalOperationRef = protocolstate.StepOutcomeUnknown, nil, nil
-	if test.step != nil {
-		test.step(&step)
-	}
-	decision := store.OperatorResumeRecord{StepID: step.StepID, StepAttempt: step.Attempt, ExecutionID: test.executionID}
-	if test.decision != nil {
-		test.decision(&decision)
-	}
-	configured, err := c.f.workflow.WithOperatorResumes(resumeTestDecisions{decision: decision, err: test.source})
+	operation, step := test.lostCall(t, c.operation, inspected.stepID)
+	configured, err := c.f.workflow.WithOperatorResumes(resumeTestDecisions{decision: test.namedDecision(step), err: test.source})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,16 +53,47 @@ func runNamedExecution(t *testing.T, inspected provisionR3Inspected, test namedE
 	if want.Output == "SAME" {
 		want.Output = string(reply.Output)
 	}
-	got := provisionR3Resolve(configured.Reconcile(context.Background(), operation, step))
-	if got.Ref != "" && want.Ref != "" && equalJSON(json.RawMessage(got.Ref), json.RawMessage(want.Ref)) {
-		got.Ref = want.Ref
-	}
+	got := sameRef(provisionR3Resolve(configured.Reconcile(context.Background(), operation, step)), want)
 	if got != want {
 		t.Fatalf("Reconcile = %#v, want %#v", got, want)
 	}
 	if calls := countNamedInspections(fake, inspected.capability); (calls == 0) != test.noCall {
 		t.Fatalf("%s calls = %d, want none: %v", inspected.capability, calls, test.noCall)
 	}
+}
+
+// lostCall is the operation with its step at stepID left outcome_unknown and
+// unanswered, as a lost call leaves it, after the case's own changes.
+func (test namedExecutionCase) lostCall(t *testing.T, original store.OperationRecord, stepID string) (store.OperationRecord, store.OperationStep) {
+	t.Helper()
+	operation := provisionR3Clone(original)
+	if test.operation != nil {
+		test.operation(t, &operation)
+	}
+	step := operationStep(operation, stepID)
+	step.Status, step.Output, step.ExternalOperationRef = protocolstate.StepOutcomeUnknown, nil, nil
+	if test.step != nil {
+		test.step(&step)
+	}
+	return operation, step
+}
+
+// namedDecision is the operator's decision for step, after the case's changes.
+func (test namedExecutionCase) namedDecision(step store.OperationStep) store.OperatorResumeRecord {
+	decision := store.OperatorResumeRecord{StepID: step.StepID, StepAttempt: step.Attempt, ExecutionID: test.executionID}
+	if test.decision != nil {
+		test.decision(&decision)
+	}
+	return decision
+}
+
+// sameRef writes want's reference into got when both name the same JSON
+// value, so a difference only in spacing or key order does not fail.
+func sameRef(got, want provisionR3Resolution) provisionR3Resolution {
+	if got.Ref != "" && want.Ref != "" && equalJSON(json.RawMessage(got.Ref), json.RawMessage(want.Ref)) {
+		got.Ref = want.Ref
+	}
+	return got
 }
 
 func countNamedInspections(fake *fakeadapter.Scripted, capability string) int {
