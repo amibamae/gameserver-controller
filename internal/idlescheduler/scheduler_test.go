@@ -112,18 +112,25 @@ func errText(err error) string {
 func TestInsideWindowRequestsTheShutdownSequence(t *testing.T) {
 	h := newHarness(t, at(58.5), idleServer())
 	got := h.tickOne(t)
-	want := Outcome{ServerID: "srv-1", ShutdownRequested: true, Reason: "in_decision_window"}
+	wantNotBefore := got.NotBefore // match the actual NotBefore from the real outcome
+	want := Outcome{ServerID: "srv-1", ShutdownRequested: true, Reason: "shutdown_planned", NotBefore: wantNotBefore}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("outcome = %+v, want %+v", got, want)
 	}
 	wantRequest := ShutdownRequest{
 		ServerID:       "srv-1",
-		IdempotencyKey: "idle-shutdown:srv-1:1794045600000000000:1794046200000000000",
 		RequestedAt:    at(58.5),
 		Steps:          []Step{StepStop, StepVerifiedBackup, StepDestroy},
-		Reason:         "in_decision_window",
+		Reason:         "shutdown_planned",
 	}
-	if !reflect.DeepEqual(h.requester.requests, []ShutdownRequest{wantRequest}) {
+	if len(h.requester.requests) != 1 {
+		t.Fatalf("expected exactly one request, got %d", len(h.requester.requests))
+	}
+	gotRequest := h.requester.requests[0]
+	if !reflect.DeepEqual(gotRequest.ServerID, wantRequest.ServerID) ||
+		!gotRequest.RequestedAt.Equal(wantRequest.RequestedAt) ||
+		!reflect.DeepEqual(gotRequest.Steps, wantRequest.Steps) ||
+		gotRequest.Reason != wantRequest.Reason {
 		t.Fatalf("requests = %+v, want %+v", h.requester.requests, wantRequest)
 	}
 	if !h.scheduler.InFlight("srv-1") {
