@@ -170,7 +170,7 @@ func interruptReferenceController(t *testing.T, ctx context.Context, f reference
 	child, logPath := startReferenceCrashProcess(t, ctx, f)
 	operationID := waitReferenceMarker(t, ctx, f.dir, referenceOperationFile, logPath)
 	providerKey := waitReferenceMarker(t, ctx, f.dir, referenceVMLedger, logPath)
-	killReferenceController(t, child)
+	killReferenceController(t, child, logPath)
 	// Reaping the controller closes its pipes. Require natural provider
 	// shutdown on EOF; the release marker is only a failed-test fallback.
 	shutdown, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -188,23 +188,44 @@ func startReferenceCrashProcess(t *testing.T, ctx context.Context, f referenceFi
 	return child, logPath
 }
 
-// killReferenceController kills the controller process and requires that it
-// ended abnormally, so the kill cannot be mistaken for a clean exit.
-func killReferenceController(t *testing.T, child *exec.Cmd) {
+// killReferenceController kills the controller process and requires that the
+// kill is what ended it, so a controller that had already crashed or exited
+// is never mistaken for a killed one.
+func killReferenceController(t *testing.T, child *exec.Cmd, logPath string) {
 	t.Helper()
-	if err := child.Process.Kill(); err != nil {
-		t.Fatalf("terminate interrupted controller: %v", err)
-	}
-	var exit *exec.ExitError
-	err := child.Wait()
-	if !errors.As(err, &exit) || child.ProcessState.Success() {
-		t.Fatalf("controller did not exit abnormally after it was killed: %v", err)
+	killErr := child.Process.Kill()
+	waitErr := child.Wait()
+	if killErr != nil || !endedByKill(child.ProcessState) {
+		log, readErr := os.ReadFile(logPath)
+		t.Fatalf("controller was not ended by the kill: kill %v, wait %v\n%s (%v)", killErr, waitErr, log, readErr)
 	}
 }
 
-// launchReferenceCrashProcess starts the crash helper controller with its
-// output in a log file. The caller registers its own cleanup.
+// endedByKill reports whether Process.Kill ended the process. On Unix,
+// killing a process that has exited but was not waited for succeeds, so only
+// its signal tells. Windows refuses that kill and exits a killed process
+// with code 1.
+func endedByKill(state *os.ProcessState) bool {
+	if state == nil {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return state.ExitCode() == 1
+	}
+	return state.String() == "signal: killed"
+}
+
+// launchReferenceCrashProcess starts the crash helper controller. The
+// caller registers its own cleanup.
 func launchReferenceCrashProcess(t *testing.T, ctx context.Context, f referenceFixture) (*exec.Cmd, string) {
+	t.Helper()
+	return launchReferenceHelper(t, ctx, f, "TestHelperReferenceCrashController")
+}
+
+// launchReferenceHelper runs the test named helper as a controller process
+// over f, with its output in a log file. The caller registers its own
+// cleanup.
+func launchReferenceHelper(t *testing.T, ctx context.Context, f referenceFixture, helper string) (*exec.Cmd, string) {
 	t.Helper()
 	logPath := filepath.Join(f.dir, "interrupted-controller.log")
 	logFile, err := os.Create(logPath)
@@ -216,7 +237,7 @@ func launchReferenceCrashProcess(t *testing.T, ctx context.Context, f referenceF
 			t.Error(err)
 		}
 	})
-	child := exec.CommandContext(ctx, f.executable, "-test.run=^TestHelperReferenceCrashController$")
+	child := exec.CommandContext(ctx, f.executable, "-test.run=^"+helper+"$")
 	child.Env = append(os.Environ(), referenceCrashHelperEnv+"="+f.dir)
 	child.Stdout, child.Stderr = logFile, logFile
 	if err := child.Start(); err != nil {

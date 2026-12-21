@@ -148,6 +148,34 @@ These tests do not issue credentials on a real VM, install the relay, verify
 provider permissions or establish private connectivity. Those steps and a
 combined live rehearsal require separate approval.
 
+## Enrolled wake through normal startup
+
+Use the enrolled-wake step in [the Velocity workflow](../../.github/workflows/velocity-plugin.yml)
+on a disposable Linux runner after preparing the pinned JAR and bridge above.
+It builds the shipping controller and the test binary in normal and race modes.
+The launcher creates a fresh network namespace, brings up only loopback and
+assigns it the synthetic guest address `10.77.0.2/32`. It drops privileges and
+clears the environment before running the test. Never add this address to a
+host interface. The test refuses a network with a non-loopback interface.
+
+Each route seeds a temporary durable store with a scripted world, a verified
+backup and an explicitly approved simulated destroy. The setup controller
+then closes. The test launches `controller serve --config` over that store
+with destroy disabled and the staging route enabled. A local fault injector
+forwards the plugin's requests to the real management HTTPS listener and
+drops the first accepted reply. A local TLS inventory fixture reads only the
+simulated provider ledger. It never forwards a request. Only the isolated
+controller receives its synthetic trust configuration.
+
+Require `TestVelocityEnrolledWake` to pass for `hostname`, `command` and
+`alias` on amd64 and arm64, with and without the race detector. Withhold the
+guest leaf through the first inventory lookup. Reject early guest contact.
+After enrollment, expect four private relay connections (registration, ping
+and two players). Shut down the process, reopen its store and match the
+replayed Location to the successful operation, restore order, exact object
+version and digest. The approval, provider, issuer, world and game peers are
+fixtures. This does not authorize an external rehearsal.
+
 ## Evidence
 
 - **ScriptedManagement** drives a real Velocity process with Java Edition protocol 47
@@ -180,3 +208,45 @@ accepted ID, create count, backup ID, object version, SHA-256 and survival login
    or instance, missing or expired readiness, future observations and failed ping.
    The proxy rechecks the controller assertion's expiry after the ping and when
    admitting the connection.
+
+## Optional real Paper wake
+
+Use the **Velocity plugin** workflow's manual run only after the operator has
+accepted the [Minecraft EULA](https://www.minecraft.net/eula) and authorized
+temporary isolated servers. Select `paper_eula` for that run. Push and pull
+request runs leave it off. A skipped job or passing scripted case supplies no
+Paper evidence. Check the commit and both native runner logs for an explicit
+`PASS: TestVelocityPaperWake`.
+
+The opt-in step downloads [Paper 1.21.4 build 232](https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/232)
+and the corresponding Mojang server input before network isolation. The workflow
+and test both check SHA-256. The enrolled test's race-enabled controller and
+test binaries run unprivileged in a fresh Linux network namespace with only
+loopback. Java receives no account credentials. All JVMs use separate temporary
+directories. Do not expose these offline-mode listeners on a shared network.
+
+- In a temporary flat world, freeze the in-game clock, place a diamond block
+  at a randomized position in chunk (0,0), and put a random stack of emeralds
+  in First's fifth hotbar slot. Query all three in Paper and stop cleanly.
+- Back up only `world/level.dat`, `world/region/r.0.0.mca`, and First's offline
+  UUID file under `world/playerdata/`. The fixture uses three length-prefixed
+  fields in that order, capped at 8 MiB total. No file names, executables or
+  plugins come from the backup. This format is local to the test.
+- Before approving simulated retirement, check the version and exact bytes
+  in scripted storage. Start an independent Paper process from that copy,
+  connect First on isolated loopback, verify the clock, block and exact
+  item count in slot `hotbar.4`, then stop it. Only the seed writes the markers.
+- Use a separate Paper lobby, real Velocity, and three synthetic 1.21.4 players.
+  A hostname join and `/gsc server survival` must share one operation despite a
+  dropped 202. Require one simulated create and the selected version and digest.
+- Start the replacement in a fresh directory using only the controller's
+  `game.restore` output. Check the clock and loaded block before reporting the
+  unit running. After the enrolled transfer, query First's actual inventory
+  again. Require both original clients to receive the survival challenge and
+  the reconnected Return client to receive a fresh lobby-only challenge.
+
+Save the operation ID, backup version and digest, tick, coordinates, slot and
+count, relay count and transfer results from both logs. Hosting, storage, unit
+management and game adapter responses are scripted. One region and one offline
+player cannot establish full world, other dimension, plugin or online-account
+recovery. Provider behavior and a live rehearsal remain separate.

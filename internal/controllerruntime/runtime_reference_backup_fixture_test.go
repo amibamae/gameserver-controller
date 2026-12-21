@@ -104,12 +104,12 @@ func (p *referenceProvider) requireStoppedUnit() error {
 }
 
 func (p *referenceProvider) captureBackup(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
-	if err := writeReferenceStream(ctx, []byte(referenceBackupWorld)); err != nil {
+	if err := writeReferenceStream(ctx, []byte(p.fixtureWorld())); err != nil {
 		return nil, err
 	}
 	output := maps.Clone(input)
 	output["outcome"], output["stream_completed"], output["observed_at"] = "captured", true, now
-	output["size_bytes"], output["checksum"] = len(referenceBackupWorld), referenceBackupChecksum()
+	output["size_bytes"], output["checksum"] = len(p.fixtureWorld()), p.referenceBackupChecksum()
 	return output, nil
 }
 
@@ -153,7 +153,7 @@ func (p *referenceProvider) getObject(ctx adapter.RequestContext, input referenc
 		return nil, err
 	}
 	return referenceDocument{"object_ref": input["object_ref"], "transfer_state": "complete", "bytes_sent": len(data),
-		"computed_checksum": referenceBackupChecksum(), "observed_at": now}, nil
+		"computed_checksum": p.referenceBackupChecksum(), "observed_at": now}, nil
 }
 
 func (p *referenceProvider) validateBackup(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
@@ -161,7 +161,7 @@ func (p *referenceProvider) validateBackup(ctx adapter.RequestContext, input ref
 	if err != nil {
 		return nil, err
 	}
-	if string(data) != referenceBackupWorld {
+	if string(data) != p.fixtureWorld() {
 		return nil, errors.New("game validation did not receive the exact readback bytes")
 	}
 	manifest, _ := input["manifest"].(map[string]any)
@@ -194,7 +194,7 @@ func readReferenceStream(ctx adapter.RequestContext) ([]byte, error) {
 	return data, errors.Join(err, source.Close())
 }
 
-func referenceBackupChecksum() referenceDocument {
-	digest := sha256.Sum256([]byte(referenceBackupWorld))
+func (p *referenceProvider) referenceBackupChecksum() referenceDocument {
+	digest := sha256.Sum256([]byte(p.fixtureWorld()))
 	return referenceDocument{"algorithm": "sha256", "digest": hex.EncodeToString(digest[:])}
 }

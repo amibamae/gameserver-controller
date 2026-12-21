@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"testing"
@@ -29,15 +30,10 @@ func TestLifecycleReliability(t *testing.T) {
 		t.Fatalf("create the reliability report: %v", err)
 	}
 	started := time.Now()
-	run := reliabilityRun{config: config, stop: reliabilityStop(t.Deadline, started, config), workers: make(chan struct{}, config.Parallel)}
+	recorder := &reliabilityRecorder{path: config.Report, started: started, report: report}
+	run := reliabilityRun{config: config, recorder: recorder, stop: reliabilityStop(t.Deadline, started, config), workers: make(chan struct{}, config.Parallel)}
 	for from := config.First; from < config.First+config.Trials && time.Now().Before(run.stop); from += run.batchSize() {
-		for _, record := range run.batch(t, from) {
-			report.add(record)
-		}
-		report.finish(time.Since(started))
-		if err := report.write(config.Report); err != nil {
-			t.Fatalf("write the reliability report: %v", err)
-		}
+		run.batch(t, from)
 		if report.onlySkipped() {
 			t.Log("every trial skipped: the reference stream transport is not available on this platform")
 			break
@@ -55,9 +51,10 @@ func TestLifecycleReliability(t *testing.T) {
 // reliabilityRun is what the trials of one run share. No trial starts at or
 // after stop, and at most cap(workers) run at a time.
 type reliabilityRun struct {
-	config  reliabilityConfig
-	stop    time.Time
-	workers chan struct{}
+	config   reliabilityConfig
+	recorder *reliabilityRecorder
+	stop     time.Time
+	workers  chan struct{}
 }
 
 // batchSize is how many trials are started together. Batches bound the
@@ -66,14 +63,12 @@ func (r reliabilityRun) batchSize() int {
 	return r.config.Parallel * 8
 }
 
-// batch runs the trials from index from as parallel subtests and returns
-// one record per trial. A trial that did not start leaves its record empty.
-func (r reliabilityRun) batch(t *testing.T, from int) []trialRecord {
+// batch runs the trials from index from as parallel subtests. A trial that
+// did not start is not recorded.
+func (r reliabilityRun) batch(t *testing.T, from int) {
 	to := min(from+r.batchSize(), r.config.First+r.config.Trials)
-	records := make([]trialRecord, to-from)
 	t.Run(fmt.Sprintf("trials_%d-%d", from, to-1), func(t *testing.T) {
 		for index := from; index < to; index++ {
-			record := &records[index-from]
 			scenario, _ := r.config.trial(index)
 			t.Run(fmt.Sprintf("%d_%s", index, scenario), func(t *testing.T) {
 				t.Parallel()
@@ -84,23 +79,43 @@ func (r reliabilityRun) batch(t *testing.T, from int) []trialRecord {
 				if !time.Now().Before(r.stop) {
 					t.Skip("not attempted: the run reached its time limit")
 				}
-				runReliabilityTrial(t, r.config, index, record)
+				r.trial(t, index, reliabilityScenario(scenario).run, (*wakeTrial).checkInvariants)
 			})
 		}
 	})
-	return records
 }
 
-// runReliabilityTrial runs one trial. The invariants are checked also when
-// the scenario stops early, and the trial is classified after its cleanup,
-// so a controller that fails to close fails the trial.
-func runReliabilityTrial(t *testing.T, c reliabilityConfig, index int, record *trialRecord) {
-	name, random := c.trial(index)
-	*record = trialRecord{Index: index, Scenario: name}
-	trial := &wakeTrial{t: t, record: record, random: random, round: index / len(c.scenarios)}
-	t.Cleanup(trial.classify)
-	defer trial.checkInvariants()
-	reliabilityScenario(name).run(trial)
+// trial runs scenario and then checks the invariants, also when the scenario
+// stops early. The trial is classified and recorded after its cleanup, so a
+// controller that fails to close fails the trial. The checks and the cleanup
+// can hang after a failure, so it is reported before each of them.
+func (r reliabilityRun) trial(t *testing.T, index int, scenario, check func(*wakeTrial)) {
+	if err := r.recorder.begin(index); err != nil {
+		t.Fatal(err)
+	}
+	name, random := r.config.trial(index)
+	record := &trialRecord{Index: index, Scenario: name}
+	failing := func() {
+		if err := r.recorder.failing(index); err != nil {
+			t.Error(err)
+		}
+	}
+	trial := &wakeTrial{t: t, record: record, random: random, round: index / len(r.config.scenarios), failing: failing}
+	t.Cleanup(func() {
+		trial.classify()
+		if err := r.recorder.end(*record); err != nil {
+			t.Error(err)
+		}
+	})
+	reportFailure := func() {
+		if t.Failed() {
+			failing()
+		}
+	}
+	defer reportFailure()
+	defer check(trial)
+	defer reportFailure()
+	scenario(trial)
 }
 
 // classify sets the trial's outcome from how its test ended.
@@ -146,6 +161,9 @@ func logReliabilityReport(t *testing.T, r *reliabilityReport) {
 		}
 		t.Logf("%-34s attempted %5d  success %5d  safe_refusal %5d  failed %3d  skipped %5d  timed_out %3d  retries %5d  wake_ms p50 %.0f p95 %.0f max %.0f",
 			name, s.Attempted, s.Success, s.SafeRefusal, s.Failed, s.Skipped, s.TimedOut, s.Retries, s.WakeMillis.P50, s.WakeMillis.P95, s.WakeMillis.Max)
+	}
+	for _, moment := range slices.Sorted(maps.Keys(r.Totals.Killed)) {
+		t.Logf("kills landed %s: %d", moment, r.Totals.Killed[moment])
 	}
 	for invariant, count := range r.Violations {
 		t.Logf("invariant violated: %s x%d", invariant, count)

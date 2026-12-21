@@ -31,6 +31,9 @@ type trialRecord struct {
 	Wake       time.Duration
 	Violations []string
 	Detail     string
+	// Killed is where a kill landed in the wake, in the scenario that kills
+	// the controller.
+	Killed string
 }
 
 type durationSummary struct {
@@ -48,6 +51,7 @@ type scenarioSummary struct {
 	Skipped     int             `json:"skipped"`
 	TimedOut    int             `json:"timed_out"`
 	Retries     int             `json:"retries"`
+	Killed      map[string]int  `json:"kills_landed,omitempty"`
 	WakeMillis  durationSummary `json:"wake_ms"`
 	wake        []float64
 }
@@ -86,6 +90,8 @@ type reliabilityReport struct {
 	Planned        int                         `json:"planned"`
 	Attempted      int                         `json:"attempted"`
 	NotAttempted   int                         `json:"not_attempted"`
+	Unfinished     []int                       `json:"unfinished_trials"`
+	Failing        []int                       `json:"failing_trials"`
 	ElapsedSeconds float64                     `json:"elapsed_seconds"`
 	TrialsPerMin   float64                     `json:"run_trials_per_minute"`
 	Totals         scenarioSummary             `json:"totals"`
@@ -109,7 +115,7 @@ func newReliabilityReport(c reliabilityConfig) *reliabilityReport {
 		Revision: revision, GoVersion: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		Seed: c.Seed, FirstTrial: c.First, Smoke: c.Smoke, Parallel: c.Parallel, Planned: c.Trials,
 		Scenarios: map[string]*scenarioSummary{}, Violations: map[string]int{},
-		Failures: []failureRecord{}, Pending: reliabilityPendingScenarios, config: c,
+		Unfinished: []int{}, Failing: []int{}, Failures: []failureRecord{}, Pending: reliabilityPendingScenarios, config: c,
 	}
 	// A run that never starts a trial reports all of them as not attempted.
 	r.finish(0)
@@ -163,6 +169,12 @@ func (s *scenarioSummary) count(rec trialRecord) {
 	if rec.TimedOut {
 		s.TimedOut++
 	}
+	if rec.Killed != "" {
+		if s.Killed == nil {
+			s.Killed = map[string]int{}
+		}
+		s.Killed[rec.Killed]++
+	}
 	// Only a successful wake has a duration a player would see. Refusals,
 	// failures and timeouts are counted by their outcome instead.
 	if rec.Outcome == outcomeSuccess && rec.Wake > 0 {
@@ -177,8 +189,10 @@ func (r *reliabilityReport) onlySkipped() bool {
 }
 
 // finish computes the totals of the trials so far. It can run after every
-// batch.
+// trial. A trial that started but has no result is not attempted, and is
+// also listed as unfinished, and as failing if it has failed already.
 func (r *reliabilityReport) finish(elapsed time.Duration) {
+	slices.SortFunc(r.Failures, func(a, b failureRecord) int { return a.Trial - b.Trial })
 	r.NotAttempted = r.Planned - r.Attempted
 	r.ElapsedSeconds = math.Round(elapsed.Seconds()*1000) / 1000
 	if elapsed > 0 {
@@ -244,5 +258,4 @@ var reliabilityPendingScenarios = []pendingScenario{
 	{"pre_delete_restore_check", "the retirement boot test in CORE_DESIGN.md is planned, not implemented"},
 	{"proxmox_hosting", "no Proxmox hosting adapter on main"},
 	{"lobby_transfer_after_readiness", "Velocity transfer is proved by the Velocity tests, not driven by this harness"},
-	{"controller_kill_during_wake", "trials stop the controller gracefully; TestReferenceControllerRecoversAWakeKilledDuringAnyCall proves a process kill"},
 }

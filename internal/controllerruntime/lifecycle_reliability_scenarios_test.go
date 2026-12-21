@@ -35,6 +35,8 @@ type wakeTrial struct {
 	opened  bool
 	ops     []string
 	started time.Time
+	// failing reports that the trial has failed although it still runs.
+	failing func()
 }
 
 type reliabilityScenarioSpec struct {
@@ -55,6 +57,7 @@ var reliabilityScenarios = []reliabilityScenarioSpec{
 	{"wake_restore_reply_lost", scenarioRestoreReplyLost},
 	{"wake_readiness_unproven", scenarioReadinessUnproven},
 	{"returning_player_after_restart", scenarioReturningPlayer},
+	{"wake_controller_killed", scenarioControllerKilled},
 }
 
 func reliabilityScenarioNames() []string {
@@ -170,6 +173,7 @@ func (w *wakeTrial) violate(invariant, format string, args ...any) {
 func (w *wakeTrial) note(invariant string) {
 	if !slices.Contains(w.record.Violations, invariant) {
 		w.record.Violations = append(w.record.Violations, invariant)
+		w.failing()
 	}
 }
 
