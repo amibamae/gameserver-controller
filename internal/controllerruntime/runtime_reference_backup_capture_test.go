@@ -57,9 +57,15 @@ func interruptReferenceCapture(t *testing.T, dir string) {
 	}
 }
 
-// A backup of the old generation remains restorable but cannot justify
-// destroying the newer world. No approval is granted and no VM is deleted.
-func TestReferenceControllerHoldsShortCaptureAcrossRestart(t *testing.T) {
+type verifiedBackupScenario struct {
+	interruptedReferenceController
+	good       store.OperationRecord
+	resumed    store.LogicalServer
+	generation string
+}
+
+func startVerifiedBackup(t *testing.T) (verifiedBackupScenario, *Runtime) {
+	t.Helper()
 	requireReferenceLocalStreams(t)
 	f := prepareReferenceFixture(t)
 	c := newInterruptedReference(t, f, f.backupConfigText(t, privateReferenceStreamRoot(t))+referenceAllowDestroyYAML)
@@ -72,46 +78,62 @@ func TestReferenceControllerHoldsShortCaptureAcrossRestart(t *testing.T) {
 	}
 	assertReferenceBackupManifest(t, f.dir, good, original.DataGenerationID)
 
-	interruptReferenceCapture(t, f.dir)
+	return verifiedBackupScenario{c, good, resumed, original.DataGenerationID}, controller
+}
+
+// A backup of the old generation remains restorable but cannot justify
+// destroying the newer world. No approval is granted and no VM is deleted.
+func TestReferenceControllerHoldsShortCaptureAcrossRestart(t *testing.T) {
+	c, controller := startVerifiedBackup(t)
+	interruptReferenceCapture(t, c.f.dir)
 	request := referenceRequest{"server.backup", "short-capture", referenceBackupRequest()}
 	next, replay, err := acceptKeyedReferenceOperation(t, c.ctx, controller, request)
-	if err != nil || replay || next.Record.OperationID == good.OperationID {
+	if err != nil || replay || next.Record.OperationID == c.good.OperationID {
 		t.Fatalf("second backup was not independently accepted: replay=%t err=%v", replay, err)
 	}
 	held := waitReferenceOperationState(t, c.ctx, controller, next.Record.OperationID, protocolstate.OperationNeedsOperator)
-	assertShortCaptureHeld(t, controller, held)
+	boundary := backupBoundary{"capture", "upload"}
+	assertUncertainBackup(t, controller, held, boundary)
 	if err := controller.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	before := referenceCallCounts(t, f.dir)
+	before := referenceCallCounts(t, c.f.dir)
 	reopened := c.start(t)
-	again, replay, err := acceptKeyedReferenceOperation(t, c.ctx, reopened, request)
-	if err != nil || !replay || again.Record.OperationID != held.OperationID {
-		t.Fatalf("reopened backup lost its identity: replay=%t err=%v", replay, err)
-	}
-	assertShortCaptureHeld(t, reopened, again.Record)
-	assertRetainedBackup(t, reopened, good, held.OperationID, resumed)
-	assertReferenceBackupManifest(t, f.dir, good, original.DataGenerationID)
-	assertShortCaptureCalls(t, f.dir, before)
+	c.assertHeldReplay(t, reopened, request, held.OperationID, boundary)
+	c.assertBackupEffects(t, before, []string{"storage.object.put", "storage.object.get"})
 }
 
-func assertShortCaptureHeld(t *testing.T, controller *Runtime, op store.OperationRecord) {
+type backupBoundary struct{ uncertain, pending string }
+
+func (c verifiedBackupScenario) assertHeldReplay(t *testing.T, controller *Runtime, request referenceRequest, id string, boundary backupBoundary) {
+	t.Helper()
+	again, replay, err := acceptKeyedReferenceOperation(t, c.ctx, controller, request)
+	if err != nil || !replay || again.Record.OperationID != id {
+		t.Fatalf("reopened backup lost its identity: replay=%t err=%v", replay, err)
+	}
+	assertUncertainBackup(t, controller, again.Record, boundary)
+	assertRetainedBackup(t, controller, c.good, id, c.resumed)
+	assertReferenceBackupManifest(t, c.f.dir, c.good, c.generation)
+}
+
+func assertUncertainBackup(t *testing.T, controller *Runtime, op store.OperationRecord, boundary backupBoundary) {
 	t.Helper()
 	if op.Status != protocolstate.OperationNeedsOperator || len(op.Result) != 0 {
-		t.Fatalf("short capture status=%s result=%s", op.Status, op.Result)
+		t.Fatalf("interrupted backup status=%s result=%s", op.Status, op.Result)
 	}
 	var problem struct{ Code, Message string }
 	if err := json.Unmarshal(op.Error, &problem); err != nil {
 		t.Fatal(err)
 	}
 	if problem.Code != "core.reconciliation.operator_required" || problem.Message != "Automatic reconciliation cannot safely determine the external outcome." {
-		t.Fatalf("unexpected short capture hold: %s", op.Error)
+		t.Fatalf("unexpected backup hold: %s", op.Error)
 	}
-	capture := assertReferenceStepStatus(t, op, referenceBackupStepID("capture"), protocolstate.StepOutcomeUnknown)
-	upload := assertReferenceStepStatus(t, op, referenceBackupStepID("upload"), protocolstate.StepPending)
-	if capture.Attempt != 1 || upload.Attempt != 0 {
-		t.Fatalf("capture attempts=%d upload attempts=%d", capture.Attempt, upload.Attempt)
+	current, next := boundary.uncertain, boundary.pending
+	held := assertReferenceStepStatus(t, op, referenceBackupStepID(current), protocolstate.StepOutcomeUnknown)
+	pending := assertReferenceStepStatus(t, op, referenceBackupStepID(next), protocolstate.StepPending)
+	if held.Attempt != 1 || pending.Attempt != 0 || len(held.Output) != 0 {
+		t.Fatalf("expected one uncertain %s without output and no %s attempts", current, next)
 	}
 	assertReferenceLock(t, controller.Store, op.OperationID)
 }
@@ -155,12 +177,13 @@ func assertNoDestroyEvidence(t *testing.T, controller *Runtime, server store.Log
 	}
 }
 
-func assertShortCaptureCalls(t *testing.T, dir string, before map[string]int) {
+func (c verifiedBackupScenario) assertBackupEffects(t *testing.T, before map[string]int, storage []string) []referenceCall {
 	t.Helper()
+	dir := c.f.dir
 	if !maps.Equal(before, referenceCallCounts(t, dir)) {
 		t.Fatal("reopening or replaying the held backup dispatched an adapter")
 	}
-	assertReferenceCalls(t, dir, "storage", []string{"storage.object.put", "storage.object.get"})
+	calls := assertReferenceCalls(t, dir, "storage", storage)
 	if referenceCallCapabilities(t, dir, "game", "game.backup.capture") != 2 ||
 		referenceCallCapabilities(t, dir, "game", "game.backup.validate") != 1 ||
 		referenceCallCapabilities(t, dir, "hosting", "hosting.instance.destroy") != 0 {
@@ -170,4 +193,5 @@ func assertShortCaptureCalls(t *testing.T, dir string, before map[string]int) {
 	if err != nil || string(data) != referenceBackupWorld {
 		t.Fatalf("verified world did not survive: %v", err)
 	}
+	return calls
 }
