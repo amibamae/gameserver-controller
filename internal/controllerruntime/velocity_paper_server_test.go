@@ -2,11 +2,9 @@ package controllerruntime_test
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"os"
 	"os/exec"
@@ -26,7 +24,7 @@ online-mode=false
 enforce-secure-profile=false
 enable-query=false
 enable-rcon=false
-allow-nether=false
+allow-nether=true
 level-name=world
 level-type=minecraft:flat
 generate-structures=false
@@ -76,12 +74,14 @@ func launchPaper(t *testing.T, world []byte) *paperServer {
 }
 
 // The seed and independent readback accept only a direct loopback test
-// client. Leave the real proxy-to-Paper compression negotiation unchanged.
+// client for each test player. Leave the real proxy-to-Paper compression negotiation unchanged.
 func directPaper(t *testing.T, world []byte) *paperServer {
 	t.Helper()
 	s := startPaper(t, world, paperProperties+"network-compression-threshold=-1\n")
-	joinPaperProxy(t, s.addr, "First", "localhost")
-	s.expect(t, "First joined the game", 8*time.Second)
+	for _, player := range paperPlayers {
+		joinPaperProxy(t, s.addr, player.name, "localhost")
+		s.expect(t, player.name+" joined the game", 8*time.Second)
+	}
 	return s
 }
 
@@ -94,7 +94,7 @@ func startPaper(t *testing.T, world []byte, properties string) *paperServer {
 	stagePaperJar(t, dir, "GSC_PAPER_JAR", "paper.jar", paperDigest)
 	stagePaperJar(t, dir, "GSC_MOJANG_JAR", "cache/mojang_1.21.4.jar", mojangDigest)
 	putPaperFile(t, dir, "eula.txt", []byte("eula=true\n"))
-	putPaperFile(t, dir, "bukkit.yml", []byte("settings:\n  allow-end: false\n  connection-throttle: -1\n"))
+	putPaperFile(t, dir, "bukkit.yml", []byte("settings:\n  allow-end: true\n  connection-throttle: -1\n"))
 	if world != nil {
 		stagePaperWorld(t, dir, world)
 	}
@@ -176,76 +176,4 @@ func (s *paperServer) expectCount(t *testing.T, marker string, count int, timeou
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-}
-
-// Keep the marker in chunk (0,0), in the only region we capture. Both
-// the position and stack size vary with the frozen in-game clock.
-type paperMarkers struct {
-	tick  int
-	x     int
-	count int
-}
-
-func seedPaperWorld(t *testing.T) ([]byte, paperMarkers) {
-	t.Helper()
-	seed := directPaper(t, nil)
-	n, err := rand.Int(rand.Reader, big.NewInt(9000))
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := int(n.Int64())
-	markers := paperMarkers{tick: 13000 + v, x: 1 + v%14, count: 2 + v%62}
-	seed.loadMarkerChunk(t)
-	seed.command(t, "gamerule doDaylightCycle false")
-	seed.command(t, fmt.Sprintf("time set %d", markers.tick))
-	seed.command(t, fmt.Sprintf("setblock %d 64 8 minecraft:diamond_block", markers.x))
-	seed.command(t, fmt.Sprintf("item replace entity First hotbar.4 with minecraft:emerald %d", markers.count))
-	seed.checkTerrain(t, markers)
-	seed.checkInventory(t, markers)
-	seed.stop()
-	if t.Failed() {
-		t.Fatal("Paper seed did not stop cleanly")
-	}
-	data, err := capturePaperWorld(seed.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data, markers
-}
-
-// Force-loading is asynchronous. Wait for the chunk before setting or
-// querying the marker. Only the seed writes the block and the inventory.
-func (s *paperServer) loadMarkerChunk(t *testing.T) {
-	t.Helper()
-	s.command(t, "forceload add 0 0")
-	marker := "loaded" + rand.Text()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		s.command(t, "execute if loaded 0 64 0 run say "+marker)
-		time.Sleep(100 * time.Millisecond)
-		data, err := os.ReadFile(filepath.Join(s.dir, "console.log"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(data), "[Server] "+marker) {
-			return
-		}
-	}
-	t.Fatal("Paper never loaded the marker chunk")
-}
-
-func (s *paperServer) checkTerrain(t *testing.T, m paperMarkers) {
-	t.Helper()
-	marker := "GSC" + rand.Text()
-	s.command(t, "scoreboard objectives add gsc_clock dummy")
-	s.command(t, "execute store result score #now gsc_clock run time query daytime")
-	s.command(t, fmt.Sprintf("execute if score #now gsc_clock matches %d if block %d 64 8 minecraft:diamond_block run say %s", m.tick, m.x, marker))
-	s.expect(t, "[Server] "+marker, 5*time.Second)
-}
-
-func (s *paperServer) checkInventory(t *testing.T, m paperMarkers) {
-	t.Helper()
-	marker := "inventory" + rand.Text()
-	s.command(t, fmt.Sprintf("execute if items entity First hotbar.4 minecraft:emerald[count=%d] run say %s", m.count, marker))
-	s.expect(t, "[Server] "+marker, 5*time.Second)
 }

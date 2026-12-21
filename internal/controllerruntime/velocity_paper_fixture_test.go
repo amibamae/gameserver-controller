@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -14,8 +16,12 @@ const (
 	paperSource     = "fixture-world.bin"
 	paperStart      = "start-paper"
 	paperReady      = "paper-readback"
-	PaperWorldLimit = 8 << 20
+	PaperWorldLimit = 32 << 20
 )
+
+func PaperWorldRoots() []string {
+	return []string{"world", "world_nether", "world_the_end"}
+}
 
 // Only the Paper case changes the test data. Keep the original small limits
 // and synthetic payload for all the other reference adapters.
@@ -30,6 +36,7 @@ func (m ManagementReferenceFixture) PreparePaperWake(t *testing.T, ip string, wo
 func (e *EnrolledWake) usePaperWorld(t *testing.T, world []byte) {
 	t.Helper()
 	writeWakeFile(t, e.f.dir, paperSource, world)
+	e.base = replaceReferenceConfig(t, e.base, "relative_paths: [world]", fmt.Sprintf("relative_paths: [%s]", strings.Join(PaperWorldRoots(), ", ")))
 	e.base = replaceReferenceConfig(t, e.base, "maximum_bytes: 64", fmt.Sprintf("maximum_bytes: %d", PaperWorldLimit))
 	e.base = replaceReferenceConfig(t, e.base, "max_staging_bytes: 4096", fmt.Sprintf("max_staging_bytes: %d", 2*PaperWorldLimit))
 }
@@ -148,6 +155,9 @@ func TestPaperBackupFixture(t *testing.T) {
 	ref := value.Servers[0].Lifecycle.Reference
 	if ref.CapacityLimit != 1 || ref.AllowDestroy || !ref.Restore.ProvisionFromBackup {
 		t.Fatal("unsafe Paper wake configuration")
+	}
+	if paths := ref.Backup.DataSets[0].RelativePaths; !slices.Equal(paths, PaperWorldRoots()) {
+		t.Fatalf("unexpected Paper backup roots: %v", paths)
 	}
 	if err := p.loadFixtureWorld(); err != nil || !bytes.Equal([]byte(p.fixtureWorld()), world) {
 		t.Fatalf("binary world: %v", err)
