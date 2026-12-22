@@ -61,7 +61,9 @@ func InspectSnapshot(path string) (SnapshotContents, error) {
 }
 
 // viewOffline runs view in one read-only transaction of the database at path.
-// bbolt panics on a page it cannot interpret; that is reported as corruption.
+// A panic while reading is reported as corruption. That is best effort: bbolt
+// checks pages in its own goroutine, and badly damaged pages can still crash or
+// hang the process there. Neither ever counts as a valid database.
 func viewOffline(path string, view func(*bolt.Tx) error) (err error) {
 	db, err := bolt.Open(path, 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
 	if errors.Is(err, bolterrors.ErrTimeout) {

@@ -204,7 +204,7 @@ func readStateSnapshotManifest(path string) (stateSnapshotManifest, error) {
 	if err != nil {
 		return stateSnapshotManifest{}, fmt.Errorf("read state snapshot manifest: %w", err)
 	}
-	defer file.Close()
+	defer file.Close() // Only read, so a close error loses nothing.
 	var manifest stateSnapshotManifest
 	decoder := json.NewDecoder(io.LimitReader(file, maxStateSnapshotManifest))
 	decoder.DisallowUnknownFields()
@@ -223,7 +223,7 @@ func fileDigest(path string) (string, int64, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	defer file.Close()
+	defer file.Close() // Only read, so a close error loses nothing.
 	hash := sha256.New()
 	size, err := io.Copy(hash, file)
 	if err != nil {

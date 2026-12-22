@@ -56,25 +56,41 @@ change the database, and never replaces an existing file. It writes two files:
   configuration. It is written last, so a snapshot without a manifest is
   incomplete.
 
-Start the controller again, then copy both files off the host. Check the copy
-there, and again before you restore it:
+If the command fails, crashes or hangs, do not use any file it wrote, and try
+again with a new output path. A badly damaged database can crash or hang the
+check itself.
+
+Keep the controller stopped until the command ends. Then start it again and copy
+both files off the host. Check the copy there, and again before you restore it:
 
 ```sh
 controller state-verify --snapshot /path/to/copy/controller.snapshot
 ```
 
-This compares the checksum, then reads every page and operation. Use a controller
-build that supports the snapshot's database schema; any other build refuses it.
+This compares the checksum, then checks the page structure, the operations and
+their lock and idempotency indexes. It does not decode the other records, such
+as server definitions, capacity reservations and API keys. Use a controller build
+with the snapshot's database schema: `state-verify` in any other build refuses
+it, although a newer controller may upgrade the database when it starts.
 
 Limits:
 
 - The manifest detects damage, not tampering: someone who can change both files
   can make them match. Protect the copies like the database itself. They hold
   operation history, server definitions and approvals.
-- The snapshot has no credentials, idempotency keys or configuration file. Keep
-  those separately in the recovery kit.
-- Operations after the snapshot are missing from it. After restoring one, treat a
-  missing record as unknown, not as proof that nothing happened.
+- The snapshot has no provider credentials, idempotency keys or configuration
+  file. Keep those separately in the recovery kit. It does hold the records that
+  verify API keys, but not the keys themselves.
+- Restoring a snapshot also restores its security state. An API key or approval
+  revoked after the snapshot works again until it expires, and an approval used
+  after it counts as unused. No command lists keys or approvals, and the setup
+  audit log does not name them. Keep an off-host list of the ID and expiry of
+  each one you issue or revoke, and take a new snapshot after every revocation.
+  [Step 3 of the restore](#restore-and-cut-over-manually) uses that list.
+- Later changes are missing from the snapshot. An operation that has finished
+  since can look unfinished and resume, and a newer VM or capacity reservation
+  can be absent. Treat a missing record as unknown, not as proof that nothing
+  happened.
 - Taking a snapshot of a running controller, scheduling, encryption and upload are
   not implemented.
 
@@ -201,11 +217,16 @@ activation. A syntax check or staged install is not a recovery test.
 2. With services stopped, restore the verified controller state into the paths
    from the reviewed configuration, and restore the verified lobby world to its
    configured data path. Run `controller state-verify` on the snapshot first, and
-   copy it to the database path without its manifest. Check checksums, ownership and modes. Restore private
-   proxy/lobby secrets separately. For a first install, skip restoring state.
+   copy it to the database path without its manifest. Check checksums, ownership
+   and modes. Restore private proxy/lobby secrets separately. For a first install,
+   skip restoring state.
 3. Restore the reviewed firewall and forwarding settings before opening ingress.
-   Smoke-test lobby and proxy privately. Inspect recovered controller state and
-   compare instance identities and outstanding operations to current provider
+   Smoke-test lobby and proxy privately. Before starting the controller, use
+   [Controller setup](CONTROLLER_SETUP.md) to revoke again every API key and
+   destructive approval that was revoked or used after the snapshot. If your list
+   may be incomplete, let only trusted clients reach the management API until
+   every key issued before the snapshot has expired, at most 90 days after it was
+   issued. Inspect recovered controller state and compare instance identities and outstanding operations to current provider
    evidence before accepting work. Starting GSC can resume persisted operations:
    validate startup against staging or non-mutating access first, and stop if the
    backup is stale or ownership/outcomes are unclear. Never replay ambiguous

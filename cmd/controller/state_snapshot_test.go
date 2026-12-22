@@ -228,6 +228,9 @@ func TestStateVerifyDetectsChanges(t *testing.T) {
 		{"another size", func(t *testing.T, path string) { editManifest(t, path, `"size_bytes": `, `"size_bytes": 1`) }, mismatch},
 		{"another operation count", func(t *testing.T, path string) { editManifest(t, path, `"operations": 1`, `"operations": 2`) }, "state snapshot contents do not match its manifest"},
 		{"another format", func(t *testing.T, path string) { editManifest(t, path, "snapshot/v1", "snapshot/v2") }, `unsupported state snapshot format "gsc-controller-state-snapshot/v2"`},
+		{"oversized manifest", func(t *testing.T, path string) {
+			editManifest(t, path, "{", "{"+strings.Repeat(" ", maxStateSnapshotManifest))
+		}, "decode state snapshot manifest: unexpected EOF"},
 		{"unknown field", func(t *testing.T, path string) { editManifest(t, path, `"format"`, `"extra": 1, "format"`) }, `decode state snapshot manifest: json: unknown field "extra"`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
