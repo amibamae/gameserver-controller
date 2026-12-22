@@ -7,10 +7,10 @@ const (
 	lookupCall = "hosting.instance.find_by_resource_key"
 )
 
-// createReplyLostRestarts reports whether the controller is closed while
-// the lost create reply is outstanding and built again over the same store.
+// replyLostRestarts reports whether the controller is closed while a lost
+// create or destroy reply is outstanding and built again over the same store.
 // Rounds alternate, so a run of two or more rounds covers both.
-func createReplyLostRestarts(round int) bool {
+func replyLostRestarts(round int) bool {
 	return round%2 == 1
 }
 
@@ -25,7 +25,7 @@ func scenarioCreateReplyLost(w *wakeTrial) {
 	w.fixture.HoldReply(w.t, createCall)
 	id := w.accept("wake")
 	w.fixture.WaitHeldReply(w.t, w.h.ctx)
-	if createReplyLostRestarts(w.round) {
+	if replyLostRestarts(w.round) {
 		w.record.Detail = "reply lost across a restart"
 		w.restartAfter(func() { w.fixture.ReleaseHeldReply(w.t) })
 		w.replay("wake", id)
