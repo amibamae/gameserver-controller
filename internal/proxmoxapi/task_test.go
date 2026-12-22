@@ -19,7 +19,7 @@ func taskBody(status, exit string) string {
 
 func TestParseUPID(t *testing.T) {
 	parts, ok := parseUPID(testUPID)
-	if !ok || parts.node != "pve01" {
+	if !ok || parts != (upidParts{node: "pve01", taskType: "qmstart", id: "101"}) {
 		t.Fatalf("parseUPID() = %+v, %v", parts, ok)
 	}
 	invalid := []string{

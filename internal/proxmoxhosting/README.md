@@ -7,7 +7,12 @@ A hosting adapter for one enrolled Proxmox VE guest. It implements `hosting.inst
 - **Exact guest.** The configuration names one node, VMID and guest name. The instance ID must equal `node/vmid`, for example `pve01/101`; it is compared, never parsed. The guest's name is checked on every read, because a VMID can be reused.
 - **Reads fail closed.** A guest that cannot be read is an error, never `stopped` or gone. A locked or paused guest is `unknown`, and gets no power request.
 - **Stop is a graceful shutdown.** A guest that does not stop in time keeps running. There is no hard stop, reboot, create or destroy.
-- **Tasks.** A power request returns a task ID (UPID). The adapter follows that task, then confirms the guest's state before it reports `completed`. A task still running after the configured wait is `accepted` with its UPID; a retry follows the same task.
-- **Lost replies.** If the reply to a request is lost, the result is `outcome_unknown` and no second request is sent. The hold ends when the guest reaches the requested state, or when an inspection at least 10 minutes later still shows the old state.
+- **No HA guests.** Proxmox's high-availability manager only queues a power change, so a guest it manages can be inspected but not started or stopped.
+- **Tasks.** A power request returns a task ID (UPID), which must name this guest and the expected task type. The adapter follows that task and then reads the guest. `completed` means the guest was seen in the requested state. `accepted` means the task was seen running and the guest was seen in its old state. Anything else is `outcome_unknown`.
+- **One request at a time.** Until a request settles, no other start or stop is sent. It settles when the guest is seen in the requested state, or is still in its old state 10 minutes after the request was sent or its task was last seen running. Inspect, start and stop all check for this. A finished task alone does not settle a request, because its effect can follow later. Meanwhile inspect reports the pending request and its task ID.
 
-The record of an unsettled request is in memory only. After a restart the controller's durable operation record, and the protocol's rule to inspect before retrying, prevent a duplicate.
+## Known limits
+
+- **A restart forgets a pending request.** The record is in memory only. If a reply was lost and the controller restarts, inspect reports a plain `stopped` while the start may still be running, and another start sends a second request. The caller must hold its retry after a restart; this adapter does not protect it.
+- **The 10-minute hold is not proof.** Proxmox gives an ordinary guest about 30 seconds to start, but a guest with very large memory or PCI passthrough can take longer than the hold. Check the hold against the real guest before live use.
+- **Calls take turns.** A start or stop can follow its task for up to the configured wait (at most 5 minutes), and an inspection waits behind it.

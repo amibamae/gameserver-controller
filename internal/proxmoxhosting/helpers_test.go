@@ -141,7 +141,7 @@ func testConfig() Config {
 	return Config{
 		AdapterID: testAdapterID, EnvironmentID: testEnv, APITokenRef: testTokenRef,
 		Node: "pve01", VMID: 101, VMName: "paper-staging",
-		ShutdownTimeout: 90 * time.Second, TaskWait: 5 * time.Second, PollInterval: time.Millisecond,
+		ShutdownTimeout: 75 * time.Second, TaskWait: 5 * time.Second, PollInterval: time.Millisecond,
 	}
 }
 
@@ -209,6 +209,17 @@ type wantPower struct {
 	calls      []string
 }
 
+// pending returns the task reference and diagnostics expected in an output.
+func (w wantPower) pending() (reference *externalRef, diagnostics []string) {
+	if w.upid != "" {
+		reference = &externalRef{testAdapterID, testEnv, "task", w.upid}
+	}
+	if w.diagnostic != "" {
+		diagnostics = []string{w.diagnostic}
+	}
+	return reference, diagnostics
+}
+
 func (f *fixture) checkPower(t *testing.T, name, capability string, want wantPower) {
 	t.Helper()
 	response, err := f.invoke(capability)
@@ -221,12 +232,7 @@ func (f *fixture) checkPower(t *testing.T, name, capability string, want wantPow
 	}
 	wanted := powerOutput{InstanceRef: externalRef{testAdapterID, testEnv, "instance", "pve01/101"},
 		Outcome: want.outcome, State: want.state, ObservedAt: f.now.Format(time.RFC3339)}
-	if want.upid != "" {
-		wanted.ProviderOperationRef = &externalRef{testAdapterID, testEnv, "task", want.upid}
-	}
-	if want.diagnostic != "" {
-		wanted.SafeDiagnostics = []string{want.diagnostic}
-	}
+	wanted.ProviderOperationRef, wanted.SafeDiagnostics = want.pending()
 	if !reflect.DeepEqual(got, wanted) || response.Result.Outcome != want.outcome {
 		t.Fatalf("%s: outcome = %s, output = %+v, want %+v", name, response.Result.Outcome, got, wanted)
 	}
@@ -265,6 +271,12 @@ func (f *fixture) checkError(t *testing.T, name, capability, message string, cal
 
 func (f *fixture) checkInspect(t *testing.T, name, state string) {
 	t.Helper()
+	f.checkPendingInspect(t, name, wantPower{state: state, calls: []string{statusPath}})
+}
+
+// checkPendingInspect also expects the pending request inspect reports.
+func (f *fixture) checkPendingInspect(t *testing.T, name string, expected wantPower) {
+	t.Helper()
 	response, err := f.invoke(capabilityInspect)
 	if err != nil {
 		t.Fatalf("%s: error = %v", name, err)
@@ -273,9 +285,10 @@ func (f *fixture) checkInspect(t *testing.T, name, state string) {
 	if err := json.Unmarshal(response.Result.Output, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := inspectOutput{InstanceRef: externalRef{testAdapterID, testEnv, "instance", "pve01/101"}, State: state, ObservedAt: f.now.Format(time.RFC3339)}
-	if got != want {
+	want := inspectOutput{InstanceRef: externalRef{testAdapterID, testEnv, "instance", "pve01/101"}, State: expected.state, ObservedAt: f.now.Format(time.RFC3339)}
+	want.ProviderOperationRef, want.SafeDiagnostics = expected.pending()
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%s: output = %+v, want %+v", name, got, want)
 	}
-	f.checkCalls(t, name, statusPath)
+	f.checkCalls(t, name, expected.calls...)
 }

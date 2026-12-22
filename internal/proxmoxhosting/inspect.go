@@ -26,9 +26,11 @@ type externalRef struct {
 }
 
 type inspectOutput struct {
-	InstanceRef externalRef `json:"instance_ref"`
-	State       string      `json:"state"`
-	ObservedAt  string      `json:"observed_at"`
+	InstanceRef          externalRef  `json:"instance_ref"`
+	State                string       `json:"state"`
+	ObservedAt           string       `json:"observed_at"`
+	ProviderOperationRef *externalRef `json:"provider_operation_ref,omitempty"`
+	SafeDiagnostics      []string     `json:"safe_diagnostics,omitempty"`
 }
 
 func (a *Adapter) ref(kind, id string) externalRef {
@@ -51,16 +53,27 @@ func (a *Adapter) checkTarget(input json.RawMessage) error {
 }
 
 // inspect reads the guest. Every failed read is an error: a guest that could
-// not be read is never reported as stopped or gone.
+// not be read is never reported as stopped or gone. It also settles a pending
+// power request, and says so while one remains.
 func (a *Adapter) inspect(ctx context.Context) (result, error) {
-	state, err := a.readState(ctx)
+	state, err := a.inspectState(ctx)
 	if err != nil {
 		return result{}, err
 	}
-	a.resolvePending(state)
-	return result{outcome: adapter.OutcomeCompleted, output: inspectOutput{
-		InstanceRef: a.ref(resourceKind, a.config.externalID()), State: state, ObservedAt: a.observedAt(),
-	}}, nil
+	output := inspectOutput{InstanceRef: a.ref(resourceKind, a.config.externalID()), State: state, ObservedAt: a.observedAt()}
+	if a.pending != nil {
+		output.ProviderOperationRef = a.taskRef(a.pending.upid)
+		output.SafeDiagnostics = []string{unresolvedDiagnostic(a.pending)}
+	}
+	return result{outcome: adapter.OutcomeCompleted, output: output}, nil
+}
+
+func (a *Adapter) inspectState(ctx context.Context) (string, error) {
+	if a.pending == nil {
+		return a.readState(ctx)
+	}
+	seen := a.settle(ctx, false)
+	return seen.state, seen.err
 }
 
 func (a *Adapter) guest() proxmoxapi.GuestRef {
@@ -69,6 +82,14 @@ func (a *Adapter) guest() proxmoxapi.GuestRef {
 
 // readState returns the enrolled guest's state after checking its name.
 func (a *Adapter) readState(ctx context.Context) (string, error) {
+	vm, err := a.readGuest(ctx)
+	if err != nil {
+		return "", err
+	}
+	return guestState(vm), nil
+}
+
+func (a *Adapter) readGuest(ctx context.Context) (proxmoxapi.VM, error) {
 	var vm proxmoxapi.VM
 	err := a.withToken(func(token []byte) error {
 		var readErr error
@@ -76,12 +97,12 @@ func (a *Adapter) readState(ctx context.Context) (string, error) {
 		return readErr
 	})
 	if err != nil {
-		return "", errors.New("Proxmox guest inspection failed; the guest state is unknown")
+		return proxmoxapi.VM{}, errors.New("Proxmox guest inspection failed; the guest state is unknown")
 	}
 	if vm.Name != a.config.VMName {
-		return "", errors.New("the Proxmox guest's name does not match the enrolled guest")
+		return proxmoxapi.VM{}, errors.New("the Proxmox guest's name does not match the enrolled guest")
 	}
-	return guestState(vm), nil
+	return vm, nil
 }
 
 // guestState maps a guest's status. A locked guest is busy with a backup,

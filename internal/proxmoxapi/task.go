@@ -13,11 +13,11 @@ import (
 var ErrTaskWaitInterrupted = errors.New("Proxmox VE task wait interrupted")
 
 // upidPattern matches UPID:node:pid:pstart:starttime:type:id:user: and
-// captures the node.
-var upidPattern = regexp.MustCompile(`^UPID:([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?):[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:[A-Za-z0-9_-]+:[A-Za-z0-9._-]*:[^\s:/]+:$`)
+// captures the node, task type and ID.
+var upidPattern = regexp.MustCompile(`^UPID:([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?):[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:([A-Za-z0-9_-]+):([A-Za-z0-9._-]*):[^\s:/]+:$`)
 
 type upidParts struct {
-	node string
+	node, taskType, id string
 }
 
 func parseUPID(upid string) (upidParts, bool) {
@@ -28,7 +28,7 @@ func parseUPID(upid string) (upidParts, bool) {
 	if match == nil {
 		return upidParts{}, false
 	}
-	return upidParts{node: match[1]}, true
+	return upidParts{node: match[1], taskType: match[3], id: match[4]}, true
 }
 
 // TaskStatus is the state of one asynchronous Proxmox task, from GET
