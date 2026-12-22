@@ -129,22 +129,30 @@ The controller writes its audit trail to its own state database. This is what
 | `operation.finished` | the operation succeeds, fails or is cancelled |
 
 Each event has a sequence number, time, actor, operation ID and type, server,
-environment, status and, for a failure, the error code. The actor is the one
-whose request was accepted, also on later events. Request parameters, secret
-references, idempotency keys and error messages are left out.
+environment, status and, for a failure or a hold, the error code if there is
+one. The actor is the one whose request was accepted, also on later events.
+Request parameters, secret references, idempotency keys and error messages are
+left out.
 
-An event commits in the same transaction as the change it describes, so an
-operation that cannot be audited is not accepted. The controller has no call
-that changes or deletes an event, and keeps every event. The database is
-readable only by the controller's account, but the trail is not signed:
-someone who can write that file can change it.
+An event commits in the same transaction as the change it describes. If the
+event cannot be written, the change is refused: a new operation is not
+accepted, and an operation already running cannot be held or finished. If the
+trail itself is damaged, such an operation stays open and keeps its server
+locked, even if its provider calls took effect, until the database is
+repaired. There is no repair command yet.
 
-Operations accepted before this trail existed have no `operation.accepted`
-event.
+The controller has no call that changes or deletes an event, and keeps every
+event. The database is readable only by the controller's account, but the
+trail is not signed: someone who can write that file can change it.
 
-Not recorded yet: refused requests, the approval an operation used, retries and
-step attempts. Operation results still return an empty `audit_event_ids`, and
-no command or API route shows the trail. `controller-setup` keeps its own log
+An older controller version writes no events. Operations it accepted have no
+`operation.accepted` event, and changes it made after a rollback are missing
+without a gap in the sequence numbers.
+
+Not recorded yet: refused requests, the approval an operation used, the
+operator who resumed a held operation, retries and step attempts. Operation
+results still return an empty `audit_event_ids`, and no command or API route
+shows the trail. `controller-setup` keeps its own log
 of setup commands; see [Setup audit log](CONTROLLER_SETUP.md#setup-audit-log).
 
 ### Before production

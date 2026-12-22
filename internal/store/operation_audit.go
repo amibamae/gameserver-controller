@@ -149,14 +149,18 @@ func appendOperationAudit(tx *bolt.Tx, action OperationAuditAction, record Opera
 	return bucket.Put(key, encoded)
 }
 
-// auditedErrorCode returns only the code of a structured error. An error
-// without a readable code is recorded without one: the operation record
+// auditedErrorCode returns only the code of a structured error, and only when
+// it is a plain dotted name, so free text cannot reach the audit trail. An
+// error without such a code is recorded without one: the operation record
 // keeps the error itself, and refusing the update would strand the operation.
 func auditedErrorCode(document json.RawMessage) string {
 	var structured struct {
 		Code string `json:"code"`
 	}
 	if len(document) == 0 || json.Unmarshal(document, &structured) != nil {
+		return ""
+	}
+	if !validLowerName(structured.Code, 160, "._-") {
 		return ""
 	}
 	return structured.Code

@@ -81,18 +81,24 @@ func TestAcceptedOperationHasOneInitialAuditEvent(t *testing.T) {
 
 func TestOperationAuditRecordsHoldsAndOutcomes(t *testing.T) {
 	const (
-		running = protocolstate.OperationRunning
-		held    = protocolstate.OperationNeedsOperator
-		failed  = protocolstate.OperationFailed
+		running     = protocolstate.OperationRunning
+		waiting     = protocolstate.OperationWaiting
+		reconciling = protocolstate.OperationReconciling
+		held        = protocolstate.OperationNeedsOperator
+		failed      = protocolstate.OperationFailed
+		cancelled   = protocolstate.OperationCancelled
 	)
 	for _, test := range []struct {
 		name     string
 		statuses []protocolstate.OperationStatus
 		want     []string
 	}{
-		{"ordinary progress is not audited", []protocolstate.OperationStatus{running, protocolstate.OperationReconciling, running}, nil},
+		{"ordinary progress is not audited", []protocolstate.OperationStatus{running, waiting, reconciling, running}, nil},
 		{"failure", []protocolstate.OperationStatus{running, failed}, []string{"operation.finished failed core.test.failed"}},
 		{"hold and resume", []protocolstate.OperationStatus{running, held, running}, []string{"operation.held needs_operator ", "operation.resumed running "}},
+		{"hold and resume while reconciling", []protocolstate.OperationStatus{running, reconciling, held, reconciling}, []string{"operation.held needs_operator ", "operation.resumed reconciling "}},
+		{"hold while waiting", []protocolstate.OperationStatus{running, waiting, held}, []string{"operation.held needs_operator "}},
+		{"cancelled", []protocolstate.OperationStatus{running, reconciling, cancelled}, []string{"operation.finished cancelled "}},
 		{"held then failed", []protocolstate.OperationStatus{running, held, failed}, []string{"operation.held needs_operator ", "operation.finished failed core.test.failed"}},
 		{"update of a held operation", []protocolstate.OperationStatus{running, held, held}, []string{"operation.held needs_operator "}},
 	} {
@@ -212,9 +218,11 @@ func TestOperationAuditSurvivesReopenAndPages(t *testing.T) {
 	if got := auditEvents(t, reopened); len(got) < 2 || !reflect.DeepEqual(got, want) {
 		t.Fatalf("audit events after reopen = %+v, want %+v", got, want)
 	}
-	page, err := reopened.ListOperationAuditEvents(want[0].Sequence, 1)
-	if err != nil || !reflect.DeepEqual(page, want[1:2]) {
-		t.Fatalf("second page = %+v, %v, want %+v", page, err, want[1:2])
+	for start, after := range []uint64{0, want[0].Sequence} {
+		page, err := reopened.ListOperationAuditEvents(after, 1)
+		if err != nil || !reflect.DeepEqual(page, want[start:start+1]) {
+			t.Fatalf("page after %d = %+v, %v, want %+v", after, page, err, want[start:start+1])
+		}
 	}
 	if _, err := reopened.ListOperationAuditEvents(0, 0); !errors.Is(err, ErrInvalidRecord) {
 		t.Fatalf("page of no events = %v, want %v", err, ErrInvalidRecord)
@@ -252,7 +260,7 @@ func TestListOperationAuditEventsReportsCorruption(t *testing.T) {
 }
 
 func TestAuditedErrorCodeWithoutAReadableCode(t *testing.T) {
-	for _, document := range []string{"", `{"message":"no code"}`, `{"code":7}`} {
+	for _, document := range []string{"", `{"message":"no code"}`, `{"code":7}`, `{"code":"free text canary"}`} {
 		if code := auditedErrorCode(json.RawMessage(document)); code != "" {
 			t.Fatalf("code of %q = %q, want none", document, code)
 		}
