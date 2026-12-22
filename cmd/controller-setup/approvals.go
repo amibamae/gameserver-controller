@@ -15,7 +15,7 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
-const approvalUsage = "usage: controller-setup approvals {grant|revoke|show} [options]"
+const approvalUsage = "usage: controller-setup approvals {grant|revoke|show|list} [options]"
 
 var errInvalidApprovalCommand = errors.New("invalid command")
 
@@ -84,6 +84,13 @@ func (o approvalOptions) validateShow() error {
 	return nil
 }
 
+func (o approvalOptions) validateList() error {
+	if o.grantFlagsSet() || o.confirmApprovalID != "" || o.approvalID != "" {
+		return errors.New("list accepts only --database")
+	}
+	return nil
+}
+
 func (o approvalOptions) validate(operation string) error {
 	switch operation {
 	case "grant":
@@ -92,6 +99,8 @@ func (o approvalOptions) validate(operation string) error {
 		return o.validateRevoke()
 	case "show":
 		return o.validateShow()
+	case "list":
+		return o.validateList()
 	}
 	return errInvalidApprovalCommand
 }
@@ -123,6 +132,9 @@ func runApprovalCommand(args []string, stdout, stderr io.Writer, isRoot bool, ui
 	}
 	if err := requireExistingDatabase(o.databasePath); err != nil {
 		return err
+	}
+	if args[0] == "list" {
+		return listApprovals(o.databasePath, stdout, time.Now())
 	}
 	db, err := store.OpenBolt(filepath.Clean(o.databasePath))
 	if err != nil {

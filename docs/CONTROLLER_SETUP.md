@@ -205,8 +205,20 @@ sudo controller-setup keys issue \
 The lifetime is required, ranges from one minute to 90 days, and uses Go
 duration syntax. The command prints the bearer token once as JSON on standard
 output. Protect that output as a secret. The database keeps only the verifier.
-The command has no key-list operation, does not accept token values as
-arguments, and rejects wildcard scopes.
+The command does not accept token values as arguments, and rejects wildcard
+scopes.
+
+List every key, including revoked and expired ones, with the controller stopped:
+
+```sh
+sudo controller-setup keys list \
+  --database /var/lib/gameserver-controller/controller.db
+```
+
+The output is JSON, oldest key first: each key's ID, state (`active`, `expired`
+or `revoked`), actor, audience, scopes, and when and by whom it was created and
+revoked. It never includes a token or its verifier. The command does not change
+the database. It fails if any key cannot be read, so the list is never partial.
 
 Revoke a key by repeating its exact identifier:
 
@@ -268,6 +280,16 @@ sudo controller-setup approvals grant \
 The command prints the approval ID and the exact plan it binds as JSON.
 Compare it with what you meant to approve before you submit the operation.
 For `server.restore`, leave out `--backup-profile`.
+
+List every approval, including bound, revoked and expired ones, in the same way:
+
+```sh
+sudo controller-setup approvals list \
+  --database /var/lib/gameserver-controller/controller.db
+```
+
+A `bound` approval has been claimed by the operation in `bound_operation_id`, and
+only that operation can still use it.
 
 Show an approval, including the operation it is bound to, or revoke it by
 repeating its exact identifier:
