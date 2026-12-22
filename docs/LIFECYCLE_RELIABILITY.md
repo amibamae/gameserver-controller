@@ -33,6 +33,7 @@ lifecycle implementation and no new adapter.
 | `wake_backup_read_fails_then_rejoin` | The backup read loses its reply; that wake fails with no VM, then a new join wakes | success |
 | `wake_from_spoiled_backup` | The stored backup is corrupt, missing or from another version | safe refusal, no VM, no restore |
 | `wake_from_unknown_backup` | Names a backup that does not exist | safe refusal before acceptance |
+| `wake_create_reply_lost` | The VM create takes effect but its reply is lost; every second round of scenarios also stops the controller while the reply is outstanding, restarts it and resends the wake (the smoke suite does not restart) | success, with exactly one create and one lookup of the VM by its resource key |
 | `wake_restore_reply_lost` | The restore takes effect but its reply is lost | success or safe refusal |
 | `wake_readiness_unproven` | Readiness never passes | safe refusal; the server never becomes ready |
 | `wake_during_dependency_outage` | Refuses the VM create, the restore or the unit start before it takes effect, as during a provider, game server or host outage, the next one in each round of scenarios (the smoke suite the create); ends the outage, then sends a new join | safe refusal held at the refused call; the new join gets `core.operation.conflict` |
@@ -158,10 +159,11 @@ it ends.
 
 Choose one scenario with `GSC_RELIABILITY_SCENARIO`, not with a subtest
 filter in `-run`: the filtered trials count as not attempted. The interrupted
-wake takes its next call every 13 trial indexes, so a run of only
-`wake_interrupted_by_restart` needs at least 66 trials to cover all six, one
-of only `wake_during_dependency_outage` at least 27 for its three refused
-calls, and one of only `wake_controller_killed` at least 170 for its 14 kill
+wake takes its next call every 14 trial indexes, so a run of only
+`wake_interrupted_by_restart` needs at least 71 trials to cover all six, one
+of only `wake_create_reply_lost` at least 15 to cover the restart, one of
+only `wake_during_dependency_outage` at least 29 for its three refused
+calls, and one of only `wake_controller_killed` at least 183 for its 14 kill
 moments.
 
 Never rerun only the failed trials to replace their results: a rerun is a new
