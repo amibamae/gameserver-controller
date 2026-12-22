@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,7 +114,9 @@ func (v approvalVector) check(t *testing.T, f fixture) error {
 
 // plan is the server operation for a vector binding. The vectors' other
 // action is not destructive and cannot be approved at all, so an approval for
-// it becomes one for the other operation that can be: server.restore.
+// it becomes one for the other operation that can be: server.restore. That
+// also drops the backup profile, which a restore never has, so this vector
+// does not isolate the action; the test below does.
 func (b vectorBinding) plan() Plan {
 	plan := Plan{Action: actionDestroy, ServerID: b.ServerID, EnvironmentID: b.EnvironmentID, InstanceRef: b.InstanceRef,
 		BackupID: b.PlanFingerprint, BackupProfile: "vector-profile", DataGenerationID: "vector-generation"}
@@ -121,4 +124,25 @@ func (b vectorBinding) plan() Plan {
 		plan.Action, plan.BackupProfile = actionRestore, ""
 	}
 	return plan
+}
+
+// TestDestroyRefusesAnApprovalThatDiffersOnlyInItsAction stores a restore
+// approval whose fingerprint is that of the destroy plan. Grant cannot create
+// one; the stored action alone must still refuse the destroy.
+func TestDestroyRefusesAnApprovalThatDiffersOnlyInItsAction(t *testing.T) {
+	f := newFixture(t)
+	record, err := f.store.GetDestructiveApproval(f.grant(t, destroyPlan()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.ID, record.Action = strings.Repeat("ab", 16), actionRestore
+	if err := f.store.CreateDestructiveApproval(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.destroy(record.ID, dispatching("op-1"), testServer(), testBackup()); !errors.Is(err, ErrPlanMismatch) {
+		t.Fatalf("destroy with a restore approval = %v, want %v", err, ErrPlanMismatch)
+	}
+	if got := f.bound(t, record.ID); got != "" {
+		t.Fatalf("refused approval is bound to %q", got)
+	}
 }

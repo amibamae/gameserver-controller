@@ -13,8 +13,9 @@ import (
 // whose stored bytes come back corrupted, through a normally built
 // controller. The bytes were uploaded but never proven, so that backup cannot
 // authorize a destroy even with an approval for exactly that plan. The
-// refusal reaches no adapter and binds no approval. Once a backup verifies,
-// the same server can be destroyed.
+// refusal reaches no adapter and binds no approval. Unlike
+// TestReferenceControllerRetainsBackupAfterCorruptReadback, this server never
+// had a good backup, and once one verifies the server can be destroyed.
 func TestReferenceControllerNeverDestroysOnAnUnverifiedBackup(t *testing.T) {
 	c, controller := openInterruptibleReferenceController(t)
 	f, ctx := c.f, c.ctx

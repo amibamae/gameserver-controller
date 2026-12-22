@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -37,6 +38,12 @@ func TestFailedDestroyIsFinishedByANewDestroy(t *testing.T) {
 	checks := fixture.authorizer.calls
 	fixture.operation = acceptNextDestroy(t, fixture, "destroy-again")
 	scriptDestroyFault(t, fixture, completedDestroyReply(), active, destroyInspection{state: "destroyed"})
+	advanceToAbsenceCheck(t, fixture)
+	sent := destroyFaultState{Operation: protocolstate.OperationRunning, DestroyCalls: 1,
+		Lifecycle: protocolstate.ServerDestroying, Capacity: store.CapacityDestroyOutcomeUnknown}
+	if got := destroyFaultSnapshot(t, fixture); got != sent {
+		t.Fatalf("second destroy before absence is confirmed:\n  got  %+v\n  want %+v", got, sent)
+	}
 	runDestroyFixture(t, fixture)
 	finished := destroyFaultState{Operation: protocolstate.OperationSucceeded, DestroyCalls: 1,
 		Lifecycle: protocolstate.ServerDestroyed, Capacity: store.CapacityDestroyed}
@@ -56,13 +63,31 @@ func runDestroyFixture(t *testing.T, fixture serverDestroyFixture) {
 	}
 }
 
-// acceptNextDestroy plans and accepts another destroy of the fixture's server.
+// advanceToAbsenceCheck advances the fixture's operation until the provider
+// has answered the destroy, but absence is not yet verified.
+func advanceToAbsenceCheck(t *testing.T, fixture serverDestroyFixture) {
+	t.Helper()
+	for range 20 {
+		stored, err := fixture.engine.Advance(context.Background(), fixture.operation.Record.OperationID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if operationStep(stored.Record, destroyProviderStep).Status == protocolstate.StepSucceeded {
+			return
+		}
+	}
+	t.Fatal("the provider destroy never completed")
+}
+
+// acceptNextDestroy plans and accepts another destroy of the fixture's
+// server, under an approval of its own.
 func acceptNextDestroy(t *testing.T, fixture serverDestroyFixture, id string) store.StoredOperation {
 	t.Helper()
 	first := fixture.operation.Record
 	next := store.OperationRecord{OperationID: id, OperationType: first.OperationType, ProtocolVersion: first.ProtocolVersion,
 		Target: first.Target, ActorID: first.ActorID, IdempotencyKey: id + "-key",
 		RequestFingerprint: "sha256:" + strings.Repeat("9", 64), RequestSnapshot: first.RequestSnapshot}
+	next.RequestSnapshot.Parameters = withApproval(t, first.RequestSnapshot.Parameters, "approval-again")
 	steps, err := fixture.workflow.BuildPlan(context.Background(), next)
 	if err != nil {
 		t.Fatalf("plan a destroy of the failed server: %v", err)
@@ -75,11 +100,30 @@ func acceptNextDestroy(t *testing.T, fixture serverDestroyFixture, id string) st
 	return accepted
 }
 
+// withApproval returns the request parameters naming another approval. An
+// approval is bound to one operation, so the first one cannot be used again.
+func withApproval(t *testing.T, parameters json.RawMessage, approvalID string) json.RawMessage {
+	t.Helper()
+	var fields map[string]any
+	if err := json.Unmarshal(parameters, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["approval_id"] == approvalID {
+		t.Fatalf("the first request already names %q", approvalID)
+	}
+	fields["approval_id"] = approvalID
+	changed, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return changed
+}
+
 // TestFailedRestoreIsRepairedByANewRestore loses the reply of a restore whose
 // exact execution the game then reports rejected. The overwrite had been
 // dispatched, so the server is left failed with unknown data. A new restore
-// moves it from failed to restoring and ends stopped on its own known
-// generation.
+// checks its own approval, moves it from failed to restoring and ends stopped
+// on its own known generation.
 func TestFailedRestoreIsRepairedByANewRestore(t *testing.T) {
 	f := newRestorePlanTestFixture(t)
 	operation, plan := f.defaultPlan(t)
@@ -95,15 +139,28 @@ func TestFailedRestoreIsRepairedByANewRestore(t *testing.T) {
 			server.LifecycleState, server.DataGenerationID, server.DataGenerationStatus)
 	}
 
+	checks := f.authorizer.calls
+	f.refreshObservations()
 	f.runStoppedRestore(t)
+	if got := f.authorizer.calls - checks; got != 2 {
+		t.Fatalf("second restore checked its approval %d times, want at planning and before the overwrite", got)
+	}
 	requireOperationTransitions(t, f.operationStore, "restore-e2e", "failed->restoring", "restoring->stopped")
+}
+
+// refreshObservations moves the scripted observations to now, so that the
+// second restore does not depend on how long the first one took.
+func (f *restorePlanTestFixture) refreshObservations() {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	f.compatibilityOutput = bytes.ReplaceAll(f.compatibilityOutput, []byte(f.observedAt), []byte(now))
+	f.observedAt = now
 }
 
 // runRejectedRestore runs a restore whose game.restore outcome is unknown and
 // whose exact execution is then inspected as rejected.
 func (f *restorePlanTestFixture) runRejectedRestore(t *testing.T) store.StoredOperation {
 	t.Helper()
-	operation := f.newOperation("restore-rejected", `{"backup_id":"backup-1","replace_existing_data":true,"approval_id":"approval-1"}`)
+	operation := f.newOperation("restore-rejected", `{"backup_id":"backup-1","replace_existing_data":true,"approval_id":"approval-rejected"}`)
 	operation.IdempotencyKey = "restore-rejected-key"
 	operation.RequestFingerprint = "sha256:" + strings.Repeat("8", 64)
 	operation.Target.InstanceRef = json.RawMessage(startTestInstance)
@@ -115,17 +172,9 @@ func (f *restorePlanTestFixture) runRejectedRestore(t *testing.T) store.StoredOp
 	if _, _, err := f.operationStore.AcceptOperation(operation, testProof(87), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)}); err != nil {
 		t.Fatal(err)
 	}
-	definitions := NewDefinitions()
-	if err := definitions.Register("server.restore", f.workflow); err != nil {
-		t.Fatal(err)
-	}
-	engine, err := NewEngine(f.operationStore, f.registry, f.schemas, definitions, &testResumeAuthorizer{}, time.Minute, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
 	f.scriptRestore(t, operation)
 	f.scriptRejectedRestore(t, operation)
-	stored, err := engine.Run(context.Background(), operation.OperationID)
+	stored, err := stagedRestoreEngine(t, f).Run(context.Background(), operation.OperationID)
 	if err != nil {
 		t.Fatal(err)
 	}
