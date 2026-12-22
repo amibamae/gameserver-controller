@@ -53,6 +53,14 @@ type VM struct {
 	Lock      string `json:"lock,omitempty"`
 	Tags      string `json:"tags,omitempty"`
 	Uptime    int64  `json:"uptime,omitempty"`
+	HA        HA     `json:"ha"`
+}
+
+// HA tells whether Proxmox's high-availability manager controls the guest
+// (status/current only). It is 1 when it does. A power request to such a
+// guest only queues a change for the manager.
+type HA struct {
+	Managed int `json:"managed"`
 }
 
 // HasTag reports whether the guest carries exactly the given tag. Proxmox
@@ -122,7 +130,7 @@ func (c *Client) VMStatus(ctx context.Context, token []byte, ref GuestRef) (VM, 
 // StartVM asks Proxmox to start the guest and returns the task UPID. It
 // sends one POST and never retries it.
 func (c *Client) StartVM(ctx context.Context, token []byte, ref GuestRef) (string, error) {
-	return c.lifecycle(ctx, token, ref, "/status/start", nil)
+	return c.lifecycle(ctx, token, ref, powerCall{suffix: "/status/start", taskType: "qmstart"})
 }
 
 // ShutdownVM asks the guest OS to shut down within timeout and returns the
@@ -133,7 +141,7 @@ func (c *Client) ShutdownVM(ctx context.Context, token []byte, ref GuestRef, tim
 	if err != nil {
 		return "", err
 	}
-	return c.lifecycle(ctx, token, ref, "/status/shutdown", form)
+	return c.lifecycle(ctx, token, ref, powerCall{suffix: "/status/shutdown", taskType: "qmshutdown", form: form})
 }
 
 // RebootVM asks the guest OS to reboot, waiting at most timeout for the
@@ -143,7 +151,7 @@ func (c *Client) RebootVM(ctx context.Context, token []byte, ref GuestRef, timeo
 	if err != nil {
 		return "", err
 	}
-	return c.lifecycle(ctx, token, ref, "/status/reboot", form)
+	return c.lifecycle(ctx, token, ref, powerCall{suffix: "/status/reboot", taskType: "qmreboot", form: form})
 }
 
 func timeoutForm(timeout time.Duration) (url.Values, error) {
@@ -153,16 +161,30 @@ func timeoutForm(timeout time.Duration) (url.Values, error) {
 	return url.Values{"timeout": {strconv.Itoa(int(timeout / time.Second))}}, nil
 }
 
+// powerCall is one guest power mutation and the task type it starts.
+type powerCall struct {
+	suffix   string
+	taskType string
+	form     url.Values
+}
+
+// matches reports whether the task is this mutation of exactly this guest.
+func (p powerCall) matches(task upidParts, ref GuestRef) bool {
+	return task == upidParts{node: ref.Node, taskType: p.taskType, id: strconv.Itoa(ref.VMID)}
+}
+
 // lifecycle sends one guest power mutation. The returned UPID must name the
-// guest's node; anything else after dispatch is an unknown outcome.
-func (c *Client) lifecycle(ctx context.Context, token []byte, ref GuestRef, suffix string, form url.Values) (string, error) {
+// guest's node, its VMID and the expected task type; anything else after
+// dispatch is an unknown outcome.
+func (c *Client) lifecycle(ctx context.Context, token []byte, ref GuestRef, power powerCall) (string, error) {
 	if err := ref.validate(); err != nil {
 		return "", err
 	}
+	form := power.form
 	if form == nil {
 		form = url.Values{}
 	}
-	body, err := c.do(ctx, token, call{method: http.MethodPost, path: ref.path(suffix), form: form, mutation: true})
+	body, err := c.do(ctx, token, call{method: http.MethodPost, path: ref.path(power.suffix), form: form, mutation: true})
 	if err != nil {
 		return "", err
 	}
@@ -171,7 +193,7 @@ func (c *Client) lifecycle(ctx context.Context, token []byte, ref GuestRef, suff
 		return "", fmt.Errorf("%w: response has no valid task ID", ErrOutcomeUnknown)
 	}
 	task, ok := parseUPID(upid)
-	if !ok || task.node != ref.Node {
+	if !ok || !power.matches(task, ref) {
 		return "", fmt.Errorf("%w: response has no valid task ID", ErrOutcomeUnknown)
 	}
 	return upid, nil

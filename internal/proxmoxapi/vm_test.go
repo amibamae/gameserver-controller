@@ -95,24 +95,30 @@ type lifecycleCase struct {
 	name   string
 	suffix string
 	form   string
+	task   string
 	invoke func(*Client, GuestRef) (string, error)
 }
 
+// taskID is a UPID for the given node, task type and guest ID.
+func taskID(node, taskType, id string) string {
+	return "UPID:" + node + ":00001A2B:0012D687:5F8A1B2C:" + taskType + ":" + id + ":gsc@pve!controller:"
+}
+
 var lifecycleCases = []lifecycleCase{
-	{"start", "start", "", func(c *Client, ref GuestRef) (string, error) {
+	{"start", "start", "", "qmstart", func(c *Client, ref GuestRef) (string, error) {
 		return c.StartVM(context.Background(), testTokenBytes, ref)
 	}},
-	{"shutdown", "shutdown", "timeout=90", func(c *Client, ref GuestRef) (string, error) {
+	{"shutdown", "shutdown", "timeout=90", "qmshutdown", func(c *Client, ref GuestRef) (string, error) {
 		return c.ShutdownVM(context.Background(), testTokenBytes, ref, 90*time.Second)
 	}},
-	{"reboot", "reboot", "timeout=60", func(c *Client, ref GuestRef) (string, error) {
+	{"reboot", "reboot", "timeout=60", "qmreboot", func(c *Client, ref GuestRef) (string, error) {
 		return c.RebootVM(context.Background(), testTokenBytes, ref, time.Minute)
 	}},
 }
 
 func TestLifecycleMutationsSendOnePostAndReturnUPID(t *testing.T) {
 	for _, tc := range lifecycleCases {
-		calls := 0
+		calls, want := 0, taskID("pve01", tc.task, "101")
 		client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 			calls++
 			if err := r.ParseForm(); err != nil {
@@ -125,10 +131,10 @@ func TestLifecycleMutationsSendOnePostAndReturnUPID(t *testing.T) {
 			if got := r.Header.Get("Content-Type"); got != "application/x-www-form-urlencoded" {
 				t.Errorf("%s: Content-Type = %q", tc.name, got)
 			}
-			respond(http.StatusOK, `{"data":"`+testUPID+`"}`)(w, r)
+			respond(http.StatusOK, `{"data":"`+want+`"}`)(w, r)
 		})
 		upid, err := tc.invoke(client, testGuest)
-		if err != nil || upid != testUPID || calls != 1 {
+		if err != nil || upid != want || calls != 1 {
 			t.Fatalf("%s: = %q, %v after %d calls", tc.name, upid, err, calls)
 		}
 	}
@@ -147,13 +153,16 @@ func TestLifecycleMutationsReportUnknownOutcomes(t *testing.T) {
 		{http.StatusForbidden, `{"data":null}`, ErrProviderReject, "Proxmox VE rejected the request: HTTP status 403"},
 		{http.StatusOK, `{"data":null}`, ErrOutcomeUnknown, noTask},
 		{http.StatusOK, `{"data":"not-a-upid"}`, ErrOutcomeUnknown, noTask},
-		{http.StatusOK, `{"data":"UPID:pve02:00001A2B:0012D687:5F8A1B2C:qmstart:101:gsc@pve!controller:"}`, ErrOutcomeUnknown, noTask},
 	}
 	for _, tc := range lifecycleCases {
 		for _, want := range cases {
 			client := newTestClient(t, respond(want.status, want.body))
 			_, err := tc.invoke(client, testGuest)
 			wantError(t, err, want.target, want.message)
+		}
+		for _, other := range []string{taskID("pve02", tc.task, "101"), taskID("pve01", tc.task, "102"), taskID("pve01", "hastart", "101")} {
+			_, err := tc.invoke(newTestClient(t, respond(http.StatusOK, `{"data":"`+other+`"}`)), testGuest)
+			wantError(t, err, ErrOutcomeUnknown, noTask)
 		}
 		_, err := tc.invoke(failingClient(t), testGuest)
 		wantError(t, err, ErrOutcomeUnknown, "Proxmox VE mutation outcome is unknown")

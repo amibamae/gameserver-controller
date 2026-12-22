@@ -19,7 +19,7 @@ func taskBody(status, exit string) string {
 
 func TestParseUPID(t *testing.T) {
 	parts, ok := parseUPID(testUPID)
-	if !ok || parts.node != "pve01" {
+	if !ok || parts != (upidParts{node: "pve01", taskType: "qmstart", id: "101"}) {
 		t.Fatalf("parseUPID() = %+v, %v", parts, ok)
 	}
 	invalid := []string{
@@ -104,6 +104,23 @@ func TestWaitForTaskStopsOnReadError(t *testing.T) {
 	client := newTestClient(t, respond(http.StatusForbidden, `{"data":null}`))
 	_, err := client.WaitForTask(context.Background(), testTokenBytes, testUPID, time.Millisecond)
 	wantError(t, err, ErrProviderReject, "Proxmox VE rejected the request: HTTP status 403")
+}
+
+func TestWaitForTaskKeepsTheLastStatusOnError(t *testing.T) {
+	polls := 0
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		polls++
+		if polls == 1 {
+			respond(http.StatusOK, taskBody("running", ""))(w, r)
+			return
+		}
+		respond(http.StatusForbidden, `{"data":null}`)(w, r)
+	})
+	status, err := client.WaitForTask(context.Background(), testTokenBytes, testUPID, time.Millisecond)
+	wantError(t, err, ErrProviderReject, "Proxmox VE rejected the request: HTTP status 403")
+	if status.Status != "running" || polls != 2 {
+		t.Fatalf("WaitForTask() = %+v after %d polls", status, polls)
+	}
 }
 
 func TestWaitForTaskReportsInterruption(t *testing.T) {
