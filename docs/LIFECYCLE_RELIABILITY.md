@@ -55,7 +55,8 @@ outcome:
 
 Scenarios also fail on `one_operation_per_wake` (a replay or concurrent join
 got a second operation), `no_start_from_bad_evidence` (a refused wake
-created, restored or started anything), `outage_reached` (an outage
+created, restored or started anything, or a join refused during a destroy
+called any adapter), `outage_reached` (an outage
 trial's call was not refused as described below) and `expected_outcome`. A failed trial
 whose state could not be read reports `invariants_not_checked`. A trial is
 classified after its cleanup, so a controller that fails to close fails it.
@@ -106,7 +107,10 @@ trial ends an outage that early.
 In `wake_after_destroy_reply_lost`, two guards refuse the first join: the
 server is not yet destroyed when the wake is planned, and the destroy still
 holds the server lock when it is accepted. The trial fails only if neither
-refuses, so it does not notice the loss of one of them.
+refuses, so it does not notice the loss of one of them. Its restart closes the
+controller, which records the lost reply first; it is not a crash.
+`TestReferenceControllerRecoversADestroyKilledAfterTheVMIsGone` covers a
+controller killed at the same moment.
 
 ### Pending, not counted
 

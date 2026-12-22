@@ -67,9 +67,9 @@ jobs:
       - name: Verify the seven standard operations, restore, destroy and recovery
         shell: bash
         run: |
-          go test ./internal/controllerruntime -run '^(TestManagementRunsTheSevenStandardOperations|TestReferenceController((Restores|Destroys)WithAnExactApproval|RecoversAnInterruptedDestroy|LeavesALostRestoreReplyToAnOperator|RefusesToReprovisionADestroyedServer))$' -count=1 -v | tee lifecycle-evidence.log
+          go test ./internal/controllerruntime -run '^(TestManagementRunsTheSevenStandardOperations|TestReferenceController((Restores|Destroys)WithAnExactApproval|RecoversAnInterruptedDestroy|RecoversADestroyKilledAfterTheVMIsGone|LeavesALostRestoreReplyToAnOperator|RefusesToReprovisionADestroyedServer))$' -count=1 -v | tee lifecycle-evidence.log
           if grep -q -- '--- SKIP' lifecycle-evidence.log; then echo "a lifecycle evidence test was skipped"; exit 1; fi
-          test "$(grep -c -- '^--- PASS' lifecycle-evidence.log)" -eq 6
+          test "$(grep -c -- '^--- PASS' lifecycle-evidence.log)" -eq 7
       - name: Verify waking a destroyed server from its exact backup
         shell: bash
         run: |
@@ -140,9 +140,9 @@ jobs:
       - name: Verify the seven standard operations, restore, destroy and recovery
         shell: bash
         run: |
-          go test ./internal/controllerruntime -run '^(TestManagementRunsTheSevenStandardOperations|TestReferenceController((Restores|Destroys)WithAnExactApproval|RecoversAnInterruptedDestroy|LeavesALostRestoreReplyToAnOperator|RefusesToReprovisionADestroyedServer))$' -count=1 -v | tee lifecycle-evidence.log
+          go test ./internal/controllerruntime -run '^(TestManagementRunsTheSevenStandardOperations|TestReferenceController((Restores|Destroys)WithAnExactApproval|RecoversAnInterruptedDestroy|RecoversADestroyKilledAfterTheVMIsGone|LeavesALostRestoreReplyToAnOperator|RefusesToReprovisionADestroyedServer))$' -count=1 -v | tee lifecycle-evidence.log
           if grep -q -- '--- SKIP' lifecycle-evidence.log; then echo "a lifecycle evidence test was skipped"; exit 1; fi
-          test "$(grep -c -- '^--- PASS' lifecycle-evidence.log)" -eq 6
+          test "$(grep -c -- '^--- PASS' lifecycle-evidence.log)" -eq 7
       - name: Verify waking a destroyed server from its exact backup
         shell: bash
         run: |

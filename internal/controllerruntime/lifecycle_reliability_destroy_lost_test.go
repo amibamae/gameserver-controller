@@ -31,6 +31,7 @@ func scenarioDestroyReplyLost(w *wakeTrial) {
 	if replyLostRestarts(w.round) {
 		w.record.Detail = "destroy reply lost across a restart"
 		w.restartAfter(func() { w.fixture.ReleaseHeldReply(w.t) })
+		w.record.Retries++
 		if again := acceptedProvisionID(w.t, w.h.send(w.t, destroy)); again != id {
 			w.violate("expected_outcome", "the resent destroy accepted operation %s, want %s", again, id)
 		}
@@ -45,6 +46,7 @@ func scenarioDestroyReplyLost(w *wakeTrial) {
 	if err := lostDestroyProved(held, w.before); err != nil {
 		w.violate("expected_outcome", "%v", err)
 	}
+	w.record.Retries++
 	w.expect(w.settle(w.accept("wake")), outcomeSuccess)
 }
 
