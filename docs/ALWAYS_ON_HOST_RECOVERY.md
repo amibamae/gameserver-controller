@@ -222,14 +222,18 @@ activation. A syntax check or staged install is not a recovery test.
    skip restoring state.
 3. Restore the reviewed firewall and forwarding settings before opening ingress.
    Smoke-test lobby and proxy privately. Before starting the controller, use
-   [Controller setup](CONTROLLER_SETUP.md) to revoke again every API key and
-   destructive approval that was revoked or used after the snapshot. If your list
-   may be incomplete, let only trusted clients reach the management API until
-   every key issued before the snapshot has expired, at most 90 days after it was
-   issued. Inspect recovered controller state and compare instance identities and outstanding operations to current provider
-   evidence before accepting work. Starting GSC can resume persisted operations:
-   validate startup against staging or non-mutating access first, and stop if the
-   backup is stale or ownership/outcomes are unclear. Never replay ambiguous
+   [Controller setup](CONTROLLER_SETUP.md) to revoke again every API key revoked
+   after the snapshot, and to revoke every approval on your list that has not
+   expired. One issued after the snapshot is reported as not found, which is
+   expected. If your list may be incomplete, keep `server.destroy` and
+   `server.restore` disabled in the server profile until 24 hours after the
+   snapshot, when every approval in it has expired. Let only trusted clients
+   reach the management API until every key in it has expired, at most 90 days
+   after the snapshot. Inspect recovered controller state and compare instance
+   identities and outstanding operations to current provider evidence before
+   accepting work. Starting GSC can resume persisted operations: validate
+   startup against staging or non-mutating access first, and stop if the backup
+   is stale or ownership/outcomes are unclear. Never replay ambiguous
    provisioning with a fresh request.
 4. Only after confirming one active controller, verified readiness and correct
    routing, enable the reviewed services and switch traffic. Test a lobby join,
