@@ -113,6 +113,7 @@ type wireBackend struct {
 	mu          sync.Mutex
 	events      []string
 	refusePing  bool
+	beforePong  func()
 }
 
 func newWireBackend(t *testing.T, label string, refuse bool) *wireBackend {
@@ -161,8 +162,20 @@ func (b *wireBackend) serve(c net.Conn) {
 	b.login(c, r, data)
 }
 
+func (b *wireBackend) onPing(f func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.beforePong = f
+}
+
 func (b *wireBackend) ping(c net.Conn, r *bufio.Reader) {
 	b.record("ping")
+	b.mu.Lock()
+	hook := b.beforePong
+	b.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	if b.refusePing {
 		return
 	}

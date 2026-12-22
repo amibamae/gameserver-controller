@@ -48,14 +48,27 @@ For an approved wake, preserve the staging database containing the original
 server, its verified backup and its prior authorized destruction. If that
 history is missing, stop. Never fabricate state or substitute a new server ID.
 
-- In staging `velocity.toml`, register the staging Paper lobby as a
-  static server and make it the default destination. In the GSC plugin
-  config, point `routing.fallback` to that server. Map the rehearsal
-  hostname in `routing.forced-hosts` to the managed Survival backend.
-  Give the bridge a distinct staging proxy ID. Keep the bridge on
-  loopback when the controller is on the same host. Use private ingress
-  and [mutual TLS](CONFIGURATION.md#velocity-bridge-mutual-tls) if they are
-  on separate hosts. See the [Velocity plugin setup](../plugins/velocity/README.md).
+- In staging `velocity.toml`, register the Paper lobby as a static server
+  and make it the default destination. Set `routing.fallback` to that
+  server and give the bridge a distinct staging proxy ID.
+- For the [offline Velocity check](../plugins/velocity/OFFLINE.md), use
+  `wake.hostname` for the tester hostname. Leave `routing.join-backends`
+  and `routing.forced-hosts` empty. Do not register the wake world as a
+  static server. The bridge rejects conflicting routes. Use the fixture's
+  allowlisted synthetic players, separate management key and fixed staging
+  request. Keep offline identities confined to the local test process.
+- **Stop before remote routing.** [#693](https://github.com/amibamae/gameserver-controller/pull/693)
+  requires loopback proxy and bridge listeners, local clients and a pinned
+  local backend port. Keep wake disabled outside the isolated check. A
+  successful local ping cannot establish which fresh VM owns a remote
+  endpoint. [#696](https://github.com/amibamae/gameserver-controller/pull/696)
+  checks the registered instance against the ready replacement. Its offline
+  harness supplies that registration. Before a provider rehearsal, require
+  trusted controller publication and an authenticated private connection to
+  that exact VM. [Bridge mTLS](CONFIGURATION.md#velocity-bridge-mutual-tls)
+  protects the bridge API only. Keep the bridge on loopback when colocated.
+  Any separately approved off-host bridge requires both private ingress
+  and mutual TLS. Do not relax the wake plugin's loopback checks.
 - Use a dedicated versioned Wasabi staging bucket or a separately scoped
   staging prefix. Set `wasabi.require_version_ids: true` and bind the
   adapter's environment, storage profile, container, and prefix to the
@@ -63,7 +76,7 @@ history is missing, stop. Never fabricate state or substitute a new server ID.
   limited to its own ingest area when guest upload is used. Keep
   protected-copy promotion and independent recovery identities off
   the guest. Configure a private `controller.backup_staging` directory
-  for readback. The cold-restore candidate also requires an artifact
+  for readback. Cold restore also requires an artifact
   lifetime of at least ten minutes and long enough for VM boot and install.
   [Wasabi backup isolation](WASABI_BACKUP_ISOLATION.md)
 - Select a completed, verified `server.backup` operation for that exact
@@ -127,16 +140,40 @@ following local inputs from a separately reviewed staging plan.
    cover configuration and backup metadata. They never open the database,
    resolve secrets, contact a provider or verify the stored world bytes.
 
+#### Verify the local Paper release before staging
+
+Use the same staging configuration and its independently trusted
+[signed release manifest](CONFIGURATION.md#signed-release-manifest).
+Take the server JAR's artifact ID from the reviewed release plan. Keep the
+local file in a dedicated, administrator-controlled release directory,
+separate from restored world data. For example, with these local inputs run
+
+```sh
+go run ./cmd/config-check rehearsal-release staging.yaml paper-server-jar ./release/paper.jar
+```
+
+Stop on any error. Expect `local artifact matches the signed rehearsal release`.
+The command verifies the signature, selects the configured game adapter and
+release, checks the exact artifact ID, URI and SHA-256 together, then hashes
+the local file with the staging Paper reader (512 MiB maximum). It neither
+downloads nor runs the file. This covers one local artifact at check time.
+Verify all plugin pins and the installed files separately before launch.
+Never take executable JARs from the world backup. Pin the verification key
+independently of the release directory. A successful check authorizes no
+deployment and does not replace the backup preflight or live approval.
+
+The synthetic backup example above deliberately has no signing identity.
+To exercise the release check offline with temporary signing keys and
+synthetic bytes, run `go test -count=1 ./cmd/config-check -run '^TestRehearsalRelease$'`.
+
 #### Gates for a separately approved rehearsal
 
 Keep the live InterServer lobby out of the test. Obtain separate approval
 before deployment, network probes, using credentials or creating a paid VM.
-Verify the selected build includes the cold-restore wiring from
-[draft #683](https://github.com/amibamae/gameserver-controller/pull/683).
-On a build supporting it, explicitly enable
-`servers[].lifecycle.reference.restore.provision_from_backup` in staging.
-The offline fixture runs on current main without this candidate-only field.
-Use the candidate's normal validator on its final configuration. Confirm
+The [merged restore path](https://github.com/amibamae/gameserver-controller/pull/683)
+requires explicit `servers[].lifecycle.reference.restore.provision_from_backup`
+in staging. The offline metadata fixture omits this setting. Validate the
+final configuration with the selected controller build. Confirm
 the trusted release, adapter capabilities, private stream directory, clean
 capacity ledger, provider inventory and effective bucket access before
 admission. The example hosting declaration cannot create a VM. Require a
@@ -158,11 +195,11 @@ Never trust an address or an unauthenticated key scan on its own.
 | Step | Evidence to record | Availability |
 | --- | --- | --- |
 | Offline preflight and private lobby routing | Config-check output, pinned staging build and config revisions, staging hostname, bound listener and fallback. Confirm an ordinary lobby-only join does not request a wake in the integrated candidate. | Offline config checks and plugin fixtures are available now. Player routing needs an approved isolated staging run. |
-| Request Survival | With aliases off, overlap a real staging hostname join and a second authorized client's `/gsc server survival`. Capture the two independent requests, one accepted operation and both waiting connections. | [Draft #684](https://github.com/amibamae/gameserver-controller/pull/684) proves one acceptance and one conflict at the management API with distinct keys. Real clients require the Velocity caller. [Wake UX cases](MINECRAFT_WAKE_UX.md#what-to-prove-offline-first) |
+| Request Survival | With aliases off, overlap a hostname join and a second authorized client's `/gsc server survival`. Record two waiting connections and one accepted operation. Follow the HTTP 202 `Location` and match its operation record. | [Bridge tests](../plugins/velocity/OFFLINE.md) share one in-flight provision and replay a lost reply with the same key. The separate [controller concurrency test](https://github.com/amibamae/gameserver-controller/pull/684) sends distinct keys and expects one acceptance and one conflict. |
 | Create one fresh Vultr VM | Confirm the durable capacity reservation before dispatch. Record the controller resource key and the exact provider instance ID. Reconcile an ambiguous create reply with that key. The accepted trace contains one create. | Same-key replay and lost-create recovery have scripted evidence. An actual Vultr create requires separate approval and the staged integration. |
-| Restore the verified world | Match the selected backup ID and manifest versions to the staged reads. Record successful byte count and SHA-256 verification, restore checks, and a known world marker for the new instance. | Provision-time restore depends on [draft PR #683](https://github.com/amibamae/gameserver-controller/pull/683). Its Linux fixtures use scripted hosting and storage. |
-| Verify Paper and Velocity | Record the succeeded operation and ready server for the exact new instance and known data generation. Record a fresh Paper readiness result and a successful Velocity ping to that instance's private backend. | The [native controller tests](https://github.com/amibamae/gameserver-controller/actions/runs/49681172915) use scripted adapters. The live ping and transfer need separate evidence. |
-| Transfer one eligible connection | Record the move only after both checks pass, with the opaque connection still on the staging lobby and waiting for that world. A disconnected or replaced connection must stay untouched. | Connection binding has offline tests. Hostname or alias through restore and transfer remains an integration test. |
+| Restore the verified world | Match the selected backup ID and manifest versions to the staged reads. Record successful byte count and SHA-256 verification, restore checks, and a known world marker for the new instance. | Linux tests verify the restored synthetic world and the order of restore, inspection and start. Real storage and world markers require separate evidence. |
+| Verify Paper and Velocity | Record the succeeded operation and ready server for the exact new instance and known data generation. Record a fresh Paper readiness result and a successful Velocity ping to that instance's private backend. | The [Linux bridge tests](https://github.com/amibamae/gameserver-controller/actions/runs/50289430268) use scripted Paper readiness and a real Velocity ping to a local test peer. |
+| Transfer one eligible connection | Record the move only after both checks pass, with the opaque connection still on the staging lobby and waiting for that world. A disconnected or replaced connection must stay untouched. | Offline tests cover the hostname, explicit command and opt-in alias. A live transfer to the intended VM remains unproven. |
 
 In the offline integration test, hold the backup read during a competing
 wake. HTTP 409 alone gives no wake identity. While the server is still

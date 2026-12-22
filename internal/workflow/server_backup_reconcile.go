@@ -13,44 +13,6 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
-func (w *ServerBackupWorkflow) HandlePreconditionFailure(_ context.Context, operation store.OperationRecord, step store.OperationStep, _ error) (Resolution, error) {
-	code := "core.safety.backup_precondition_unmet"
-	message := "Backup evidence did not establish the exact safe precondition; no next adapter call was issued."
-	switch step.StepID {
-	case backupStopRuntimeStep:
-		if backupSaveRejected(operation) {
-			message = "The game adapter rejected the backup save; the runtime was not stopped."
-			return Resolution{State: ResolutionDefinitiveError, Error: protocolError(code, "safety_blocked", message, operation.OperationID, false, "inspect_operation", false)}, nil
-		}
-	case backupPrepareStep:
-		if operationStep(operation, backupStopRuntimeStep).StepID != "" && backupRuntimeStopOutputSucceeded(operation) {
-			break
-		}
-		return Resolution{State: ResolutionNeedsOperator}, nil
-	default:
-		if dataSet, ok := backupDataSetForOperation(operation, step.StepID, "capture"); ok && backupPreparationRejected(operation) {
-			message = fmt.Sprintf("The game adapter rejected backup preparation for data set %q.", dataSet.DataSetID)
-			return Resolution{State: ResolutionDefinitiveError, Error: protocolError(code, "safety_blocked", message, operation.OperationID, false, "inspect_operation", false)}, nil
-		}
-		if dataSet, ok := backupDataSetForOperation(operation, step.StepID, "upload"); ok && backupCaptureRejected(operation, dataSet.DataSetID) {
-			message = fmt.Sprintf("The game adapter rejected capture of data set %q.", dataSet.DataSetID)
-			return Resolution{State: ResolutionDefinitiveError, Error: protocolError(code, "safety_blocked", message, operation.OperationID, false, "inspect_operation", false)}, nil
-		}
-		if dataSet, ok := backupDataSetForOperation(operation, step.StepID, "readback"); ok {
-			put, err := backupPutOutput(operation, dataSet.DataSetID)
-			if err == nil && put.UploadState == "not_uploaded" {
-				message = fmt.Sprintf("Storage confirmed that data set %q was not uploaded.", dataSet.DataSetID)
-				return Resolution{State: ResolutionDefinitiveError, Error: protocolError(code, "provider_failure", message, operation.OperationID, false, "inspect_operation", true)}, nil
-			}
-		}
-		if step.StepID == backupStartRuntimeStep && backupValidationRejected(operation) {
-			message = "Game-specific backup validation did not confirm every required check."
-			return Resolution{State: ResolutionDefinitiveError, Error: protocolError(code, "safety_blocked", message, operation.OperationID, false, "inspect_operation", false)}, nil
-		}
-	}
-	return Resolution{State: ResolutionNeedsOperator}, nil
-}
-
 func (w *ServerBackupWorkflow) Reconcile(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (Resolution, error) {
 	if ctx == nil || ctx.Err() != nil {
 		return Resolution{State: ResolutionNeedsOperator, ExternalOperationRef: step.ExternalOperationRef}, nil

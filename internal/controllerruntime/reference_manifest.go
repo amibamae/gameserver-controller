@@ -49,3 +49,24 @@ func referenceReleaseDescription(manifest *releasemanifest.Manifest, gameAdapter
 	}
 	return release.Description, nil
 }
+
+// VerifiedReleaseDescription looks up a signed release for offline checks
+// without opening the store or starting any adapters.
+func VerifiedReleaseDescription(settings config.ReleaseManifest, configPath, gameAdapterID, releaseID string) ([]byte, error) {
+	if !settings.Configured() {
+		return nil, errors.New("rehearsal release requires controller.release_manifest")
+	}
+	schemas, err := schemaregistry.Load()
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := loadReleaseManifest(settings, configPath, schemas)
+	if err != nil {
+		return nil, errors.New("could not verify the configured signed release manifest")
+	}
+	description, err := referenceReleaseDescription(manifest, gameAdapterID, releaseID)
+	if err != nil {
+		return nil, errors.New("selected game adapter and release are absent from the signed manifest")
+	}
+	return description, nil
+}

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	runtime "github.com/amibamae/gameserver-controller/internal/controllerruntime"
 )
 
 // Match the official Velocity 3.4.0 build 566 artifact, supplied locally.
@@ -87,7 +89,7 @@ allowed-players = ["2f119bfe-a6bb-3983-8c44-17ec4196e6b4", "424ac88b-7531-3224-8
  "a0de07d4-b88f-338f-b233-1d6b6557d52c", "104ab5ff-2564-348f-a1e4-158ec25c6065"]
 `
 
-func (v *lobbyRun) bridgeConfig(t *testing.T, dir, api, body string, alias bool) string {
+func bridgeConfig(t *testing.T, dir, api, body, backend string, alias bool, port int) string {
 	t.Helper()
 	var req struct {
 		Params struct {
@@ -97,14 +99,12 @@ func (v *lobbyRun) bridgeConfig(t *testing.T, dir, api, body string, alias bool)
 	if err := json.Unmarshal([]byte(body), &req); err != nil {
 		t.Fatal(err)
 	}
-	socket := localSocket(t)
-	defer socket.Close()
 	root := filepath.ToSlash(dir)
-	return fmt.Sprintf(bridgeSettings, socket.Addr().(*net.TCPAddr).Port, root, req.Params.Backup,
-		strings.TrimPrefix(api, "http://127.0.0.1:"), strings.TrimPrefix(v.world.addr, "127.0.0.1:"), root, root, alias)
+	return fmt.Sprintf(bridgeSettings, port, root, req.Params.Backup,
+		strings.TrimPrefix(api, "http://127.0.0.1:"), strings.TrimPrefix(backend, "127.0.0.1:"), root, root, alias)
 }
 
-func stageVelocity(t *testing.T, dir, plugin, config, settings, secret, body string) {
+func stageVelocity(t *testing.T, dir, plugin, config, settings, secret, body, bridgeKey string) {
 	t.Helper()
 	data, err := os.ReadFile(plugin)
 	if err != nil {
@@ -114,7 +114,7 @@ func stageVelocity(t *testing.T, dir, plugin, config, settings, secret, body str
 		"velocity.toml":                           []byte(config),
 		"plugins/gsc-velocity-bridge.jar":         data,
 		"plugins/gsc-velocity-bridge/config.toml": []byte(settings),
-		"bridge.token":                            []byte(rand.Text()),
+		"bridge.token":                            []byte(bridgeKey),
 		"wake.token":                              []byte(secret),
 		"request.json":                            []byte(body),
 		"plugins/bStats/config.txt":               []byte("enabled=false\n"),
@@ -135,15 +135,48 @@ type lobbyRun struct {
 	lobby, world, other *wireBackend
 }
 
-func launchVelocity(t *testing.T, handler http.Handler, secret, body string, alias, refusePing bool) *lobbyRun {
+type lobbySetup struct {
+	run            *lobbyRun
+	socket, bridge net.Listener
+	key            string
+}
+
+func newLobbySetup(t *testing.T, mode string) lobbySetup {
+	t.Helper()
+	socket := localSocket(t)
+	v := &lobbyRun{socket.Addr().String(), newWireBackend(t, "lobby", false), newWireBackend(t, "survival", mode == "ping"), newWireBackend(t, "other", false)}
+	bridge := localSocket(t)
+	key := rand.Text()
+	return lobbySetup{v, socket, bridge, key}
+}
+
+func launchVelocity(t *testing.T, handler http.Handler, secret, body, mode string, private *runtime.PrivateWakeTest) *lobbyRun {
+	t.Helper()
+	setup := newLobbySetup(t, mode)
+	v, bridge, key := setup.run, setup.bridge, setup.key
+	publisherKey := key
+	if mode == "wrongKey" {
+		publisherKey = secret // A management key must never authenticate a bridge write.
+	}
+	bridgeClient := testBridge(t, bridge.Addr().String(), publisherKey)
+	backend := v.world.addr
+	if private != nil {
+		backend = private.Start(t, bridgeClient, backend)
+	} else {
+		handler = v.publisher(t, handler, mode, bridgeClient)
+	}
+	return setup.start(t, handler, secret, body, mode, backend)
+}
+
+func (s lobbySetup) start(t *testing.T, handler http.Handler, secret, body, mode, backend string) *lobbyRun {
 	t.Helper()
 	jar, plugin := velocityFiles(t)
+	v, socket, bridge, key := s.run, s.socket, s.bridge, s.key
 	api := httptest.NewServer(handler)
 	t.Cleanup(api.Close)
-	socket := localSocket(t)
-	v := &lobbyRun{socket.Addr().String(), newWireBackend(t, "lobby", false), newWireBackend(t, "survival", refusePing), newWireBackend(t, "other", false)}
 	dir := t.TempDir()
-	stageVelocity(t, dir, plugin, fmt.Sprintf(proxyConfig, v.address, v.lobby.addr, v.other.addr), v.bridgeConfig(t, dir, api.URL, body, alias), secret, body)
+	stageVelocity(t, dir, plugin, fmt.Sprintf(proxyConfig, v.address, v.lobby.addr, v.other.addr), bridgeConfig(t, dir, api.URL, body, backend, mode == "alias", bridge.Addr().(*net.TCPAddr).Port), secret, body, key)
+	bridge.Close()
 	socket.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	t.Cleanup(cancel)
