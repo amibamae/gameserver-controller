@@ -1,8 +1,0 @@
-# The conformance manifest hashes raw schema and fixture bytes.
-protocol/schemas/**/*.json text eol=lf
-protocol/conformance/test-vectors/*.json text eol=lf
-protocol/conformance/package-manifest.json text eol=lf
-
-# Embedded bootstrap assets are executed on Debian, even when built on Windows.
-scripts/bootstrap/*.sh.tmpl text eol=lf
-scripts/bootstrap/*.py text eol=lf
