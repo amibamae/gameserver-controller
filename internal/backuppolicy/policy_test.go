@@ -114,6 +114,43 @@ func TestPruneCandidatesKeepsNewestVerifiedBackupsAndProtectedHistory(t *testing
 	}
 }
 
+func TestPruneCandidatesPreservesRetentionWindow(t *testing.T) {
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	pinned := Backup{ID: "pinned", CreatedAt: base, Verified: true, Protected: true}
+	old := Backup{ID: "old", CreatedAt: base.Add(time.Hour), Verified: true}
+	recent := Backup{ID: "recent", CreatedAt: base.Add(2 * time.Hour), Verified: true}
+	latest := Backup{ID: "latest", CreatedAt: base.Add(3 * time.Hour), Verified: true}
+	uploading := Backup{ID: "uploading", CreatedAt: base.Add(4 * time.Hour)}
+	tied := Backup{ID: "also-recent", CreatedAt: recent.CreatedAt, Verified: true}
+
+	for _, tc := range []struct {
+		name      string
+		inventory []Backup
+		keep      uint64
+		want      []string
+	}{
+		{"pinned oldest cannot displace latest", []Backup{latest, pinned}, 1, []string{}},
+		{"only surplus unprotected history", []Backup{latest, old, uploading, pinned, recent}, 2, []string{"old"}},
+		{"retain all ties at cutoff", []Backup{latest, recent, old, tied}, 2, []string{"old"}},
+		{"order older ties by ID", []Backup{latest, recent, old, tied}, 1, []string{"old", "also-recent", "recent"}},
+		{"oversized limit", []Backup{old, latest}, ^uint64(0), []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := append([]Backup(nil), tc.inventory...)
+			got, err := PruneCandidates(tc.inventory, tc.keep)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(ids(got), tc.want) {
+				t.Errorf("prune candidates = %v, want %v", ids(got), tc.want)
+			}
+			if !reflect.DeepEqual(tc.inventory, before) {
+				t.Fatal("prune selection changed the caller's inventory")
+			}
+		})
+	}
+}
+
 func TestPruneCandidatesRejectsAmbiguousInventory(t *testing.T) {
 	created := time.Now().UTC()
 	for name, inventory := range map[string][]Backup{
