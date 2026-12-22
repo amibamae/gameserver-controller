@@ -54,6 +54,7 @@ var reliabilityScenarios = []reliabilityScenarioSpec{
 	{"wake_backup_read_fails_then_rejoin", scenarioBackupReadFails},
 	{"wake_from_spoiled_backup", scenarioSpoiledBackup},
 	{"wake_from_unknown_backup", scenarioUnknownBackup},
+	{"wake_create_reply_lost", scenarioCreateReplyLost},
 	{"wake_restore_reply_lost", scenarioRestoreReplyLost},
 	{"wake_readiness_unproven", scenarioReadinessUnproven},
 	{"wake_during_dependency_outage", scenarioDependencyOutage},
@@ -144,8 +145,15 @@ func settled(status protocolstate.OperationStatus) bool {
 
 // restart closes the controller and builds it again over the same store.
 func (w *wakeTrial) restart() {
+	w.restartAfter(func() {})
+}
+
+// restartAfter closes the controller, runs between while none is running,
+// and builds it again over the same store.
+func (w *wakeTrial) restartAfter(between func()) {
 	secret := w.h.secret
 	w.h.close(w.t)
+	between()
 	w.h = serveReferenceHTTP(w.t, w.fixture.Reopen(w.t, w.text))
 	w.h.secret = secret
 	w.record.Retries++
