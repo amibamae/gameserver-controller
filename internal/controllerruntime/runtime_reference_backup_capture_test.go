@@ -113,8 +113,11 @@ func (c verifiedBackupScenario) assertHeldReplay(t *testing.T, controller *Runti
 		t.Fatalf("reopened backup lost its identity: replay=%t err=%v", replay, err)
 	}
 	assertUncertainBackup(t, controller, again.Record, boundary)
-	assertRetainedBackup(t, controller, c.good, id, c.resumed)
-	assertReferenceBackupManifest(t, c.f.dir, c.good, c.generation)
+	server := c.assertRecoverySelection(t, controller, id, protocolstate.ServerBackingUp)
+	assertNoDestroyEvidence(t, controller, server, map[string]string{
+		c.good.OperationID: staleReferenceBackupError,
+		id:                 incompleteReferenceBackupError,
+	})
 }
 
 func assertUncertainBackup(t *testing.T, controller *Runtime, op store.OperationRecord, boundary backupBoundary) {
@@ -138,29 +141,26 @@ func assertUncertainBackup(t *testing.T, controller *Runtime, op store.Operation
 	assertReferenceLock(t, controller.Store, op.OperationID)
 }
 
-func assertRetainedBackup(t *testing.T, controller *Runtime, good store.OperationRecord, heldID string, resumed store.LogicalServer) {
+func (c verifiedBackupScenario) assertRecoverySelection(t *testing.T, controller *Runtime, rejectedID string, state protocolstate.ServerState) store.LogicalServer {
 	t.Helper()
-	server := requireReferenceServerState(t, controller, protocolstate.ServerBackingUp)
-	if server.DataGenerationID != resumed.DataGenerationID || !bytes.Equal(server.InstanceRef, resumed.InstanceRef) {
-		t.Fatal("held backup changed the instance or generation")
+	server := requireReferenceServerState(t, controller, state)
+	if server.DataGenerationID != c.resumed.DataGenerationID || !bytes.Equal(server.InstanceRef, c.resumed.InstanceRef) {
+		t.Fatal("unsuccessful backup changed the instance or generation")
 	}
 	restore, err := workflow.NewStoredRestoreBackupResolver(controller.Store, controller.Schemas, refusedRestoreObjects{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	verified, err := restore.ResolveServerRestoreBackup(t.Context(), server, server.StorageProfile, good.OperationID)
-	if err != nil || !verified.IntegrityVerified || !bytes.Equal(verified.Result, good.Result) {
+	verified, err := restore.ResolveServerRestoreBackup(t.Context(), server, server.StorageProfile, c.good.OperationID)
+	if err != nil || !verified.IntegrityVerified || !bytes.Equal(verified.Result, c.good.Result) {
 		t.Fatalf("last verified backup changed across restart: %v", err)
 	}
-	const unverified = "selected operation is not a completed backup of this server and environment"
-	_, err = restore.ResolveServerRestoreBackup(t.Context(), server, server.StorageProfile, heldID)
-	if err == nil || err.Error() != unverified {
-		t.Fatalf("restore lookup of held capture: %v", err)
+	_, err = restore.ResolveServerRestoreBackup(t.Context(), server, server.StorageProfile, rejectedID)
+	if err == nil || err.Error() != incompleteReferenceBackupError {
+		t.Fatalf("restore lookup of unsuccessful backup: %v", err)
 	}
-	assertNoDestroyEvidence(t, controller, server, map[string]string{
-		good.OperationID: "stored backup does not prove the current generation of the exact instance",
-		heldID:           unverified,
-	})
+	assertReferenceBackupManifest(t, c.f.dir, c.good, c.generation)
+	return server
 }
 
 func assertNoDestroyEvidence(t *testing.T, controller *Runtime, server store.LogicalServer, refusals map[string]string) {
