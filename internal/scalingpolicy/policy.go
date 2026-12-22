@@ -198,6 +198,12 @@ func (p Policy) ScaleUp(running bool, runningCreatedAt, now time.Time) Decision 
 	if p.InWindow(runningCreatedAt, now) {
 		return Decision{Allowed: true, Reason: "in_decision_window"}
 	}
-	start, _ := p.Window(runningCreatedAt, now)
+	start, end := p.Window(runningCreatedAt, now)
+	// If the window has already closed (now >= end), advance to the next billing increment's window start.
+	if !now.Before(end) {
+		increment := 1 + now.Sub(runningCreatedAt)/p.BillingIncrement
+		nextStart := runningCreatedAt.Add(time.Duration(increment)*p.BillingIncrement + p.WindowStart)
+		return Decision{NotBefore: nextStart, Reason: "waiting_for_decision_window"}
+	}
 	return Decision{NotBefore: start, Reason: "waiting_for_decision_window"}
 }
