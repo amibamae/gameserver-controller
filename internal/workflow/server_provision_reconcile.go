@@ -22,11 +22,11 @@ func (w *ServerProvisionWorkflow) Reconcile(ctx context.Context, operation store
 	case provisionCreateStep:
 		return w.reconcileCreate(ctx, operation, step)
 	case provisionBootstrapStep:
-		return w.reconcileBootstrap(ctx, operation, step)
+		return w.reconcileNamedExecution(ctx, operation, step, w.reconcileBootstrap)
 	case provisionStartUnitStep:
 		return w.reconcileUnitStart(ctx, operation, step)
 	case provisionRestoreStep:
-		return w.reconcileRestore(ctx, operation, step)
+		return w.reconcileNamedExecution(ctx, operation, step, w.reconcileRestore)
 	}
 	if provisionReadOnlyStep(step.StepID) {
 		// A read-only observation of pinned inputs. Repeating it changes nothing.
