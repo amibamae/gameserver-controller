@@ -26,14 +26,7 @@ func (k syntheticBridgeKey) WithCredential(_ string, use func([]byte) error) err
 	return use([]byte(k))
 }
 
-type wakeInventory func(string) (velocityproxy.ResourceRef, error)
-
-func scriptedInventory(_ string) (velocityproxy.ResourceRef, error) {
-	return replacementVM(), nil
-}
-
 type routePublisher struct {
-	lookup  wakeInventory
 	t       *testing.T
 	next    http.Handler
 	bridge  *velocityproxy.HTTPBridge
@@ -42,7 +35,7 @@ type routePublisher struct {
 	mode    string
 }
 
-func (v *lobbyRun) publisher(t *testing.T, next http.Handler, mode, address, key string, lookup wakeInventory) http.Handler {
+func testBridge(t *testing.T, address, key string) *velocityproxy.HTTPBridge {
 	t.Helper()
 	bridge, err := velocityproxy.NewHTTPBridge(velocityproxy.HTTPBridgeConfig{
 		BaseURL: "http://" + address, TokenRef: "systemd-credential://bridge.token",
@@ -51,17 +44,15 @@ func (v *lobbyRun) publisher(t *testing.T, next http.Handler, mode, address, key
 	if err != nil {
 		t.Fatal(err)
 	}
+	return bridge
+}
+
+func (v *lobbyRun) publisher(t *testing.T, next http.Handler, mode string, bridge *velocityproxy.HTTPBridge) http.Handler {
 	target := velocityproxy.BackendTarget{
 		ServerID: "reference-paper", EnvironmentID: "staging", BackendID: "survival",
 	}
-	p := &routePublisher{lookup: lookup, t: t, next: next, bridge: bridge, target: target, address: v.world.addr, mode: mode}
+	p := &routePublisher{t: t, next: next, bridge: bridge, target: target, address: v.world.addr, mode: mode}
 	switch mode {
-	case "oldInstance":
-		p.lookup = func(string) (velocityproxy.ResourceRef, error) {
-			old := replacementVM()
-			old.ExternalID = "vm-reference-1"
-			return old, nil
-		}
 	case "wrongPort":
 		p.address = v.other.addr
 	case "swapDuringPing":
@@ -77,8 +68,8 @@ func (v *lobbyRun) publisher(t *testing.T, next http.Handler, mode, address, key
 	return p
 }
 
-// Simulate the trusted controller-side publication after success, using the
-// real authenticated bridge client. No production provider lookup is performed.
+// Inject bridge states for scripted plugin cases only. The reference controller
+// and successful paired joins never wrap management responses.
 func (p *routePublisher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet || !strings.HasPrefix(r.URL.Path, operationPath) {
 		p.next.ServeHTTP(w, r)
@@ -90,7 +81,7 @@ func (p *routePublisher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Status string `json:"status"`
 	}
 	if out.Code == http.StatusOK && json.Unmarshal(out.Body.Bytes(), &op) == nil && op.Status == "succeeded" {
-		p.publish(r.Context(), strings.TrimPrefix(r.URL.Path, operationPath))
+		p.publish(r.Context())
 	}
 	for k, v := range out.Header() {
 		w.Header()[k] = v
@@ -99,7 +90,7 @@ func (p *routePublisher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(out.Body.Bytes())
 }
 
-func (p *routePublisher) publish(ctx context.Context, operationID string) {
+func (p *routePublisher) publish(ctx context.Context) {
 	if p.mode == "unbound" {
 		return
 	}
@@ -115,14 +106,12 @@ func (p *routePublisher) publish(ctx context.Context, operationID string) {
 		p.t.Error("verify staging bridge", err)
 		return
 	}
-	instance, err := p.lookup(operationID)
-	if err != nil {
-		p.t.Error("read replacement inventory", err)
-		return
-	}
 	target := p.target
-	target.InstanceRef = instance
-	err = p.bridge.RegisterBackend(ctx, target, p.address)
+	target.InstanceRef = replacementVM()
+	if p.mode == "oldInstance" {
+		target.InstanceRef.ExternalID = "vm-reference-1"
+	}
+	err := p.bridge.RegisterBackend(ctx, target, p.address)
 	if err != nil {
 		p.t.Error("publish staging identity", err)
 		return

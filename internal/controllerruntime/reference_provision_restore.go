@@ -41,6 +41,9 @@ func newReferenceProvisionWorkflow(runtime *Runtime, profiles *referenceProfiles
 	if err != nil {
 		return nil, err
 	}
+	if provision, err = provision.WithOperatorResumes(runtime.Store); err != nil {
+		return nil, err
+	}
 	staging, staged := broker.(*workflow.FileServerBackupTransferBroker)
 	if !staged {
 		return provision, nil

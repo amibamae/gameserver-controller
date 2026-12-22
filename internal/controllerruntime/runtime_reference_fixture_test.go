@@ -38,6 +38,9 @@ const (
 	referencePauseEnv     = "GSC_REFERENCE_TEST_PAUSE_CREATE"
 	referenceVMLedger     = "provider-vm.json"
 	referenceVMDestroyed  = "provider-vm-destroyed.json"
+	// referenceVMState, when present, holds the state hosting.instance.inspect
+	// reports for the live VM, such as "stopped" or "unknown".
+	referenceVMState = "provider-vm-state.json"
 	// referenceVMReplaced holds the ID of the VM created after a destroy.
 	referenceVMReplaced   = "provider-vm-replaced.json"
 	referenceReplacement  = "vm-reference-2"
@@ -148,6 +151,9 @@ func TestHelperReferenceAdapter(t *testing.T) {
 		directory:   os.Getenv(referenceDirectoryEnv),
 		pauseCreate: os.Getenv(referencePauseEnv) == "1",
 	}
+	if err := provider.loadFixtureWorld(); err != nil {
+		t.Fatal(err)
+	}
 	if err := serveReferenceProvider(provider, schemas); err != nil {
 		t.Fatal(err)
 	}
@@ -185,6 +191,7 @@ type referenceProvider struct {
 	*fakeadapter.Scripted
 	directory   string
 	pauseCreate bool
+	world       string
 }
 
 type referenceCall struct {
@@ -198,7 +205,7 @@ func (p *referenceProvider) Invoke(ctx context.Context, request adapter.InvokeRe
 		return adapter.InvokeResponse{}, err
 	}
 	capability := request.Params.Capability
-	if err := p.log(referenceCall{Capability: capability, Input: request.Params.Input}); err != nil {
+	if err := p.admit(referenceCall{Capability: capability, Input: request.Params.Input}); err != nil {
 		return adapter.InvokeResponse{}, err
 	}
 	now := time.Now().UTC()
@@ -210,6 +217,9 @@ func (p *referenceProvider) Invoke(ctx context.Context, request adapter.InvokeRe
 		return adapter.InvokeResponse{}, err
 	}
 	if err := p.holdReplyIfRequested(ctx, capability); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	if err := p.delayReplyIfRequested(ctx, capability); err != nil {
 		return adapter.InvokeResponse{}, err
 	}
 	output, err := json.Marshal(result)
@@ -248,12 +258,21 @@ func (p *referenceProvider) holdReplyIfRequested(ctx context.Context, capability
 }
 
 func (p *referenceProvider) log(call referenceCall) error {
-	category := string(p.Descriptor().Category)
-	file, err := os.OpenFile(filepath.Join(p.directory, category+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	return appendReferenceJSONLine(p.callLog(), call)
+}
+
+// callLog is the record of the calls that reached this adapter.
+func (p *referenceProvider) callLog() string {
+	return filepath.Join(p.directory, string(p.Descriptor().Category)+".jsonl")
+}
+
+// appendReferenceJSONLine appends value to path as one JSON line.
+func appendReferenceJSONLine(path string, value any) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
-	return errors.Join(json.NewEncoder(file).Encode(call), file.Close())
+	return errors.Join(json.NewEncoder(file).Encode(value), file.Close())
 }
 
 func (p *referenceProvider) observe(ctx context.Context, capability string, input referenceDocument, now string) (referenceDocument, error) {
@@ -296,7 +315,7 @@ func (p *referenceProvider) hosting(ctx context.Context, capability string, inpu
 	case "hosting.instance.wait":
 		return referenceDocument{"instance_ref": instance, "operation_status": "succeeded", "instance_state": "active", "observed_at": now}, nil
 	case "hosting.instance.inspect":
-		return p.inspectVM(instance, now), nil
+		return p.inspectVM(instance, now)
 	case "hosting.instance.destroy":
 		return p.destroyVM(instance, now)
 	case "hosting.bootstrap.deliver", "hosting.bootstrap.inspect":
@@ -340,18 +359,24 @@ func (p *referenceProvider) requireRestoredReplacement() error {
 		return nil
 	}
 	data, err := os.ReadFile(filepath.Join(p.directory, referenceRestoredWorldFile))
-	if err != nil || string(data) != referenceBackupWorld {
-		return fmt.Errorf("replacement VM started without the restored world: %q, %w", data, err)
+	if err != nil || string(data) != p.fixtureWorld() {
+		return errors.New("replacement VM started without the restored world")
 	}
-	return nil
+	return p.awaitPaperReadback()
 }
 
-// inspectVM reports the VM destroyed once the fixture destroyed it.
-func (p *referenceProvider) inspectVM(instance referenceDocument, now string) referenceDocument {
+// inspectVM reports the VM destroyed once the fixture destroyed it, or the
+// state a test wrote to the referenceVMState file.
+func (p *referenceProvider) inspectVM(instance referenceDocument, now string) (referenceDocument, error) {
 	if referenceFileExists(p.directory, referenceVMDestroyed) {
-		return referenceDocument{"instance_ref": instance, "state": "destroyed", "observed_at": now}
+		return referenceDocument{"instance_ref": instance, "state": "destroyed", "observed_at": now}, nil
 	}
-	return referenceDocument{"instance_ref": instance, "state": "active", "region_id": "region-test", "plan_id": "small", "os": referenceOS(), "observed_at": now}
+	if referenceFileExists(p.directory, referenceVMState) {
+		var state string
+		err := referenceReadJSON(filepath.Join(p.directory, referenceVMState), &state)
+		return referenceDocument{"instance_ref": instance, "state": state, "observed_at": now}, err
+	}
+	return referenceDocument{"instance_ref": instance, "state": "active", "region_id": "region-test", "plan_id": "small", "os": referenceOS(), "observed_at": now}, nil
 }
 
 func (p *referenceProvider) destroyVM(instance referenceDocument, now string) (referenceDocument, error) {

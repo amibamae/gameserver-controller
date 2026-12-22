@@ -89,10 +89,10 @@ type Backup struct {
 	Protected bool
 }
 
-// PruneCandidates returns the oldest verified, unprotected backups that exceed
-// KeepLast. Callers must run it only after the new backup is verified, then
-// delete each exact backup through the normal authorized storage workflow.
-// KeepLast zero means unlimited retention.
+// PruneCandidates keeps the newest keepLast verified backups and all ties at
+// the cutoff. Older protected backups stay in addition to this window. Zero
+// means unlimited retention. Call only after verifying the new backup and
+// recheck protection before deleting any exact backup through authorized storage.
 func PruneCandidates(backups []Backup, keepLast uint64) ([]Backup, error) {
 	if keepLast == 0 {
 		return nil, nil
@@ -110,16 +110,12 @@ func PruneCandidates(backups []Backup, keepLast uint64) ([]Backup, error) {
 		}
 		return verified[i].CreatedAt.Before(verified[j].CreatedAt)
 	})
-	remaining := uint64(len(verified)) - keepLast
-	candidates := make([]Backup, 0, remaining)
-	for _, backup := range verified {
-		if backup.Protected {
-			continue
-		}
-		candidates = append(candidates, backup)
-		remaining--
-		if remaining == 0 {
-			break
+	firstKept := len(verified) - int(keepLast)
+	cutoff := verified[firstKept].CreatedAt
+	candidates := make([]Backup, 0, firstKept)
+	for _, backup := range verified[:firstKept] {
+		if !backup.Protected && backup.CreatedAt.Before(cutoff) {
+			candidates = append(candidates, backup)
 		}
 	}
 	return candidates, nil

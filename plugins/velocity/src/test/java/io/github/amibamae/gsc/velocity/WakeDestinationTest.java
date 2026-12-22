@@ -29,9 +29,23 @@ class WakeDestinationTest {
   }
 
   @Test
+  void publishesOnlyAnOutstandingAcceptedOperation() throws InterruptedException {
+    assertTrue(destination.pendingOperation().isEmpty());
+    destination.begin("operation");
+    assertEquals("operation", destination.pendingOperation().orElseThrow());
+    destination.register(VM, PIN);
+    assertTrue(destination.pendingOperation().isEmpty());
+    destination.begin("replacement");
+    destination.register(VM, PIN);
+    assertNull(destination.await(ready()));
+    destination.clear();
+    assertTrue(destination.pendingOperation().isEmpty());
+  }
+
+  @Test
   void requiresActiveWakeAndExactPinnedEndpoint() {
     refused(VM, PIN);
-    destination.begin();
+    destination.begin("operation");
     refused(VM, new BackendAddress("127.0.0.1", 25567));
     refused(VM, new BackendAddress("localhost", PIN.port()));
     refused(VM, new BackendAddress("192.0.2.1", PIN.port()));
@@ -41,14 +55,14 @@ class WakeDestinationTest {
 
   @Test
   void externalIdAloneDoesNotIdentifyAnInstance() throws InterruptedException {
-    destination.begin();
+    destination.begin("operation");
     destination.register(new InstanceRef("hosting.other", "staging", "instance", VM.externalId()), PIN);
     assertNull(destination.await(ready()));
   }
 
   @Test
   void identicalReregistrationCannotReuseAProbe() throws InterruptedException {
-    destination.begin();
+    destination.begin("operation");
     destination.register(VM, PIN);
     var old = destination.await(ready());
     assertTrue(destination.current(old));
@@ -56,14 +70,14 @@ class WakeDestinationTest {
     assertFalse(destination.current(old));
     var fresh = destination.await(ready());
     assertTrue(destination.current(fresh));
-    destination.begin();
+    destination.begin("operation");
     assertTrue(destination.view().isEmpty());
     assertFalse(destination.current(fresh));
   }
 
   @Test
   void drainAndUnregisterRevokeOutstandingTransfers() throws InterruptedException {
-    destination.begin();
+    destination.begin("operation");
     destination.register(VM, PIN);
     var permit = destination.await(ready());
     destination.drain();
@@ -72,7 +86,7 @@ class WakeDestinationTest {
     destination.clear();
     assertEquals("Backend is not registered.", assertThrows(BridgeException.class, destination::drain).getMessage());
     refused(VM, PIN);
-    destination.begin();
+    destination.begin("operation");
     destination.register(VM, PIN);
     var next = destination.await(ready());
     destination.clear();
@@ -81,7 +95,7 @@ class WakeDestinationTest {
 
   @Test
   void expiredReadinessCannotAuthorizeAProbe() throws InterruptedException {
-    destination.begin();
+    destination.begin("operation");
     destination.register(VM, PIN);
     assertNull(destination.await(new ProvisionClient.Ready("operation", "restored", VM, Instant.EPOCH)));
   }

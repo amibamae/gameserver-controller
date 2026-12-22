@@ -114,7 +114,7 @@ The optional `servers[].lifecycle.reference.backup` block enables `server.backup
 - Each data set lists 1-128 relative paths below the game data root, with no empty, `.` or `..` segments. `maximum_bytes` bounds its capture stream. List 1-64 data sets and 1-64 validation checks. The data set IDs must match the game adapter's `game.data.describe` declaration for the release.
 - The game name and version come from the signed release manifest entry for `game_release_id`.
 - Backup submit and replay require both the `server.backup` and `storage.backup.write` scopes for the logical server ID and its environment. The controller selects the storage destination from the trusted server profile.
-- Backups are offline. A ready server is saved and stopped before capture. It is started again after the backup is validated unless the request sets `resume_after_backup: false`. A stopped server stays stopped.
+- Backups are offline. A ready server is saved and stopped before capture. It is started again after the backup is validated unless the request sets `resume_after_backup: false`. If the restarted server fails its readiness checks, the backup operation fails and the server is left `degraded`. `server.stop` refuses a degraded server; while its game is running, run `server.backup` again without `resume_after_backup` to save, stop and capture it. If the game is not running or the instance is down, that backup fails without changing anything; the controller cannot start a degraded server, so bring the game back on its host first. A stopped server stays stopped.
 
 Backup also needs `controller.backup_staging`, the controller-private directory where streams are staged and checked before a backup is recorded:
 
@@ -187,8 +187,8 @@ A staging or testing server can opt in to replacing its destroyed instance with 
 - `controller.backup_staging.artifact_lifetime` must be at least `10m` with this option, and longer than the whole time from reading the backup to restoring it, including the instance boot and bootstrap. If the staged bytes expire first, the operation fails with `core.restore.readback_unusable` after the instance exists.
 - If the operation fails after the instance was created, for example because the game adapter rejected the restore, the server is `failed`, and the instance and its capacity stay. The controller neither deletes the instance nor provisions another one, and it has no operation that recovers such a server yet. A person must resolve the instance at the provider. The backup is not changed.
 - Stopping the controller while it waits for the instance to boot or inspects it can end the operation the same way. Do not restart the controller between the provider create and `ready`.
-- If the outcome of `game.restore` stays unknown, the operation moves to `needs_operator`, which keeps the server locked. This controller build cannot resume such an operation.
-- Turning the option off while such an operation is unfinished also moves it to `needs_operator`. Turning the option on again does not resume it.
+- If the outcome of `game.restore` stays unknown, the operation moves to `needs_operator`, which keeps the server locked. A local operator who finds the exact restore execution at the adapter can [have it checked and resumed](HELD_PROVISION_RECOVERY.md).
+- Turning the option off while such an operation is unfinished also moves it to `needs_operator`. Turning the option on again does not resume it by itself; an operator must also record a [resume decision](HELD_PROVISION_RECOVERY.md).
 
 ### Signed release manifest
 

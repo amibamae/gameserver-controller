@@ -367,6 +367,8 @@ The [Velocity bridge plugin](plugins/velocity) compiles against the Velocity API
   - The Velocity proxy itself is GPLv3 ([PaperMC/Velocity](https://github.com/PaperMC/Velocity)). The plugin links only the API module and does not include proxy code.
   - The [offline lobby test](plugins/velocity/OFFLINE.md) runs a separately supplied [Velocity 3.4.0 build 566](https://fill.papermc.io/v3/projects/velocity/versions/3.4.0/builds/566) process (GPLv3, Velocity Contributors). No proxy binary is bundled.
 
+- The optional isolated wake test uses [Paper 1.21.4 build 232](https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/232) from PaperMC and its contributors ([GPLv3 and upstream notices](https://github.com/PaperMC/Paper/blob/12d8fe0beb21c1a1d9b093fb411884367cce9e7e/LICENSE.md)) with the Mojang Minecraft Java Edition 1.21.4 server ([Minecraft EULA](https://www.minecraft.net/eula)). They run as separate test processes. Neither server nor any world is bundled.
+
 ### Libraries the Velocity API brings onto the compile classpath
 
 `velocity-api` 3.4.0 depends on these libraries. The plugin compiles against them, and the Velocity proxy supplies them at runtime; the plugin jar bundles none of them. The versions are the ones Gradle resolves for the plugin's build. Each license was read from the artifact's published POM (or its parent POM) in November 2026, except where noted.

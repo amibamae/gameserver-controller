@@ -519,6 +519,7 @@ gameserver-controller/
 │   ├── config-check/         #   Config validator (run before starting)
 │   ├── protocol-check/       #   Protocol conformance checker
 │   ├── complexity-check/     #   Cyclomatic complexity gate for PRs
+│   ├── reliability-batches/  #   Long offline reliability runs on a test host
 │   ├── supervised-pilot/     #   The supervised pilot runner
 │   ├── vultr-bootstrap/      #   Vultr VM bootstrap tool
 │   └── pilot-capacity-check/ #   Pilot capacity policy checker

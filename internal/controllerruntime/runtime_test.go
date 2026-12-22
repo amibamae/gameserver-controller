@@ -104,7 +104,7 @@ adapters:
     process:
       path: %s
       args: ["-test.run=^TestHelperRuntimeAdapter$"]
-      env: [%s=%s]
+      env: [%s=%s, %s]
   - id: game.paper
     category: game
 environments:
@@ -125,7 +125,7 @@ servers:
     lifecycle:
       require_verified_backup_before_destroy: true
       require_approval_for_destroy: true
-`, f.executable, childAdapterEnv, processID)
+`, f.executable, childAdapterEnv, processID, referenceChildRace)
 }
 
 func (f fixture) load(t *testing.T, text string) config.Config {

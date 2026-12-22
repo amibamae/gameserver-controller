@@ -47,6 +47,13 @@ func TestReferenceControllerFinishesAProvisionKilledAfterTheVMExists(t *testing.
 func killReferenceDuringRead(t *testing.T, ctx context.Context, f referenceFixture, capability string) string {
 	t.Helper()
 	f.load(t, f.configText(t, false))
+	return killReferenceDuringCall(t, ctx, f, capability)
+}
+
+// killReferenceDuringCall does the same for the configuration and the state
+// already in the fixture directory.
+func killReferenceDuringCall(t *testing.T, ctx context.Context, f referenceFixture, capability string) string {
+	t.Helper()
 	hold := filepath.Join(f.dir, referenceHoldReply)
 	if err := referenceWriteJSON(hold, capability); err != nil {
 		t.Fatal(err)
@@ -55,7 +62,7 @@ func killReferenceDuringRead(t *testing.T, ctx context.Context, f referenceFixtu
 	t.Cleanup(func() { cleanupHeldReadProcess(t, child, f.dir) })
 	operationID := waitReferenceMarker(t, ctx, f.dir, referenceOperationFile, logPath)
 	waitReferenceMarker(t, ctx, f.dir, referenceHeldApplied, logPath)
-	killReferenceController(t, child)
+	killReferenceController(t, child, logPath)
 	if err := os.Remove(hold); err != nil {
 		t.Fatal(err)
 	}
