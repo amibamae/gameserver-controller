@@ -12,6 +12,11 @@ on:
       - "plugins/velocity/**"
       - ".github/workflows/velocity-plugin.yml"
   workflow_dispatch:
+    inputs:
+      paper_eula:
+        description: "I have accepted https://www.minecraft.net/eula and authorize isolated test servers"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -87,3 +92,60 @@ jobs:
               grep -Fq -- "--- PASS: TestVelocityReferenceProvision/$route " "$RUNNER_TEMP/$mode.log"
             done
           done
+      - name: Verify enrolled wake through controller serve on isolated loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd internal/controllerruntime
+          for mode in normal race; do
+            flags=()
+            if [[ "$mode" == race ]]; then flags+=(-race); fi
+            echo "Enrolled controller wake ($mode)"
+            go build "${flags[@]}" -o "$RUNNER_TEMP/controller" ../../cmd/controller
+            go test "${flags[@]}" -c -o "$RUNNER_TEMP/wake.test" .
+            # Only configure a new, empty network namespace as root. Drop
+            # privileges and clear the environment before running any test code.
+            sudo /usr/bin/unshare --net -- /bin/sh -ec '
+              /usr/sbin/ip link set lo up
+              /usr/sbin/ip address add 10.77.0.2/32 dev lo
+              exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
+                /usr/bin/env -i "PATH=$3" "HOME=$4" "GSC_VELOCITY_JAR=$5" \
+                "GSC_OFFLINE_CONTROLLER=$6/controller" "$6/wake.test" \
+                -test.v -test.count=1 -test.timeout=4m -test.run="^TestVelocityEnrolledWake$"
+            ' sh "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$GSC_VELOCITY_JAR" "$RUNNER_TEMP" \
+              | tee "$RUNNER_TEMP/enrolled-$mode.log"
+            if grep -q -- '--- SKIP' "$RUNNER_TEMP/enrolled-$mode.log"; then exit 1; fi
+            for route in hostname command alias; do
+              grep -Fq -- "--- PASS: TestVelocityEnrolledWake/$route " "$RUNNER_TEMP/enrolled-$mode.log"
+            done
+          done
+      - name: Run the opt-in Paper wake on isolated loopback
+        if: github.event_name == 'workflow_dispatch' && inputs.paper_eula
+        shell: bash
+        run: |
+          set -euo pipefail
+          paper=5ee4f542f628a14c644410b08c94ea42e772ef4d29fe92973636b6813d4eaffc
+          vanilla=1066970b09e9c671844572291c4a871cc1ac2b85838bf7004fa0e778e10f1358
+          curl --fail --silent --show-error --retry 3 \
+            --user-agent 'GSC-OfflineTest/1.0 (https://github.com/amibamae/gameserver-controller)' \
+            "https://fill-data.papermc.io/v1/objects/$paper/paper-1.21.4-232.jar" \
+            --output "$RUNNER_TEMP/paper.jar"
+          curl --fail --silent --show-error --retry 3 \
+            https://piston-data.mojang.com/v1/objects/4707d00eb834b446575d89a61a11b5d548d8c001/server.jar \
+            --output "$RUNNER_TEMP/vanilla.jar"
+          echo "$paper  $RUNNER_TEMP/paper.jar" | sha256sum --check
+          echo "$vanilla  $RUNNER_TEMP/vanilla.jar" | sha256sum --check
+          # Reuse the race-instrumented binaries from the last enrolled run.
+          cd internal/controllerruntime
+          sudo /usr/bin/unshare --net -- /bin/sh -ec '
+            /usr/sbin/ip link set lo up
+            /usr/sbin/ip address add 10.77.0.2/32 dev lo
+            exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
+              /usr/bin/env -i "PATH=$3" "HOME=$4" "GSC_VELOCITY_JAR=$5" \
+              "GSC_PAPER_JAR=$6/paper.jar" "GSC_MOJANG_JAR=$6/vanilla.jar" GSC_PAPER_EULA=accepted \
+              "GSC_OFFLINE_CONTROLLER=$6/controller" "$6/wake.test" \
+              -test.v -test.count=1 -test.timeout=5m -test.run="^TestVelocityPaperWake$"
+          ' sh "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$GSC_VELOCITY_JAR" "$RUNNER_TEMP" \
+            | tee "$RUNNER_TEMP/paper.log"
+          if grep -q -- '--- SKIP' "$RUNNER_TEMP/paper.log"; then exit 1; fi
+          grep -Fq -- '--- PASS: TestVelocityPaperWake ' "$RUNNER_TEMP/paper.log"

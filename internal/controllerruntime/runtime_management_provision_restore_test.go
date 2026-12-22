@@ -58,14 +58,24 @@ func TestManagementWakesADestroyedServerFromItsBackup(t *testing.T) {
 // after one verified offline backup, and returns that backup's ID.
 func destroyReferenceServerAfterBackup(t *testing.T, h *referenceHTTP) string {
 	t.Helper()
+	id := backupStoppedReferenceServer(t, h)
+	destroyReferenceServerWithBackup(t, h, id)
+	return id
+}
+
+func backupStoppedReferenceServer(t *testing.T, h *referenceHTTP) string {
+	t.Helper()
 	h.run(t, "server.define", protocolstate.ServerUnprovisioned)
 	h.run(t, "server.provision", protocolstate.ServerReady)
 	h.run(t, "server.stop", protocolstate.ServerStopped)
-	backupID := h.run(t, "server.backup", protocolstate.ServerStopped)
+	return h.run(t, "server.backup", protocolstate.ServerStopped)
+}
+
+func destroyReferenceServerWithBackup(t *testing.T, h *referenceHTTP, backupID string) {
+	t.Helper()
 	approvalID := grantReferencePlanApproval(t, h.controller, "server.destroy", backupID, runtime.ManagementReferenceStorage)
 	h.runSubmission(t, referenceSubmission{"server.destroy", "reference-server.destroy",
 		runtime.ManagementReferenceDestroyRequest(t, backupID, approvalID)}, protocolstate.ServerDestroyed)
-	return backupID
 }
 
 type referenceServerView struct {

@@ -64,17 +64,29 @@ func TestServerBackupEnginePersistsVerifiedOfflineEvidence(t *testing.T) {
 }
 
 type backupEngineEvidence struct {
-	durable  *store.BoltStore
-	engine   *Engine
-	corrupt  bool
-	calls    []string
-	uploaded []byte
+	durable    *store.BoltStore
+	definition *ServerBackupWorkflow
+	engine     *Engine
+	backupID   string
+	runtime    *backupEngineRuntime // nil: the runtime stays stopped
+	corrupt    bool
+	calls      []string
+	uploaded   []byte
 }
 
 func newBackupEngineEvidence(t *testing.T, ctx context.Context, corrupt bool) *backupEngineEvidence {
 	t.Helper()
 	template, operation := newBackupPlanFixture(t, false)
-	f := &backupEngineEvidence{durable: openBackupEngineStore(t, operation.ProtocolVersion), corrupt: corrupt}
+	f := &backupEngineEvidence{durable: openBackupEngineStore(t, operation.ProtocolVersion), backupID: backupEngineID, corrupt: corrupt}
+	f.openBackupEngine(t, template)
+	f.acceptBackup(t, ctx, operation, 82)
+	return f
+}
+
+// openBackupEngine builds the backup workflow and its engine over the
+// fixture's store, scripted adapters and file-backed broker.
+func (f *backupEngineEvidence) openBackupEngine(t *testing.T, template *ServerBackupWorkflow) {
+	t.Helper()
 	registry := f.registerBackupScripts(t, template)
 	profile := template.profiles.(staticServerBackupProfileResolver).profile
 	profile.StorageProfileID = "test-storage"
@@ -83,21 +95,20 @@ func newBackupEngineEvidence(t *testing.T, ctx context.Context, corrupt bool) *b
 	// Reuse the package's file-broker fixture, which invokes the actual
 	// constructor on POSIX and accounts for Windows FileMode semantics.
 	broker := brokerR3New(t, 4096)
-	definition, err := NewServerBackupWorkflow(f.durable, registry, template.schemas,
+	var err error
+	f.definition, err = NewServerBackupWorkflow(f.durable, registry, template.schemas,
 		staticServerBackupProfileResolver{profile: profile}, broker, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.acceptBackup(t, ctx, definition, operation)
 	definitions := NewDefinitions()
-	if err := definitions.Register("server.backup", definition); err != nil {
+	if err := definitions.Register("server.backup", f.definition); err != nil {
 		t.Fatal(err)
 	}
 	f.engine, err = NewEngine(f.durable, registry, template.schemas, definitions, &testResumeAuthorizer{}, time.Minute, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f
 }
 
 func openBackupEngineStore(t *testing.T, version string) *store.BoltStore {
@@ -118,21 +129,21 @@ func openBackupEngineStore(t *testing.T, version string) *store.BoltStore {
 	return durable
 }
 
-func (f *backupEngineEvidence) acceptBackup(t *testing.T, ctx context.Context, definition *ServerBackupWorkflow, operation store.OperationRecord) {
+func (f *backupEngineEvidence) acceptBackup(t *testing.T, ctx context.Context, operation store.OperationRecord, proof byte) {
 	t.Helper()
-	operation.OperationID = backupEngineID
+	operation.OperationID = f.backupID
 	operation.ActorID = "backup-operator"
-	operation.IdempotencyKey = "backup-evidence-key"
+	operation.IdempotencyKey = f.backupID + "-key"
 	operation.RequestFingerprint = "sha256:" + strings.Repeat("b", 64)
 	operation.CreatedAt = time.Now().UTC()
 	operation.Target = store.OperationTarget{ServerID: startTestServerID, EnvironmentID: startTestEnvID, InstanceRef: json.RawMessage(startTestInstance)}
 	var err error
-	operation.Steps, err = definition.BuildPlan(ctx, operation)
+	operation.Steps, err = f.definition.BuildPlan(ctx, operation)
 	if err != nil {
 		t.Fatal(err)
 	}
 	scope := store.LogicalServerLockScope(startTestEnvID, startTestServerID)
-	if _, replayed, err := f.durable.AcceptOperation(operation, testProof(82), []string{scope}); err != nil || replayed {
+	if _, replayed, err := f.durable.AcceptOperation(operation, testProof(proof), []string{scope}); err != nil || replayed {
 		t.Fatalf("accept backup: replayed %v, error %v", replayed, err)
 	}
 }
@@ -198,6 +209,9 @@ func (s *backupEngineScript) Invoke(ctx context.Context, request adapter.InvokeR
 
 func (f *backupEngineEvidence) backupReply(request adapter.InvokeRequest, now string) (map[string]any, error) {
 	input := decodeObject(request.Params.Input)
+	if output, live := f.runtime.reply(request.Params.Capability, input, now); live {
+		return output, nil
+	}
 	switch request.Params.Capability {
 	case "hosting.instance.inspect":
 		return map[string]any{"instance_ref": input["instance_ref"], "state": "active", "observed_at": now}, nil
@@ -263,7 +277,7 @@ func (f *backupEngineEvidence) readback(ctx adapter.RequestContext, input map[st
 	if err := f.checkBackupNotYetVerified(); err != nil {
 		return nil, err
 	}
-	if !reflect.DeepEqual(input["object_ref"], backupEngineObject()) {
+	if !reflect.DeepEqual(input["object_ref"], backupEngineObject(f.backupID)) {
 		return nil, fmt.Errorf("readback did not request the exact uploaded object: %v", input["object_ref"])
 	}
 	sink, err := backupEngineSink(ctx)
@@ -284,7 +298,7 @@ func (f *backupEngineEvidence) readback(ctx adapter.RequestContext, input map[st
 }
 
 func (f *backupEngineEvidence) checkBackupNotYetVerified() error {
-	current, err := f.durable.GetOperation(backupEngineID)
+	current, err := f.durable.GetOperation(f.backupID)
 	if err != nil {
 		return err
 	}
@@ -333,10 +347,10 @@ func backupEngineChecksum() map[string]any {
 	return map[string]any{"algorithm": "sha256", "digest": hex.EncodeToString(digest[:])}
 }
 
-func backupEngineObject() map[string]any {
+func backupEngineObject(backupID string) map[string]any {
 	return map[string]any{
 		"adapter_id": "storage.fake", "storage_profile_id": "test-storage", "environment_id": startTestEnvID,
-		"container": "backups", "key": startTestServerID + "/" + backupEngineID + "/world", "version_id": backupEngineVersionID,
+		"container": "backups", "key": startTestServerID + "/" + backupID + "/world", "version_id": backupEngineVersionID,
 	}
 }
 
@@ -394,7 +408,7 @@ func assertBackupEngineManifest(t *testing.T, manifest map[string]any) {
 
 func assertBackupEngineManifestObject(t *testing.T, object map[string]any) {
 	t.Helper()
-	if !reflect.DeepEqual(object["object_ref"], backupEngineObject()) || object["checksum"] != backupEngineChecksum()["digest"] {
+	if !reflect.DeepEqual(object["object_ref"], backupEngineObject(backupEngineID)) || object["checksum"] != backupEngineChecksum()["digest"] {
 		t.Fatalf("manifest object is not bound to the exact stored version and SHA-256: %v", object)
 	}
 	size, err := integerFromAny(object["size_bytes"])

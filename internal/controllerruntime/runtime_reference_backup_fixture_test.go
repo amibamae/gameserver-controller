@@ -25,6 +25,9 @@ const (
 	referenceStoredObjectFile  = "storage-object.bin"
 	referenceStoredRefFile     = "storage-object-ref.json"
 	referenceCorruptReadback   = "corrupt-readback"
+	referenceShortCapture      = "short-capture"
+	referenceSecondObject      = "second-object"
+	referencePartialPut        = "partial-put"
 	referenceBackupCheck       = "paper.level-dat"
 	referenceLocalStreamFormat = "local-unix-stream-v1"
 )
@@ -77,8 +80,12 @@ func (p *referenceProvider) observeRequest(ctx context.Context, request adapter.
 }
 
 func (p *referenceProvider) describeData(_ adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
+	paths := []string{"world"}
+	if p.world != "" {
+		paths = PaperWorldRoots()
+	}
 	return referenceDocument{"target": input["target"], "release_id": input["release_id"], "observed_at": now,
-		"data_sets": []referenceDocument{{"data_set_id": referenceBackupDataSet, "relative_paths": []string{"world"},
+		"data_sets": []referenceDocument{{"data_set_id": referenceBackupDataSet, "relative_paths": paths,
 			"required": true, "supported_consistency_modes": []string{"offline"}}}}, nil
 }
 
@@ -104,13 +111,34 @@ func (p *referenceProvider) requireStoppedUnit() error {
 }
 
 func (p *referenceProvider) captureBackup(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
-	if err := writeReferenceStream(ctx, []byte(referenceBackupWorld)); err != nil {
+	data := []byte(p.fixtureWorld())
+	// Close the sink normally but falsely report the original size and digest.
+	if referenceFileExists(p.directory, referenceShortCapture) {
+		data = data[:len(data)-1]
+	}
+	if err := writeReferenceStream(ctx, data); err != nil {
 		return nil, err
 	}
 	output := maps.Clone(input)
 	output["outcome"], output["stream_completed"], output["observed_at"] = "captured", true, now
-	output["size_bytes"], output["checksum"] = len(referenceBackupWorld), referenceBackupChecksum()
+	output["size_bytes"], output["checksum"] = len(p.fixtureWorld()), p.referenceBackupChecksum()
 	return output, nil
+}
+
+// Only the two-backup tests opt into a second slot. Reusing the first
+// key must still hit the original object so an overwrite cannot go unnoticed.
+func (p *referenceProvider) objectDirectory(ref referenceDocument) (string, error) {
+	if !referenceFileExists(p.directory, referenceSecondObject) {
+		return p.directory, nil
+	}
+	var first referenceDocument
+	if err := referenceReadJSON(filepath.Join(p.directory, referenceStoredRefFile), &first); err != nil {
+		return "", err
+	}
+	if ref["key"] == first["key"] {
+		return p.directory, nil
+	}
+	return filepath.Join(p.directory, referenceSecondObject), nil
 }
 
 func (p *referenceProvider) putObject(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
@@ -119,12 +147,25 @@ func (p *referenceProvider) putObject(ctx adapter.RequestContext, input referenc
 		return nil, err
 	}
 	target, _ := input["target"].(map[string]any)
-	object := maps.Clone(target)
-	object["version_id"] = referenceBackupVersion
-	if err := os.WriteFile(filepath.Join(p.directory, referenceStoredObjectFile), data, 0o600); err != nil {
+	dir, err := p.objectDirectory(target)
+	if err != nil {
 		return nil, err
 	}
-	if err := referenceWriteJSON(filepath.Join(p.directory, referenceStoredRefFile), object); err != nil {
+	// The adapter received the entire stream. Simulate storage persisting
+	// only a prefix, without issuing a completed version for those bytes.
+	partial := referenceFileExists(dir, referencePartialPut)
+	if partial {
+		data = data[:len(data)/2]
+	}
+	if err := os.WriteFile(filepath.Join(dir, referenceStoredObjectFile), data, 0o600); err != nil {
+		return nil, err
+	}
+	if partial {
+		return referenceDocument{"target": target, "upload_state": "unknown", "observed_at": now}, nil
+	}
+	object := maps.Clone(target)
+	object["version_id"] = referenceBackupVersion
+	if err := referenceWriteJSON(filepath.Join(dir, referenceStoredRefFile), object); err != nil {
 		return nil, err
 	}
 	return referenceDocument{"target": target, "object_ref": object, "upload_state": "uploaded",
@@ -135,25 +176,30 @@ func (p *referenceProvider) putObject(ctx adapter.RequestContext, input referenc
 // still claims the stored checksum, so only the controller's own
 // verification of the readback stream can refuse it.
 func (p *referenceProvider) getObject(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
+	ref, _ := input["object_ref"].(referenceDocument)
+	dir, err := p.objectDirectory(ref)
+	if err != nil {
+		return nil, err
+	}
 	var stored any
-	if err := referenceReadJSON(filepath.Join(p.directory, referenceStoredRefFile), &stored); err != nil {
+	if err := referenceReadJSON(filepath.Join(dir, referenceStoredRefFile), &stored); err != nil {
 		return nil, err
 	}
 	if !reflect.DeepEqual(input["object_ref"], stored) {
 		return nil, fmt.Errorf("readback requested %v, not the stored object version", input["object_ref"])
 	}
-	data, err := os.ReadFile(filepath.Join(p.directory, referenceStoredObjectFile))
+	data, err := os.ReadFile(filepath.Join(dir, referenceStoredObjectFile))
 	if err != nil {
 		return nil, err
 	}
-	if referenceFileExists(p.directory, referenceCorruptReadback) {
+	if referenceFileExists(dir, referenceCorruptReadback) {
 		data[0] ^= 1
 	}
 	if err := writeReferenceStream(ctx, data); err != nil {
 		return nil, err
 	}
 	return referenceDocument{"object_ref": input["object_ref"], "transfer_state": "complete", "bytes_sent": len(data),
-		"computed_checksum": referenceBackupChecksum(), "observed_at": now}, nil
+		"computed_checksum": p.referenceBackupChecksum(), "observed_at": now}, nil
 }
 
 func (p *referenceProvider) validateBackup(ctx adapter.RequestContext, input referenceDocument, now string) (referenceDocument, error) {
@@ -161,7 +207,7 @@ func (p *referenceProvider) validateBackup(ctx adapter.RequestContext, input ref
 	if err != nil {
 		return nil, err
 	}
-	if string(data) != referenceBackupWorld {
+	if string(data) != p.fixtureWorld() {
 		return nil, errors.New("game validation did not receive the exact readback bytes")
 	}
 	manifest, _ := input["manifest"].(map[string]any)
@@ -194,7 +240,7 @@ func readReferenceStream(ctx adapter.RequestContext) ([]byte, error) {
 	return data, errors.Join(err, source.Close())
 }
 
-func referenceBackupChecksum() referenceDocument {
-	digest := sha256.Sum256([]byte(referenceBackupWorld))
+func (p *referenceProvider) referenceBackupChecksum() referenceDocument {
+	digest := sha256.Sum256([]byte(p.fixtureWorld()))
 	return referenceDocument{"algorithm": "sha256", "digest": hex.EncodeToString(digest[:])}
 }

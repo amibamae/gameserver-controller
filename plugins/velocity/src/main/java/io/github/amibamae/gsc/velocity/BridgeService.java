@@ -77,7 +77,14 @@ final class BridgeService {
 
   JsonObject backend(String id) {
     requireBackendId(id);
-    return backendJson(id, wakeRoute(id) ? wake.view() : backends.get(id));
+    if (!wakeRoute(id)) {
+      return backendJson(id, backends.get(id));
+    }
+    synchronized (wake) {
+      JsonObject state = backendJson(id, wake.view());
+      wake.pendingOperation().ifPresent(op -> state.addProperty("pending_wake_operation", op));
+      return state;
+    }
   }
 
   JsonObject register(String id, JsonObject body) {

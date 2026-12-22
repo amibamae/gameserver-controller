@@ -17,7 +17,7 @@ I require this for all work, including future conversations.
 
 - Follow and update the protocol for every change: schemas, examples, conformance vectors, and the manifest (`go run ./cmd/protocol-check --manifest > protocol/conformance/package-manifest.json`).
 - Run `gofmt -l .`, `go vet ./...`, `go test ./...`, and `go run ./cmd/protocol-check` before pushing.
-- Open a pull request for each change, merge after CI is green, and delete the branch.
+- Open one pull request per change. Merge promptly when authorized, reviewed, and green. At closeout, follow the [batch archive workflow](docs/ARCHIVED_WORK.md#maintaining-the-index) before removing an authorized retired remote branch. Pass it to every new or delegated agent.
 - Integration is a responsibility category, not an optional one. Every backend gets its own domain from one naming scheme.
 - Test harnesses (fakes, simulators) follow [docs/TEST_HARNESSES.md](docs/TEST_HARNESSES.md): check the index there before writing a new fake, give every harness the label line, list it in `internal/testharness`, and import it only from `_test.go` files. Never register a harness as a runtime adapter.
 

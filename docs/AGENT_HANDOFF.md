@@ -4,6 +4,8 @@ Written 2026-11-11, last updated 2026-11-15. It is for another AI agent (Claude,
 
 Read [CLAUDE.md](../CLAUDE.md) first. Its rules are standing requirements from the project owner and apply to every agent, whatever tool runs it. [AGENTS.md](../AGENTS.md) points here for tools that read that file instead.
 
+For retired branches and recovered work, use the [archive index](ARCHIVED_WORK.md) before starting a new task or recovering older code.
+
 ## Protocol 1.0 evidence — retained idempotency key
 
 Reviewed main at `967b8d3` against [the stabilization gate](PROTOCOL_STABILIZATION.md)
@@ -201,7 +203,7 @@ Operator-facing quick reference so a server operator can start, stop, save, or d
 ## What exists and what does not
 
 - `controller serve` builds the runtime from config: schema registry, bbolt store, adapter registry (Wasabi and process adapters from config), credential resolver (systemd credentials), workflow engine, and startup recovery. **Only `server.define` is registered.** The other lifecycle workflows exist and are fake-tested in `internal/workflow` but need hosting, execution and game adapters that are not built.
-- The management API serves define, list and get servers, operation submit and get, and capabilities; cancel and events return 501. Only `server.define` runs; other types get 422 `core.operation.unsupported_type`. Servers defined through the API have no network profile (profiles come from config), so their later operations get 422 `core.network.capability_missing` until profiles can be attached to API-defined servers. Resume of a stuck operation is always refused (`denyResume` in `internal/controllerruntime/runtime.go`).
+- The management API serves define, list and get servers, operation submit and get, and capabilities; cancel and events return 501. Only `server.define` runs; other types get 422 `core.operation.unsupported_type`. Servers defined through the API have no network profile (profiles come from config), so their later operations get 422 `core.network.capability_missing` until profiles can be attached to API-defined servers. A held `server.provision` is resumed only from a decision that an operator recorded locally with `controller-setup recovery` ([HELD_PROVISION_RECOVERY.md](HELD_PROVISION_RECOVERY.md)); no other operation type can be resumed, and there is no API route for it.
 - Velocity and Cloudflare are registered from config (`implementation: velocity` / `cloudflare`); the runtime also reports servers whose network profile needs a missing capability. No workflow calls them yet, and the scaling policy is not scheduled.
 - Nothing has run against live Wasabi, Cloudflare, Vultr or a real Velocity proxy.
 - `docs/ROADMAP.md` is the source of truth for status; `docs/ARCHITECTURE.md` and `docs/CONFIGURATION.md` describe the runtime and config.

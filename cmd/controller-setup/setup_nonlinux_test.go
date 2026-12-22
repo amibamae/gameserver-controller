@@ -13,7 +13,7 @@ import (
 func TestNonLinuxSetupRefusesLinuxMutations(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "missing")
-	for _, action := range []string{"apply", "keys", "approvals", "credentials", "ssh-key"} {
+	for _, action := range []string{"apply", "keys", "approvals", "recovery", "credentials", "ssh-key"} {
 		t.Run(action, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			err := dispatch([]string{action, path}, &stdout, &stderr)

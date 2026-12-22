@@ -96,6 +96,14 @@ Returns the backend state. An unknown backend is reported as
 `registration` is `registered`, `draining`, or `unregistered`.
 `instance_ref` and `address` are `null` when unregistered.
 
+For an outstanding staging wake, this authenticated response also includes
+`pending_wake_operation`, the ID from the accepted HTTP 202 Location.
+The optional field disappears on registration, drain or cancellation.
+The controller uses it only to look up durable evidence. It must independently
+verify the provision, restored backup, ready instance, active reservation and
+authenticated private endpoint before publishing. A missing field grants no
+permission to publish. No guest address or certificate comes from this hint.
+
 ### `PUT /v1/backends/{backend_id}`
 
 Registers the backend, or replaces its instance and address. The bridge

@@ -34,10 +34,11 @@ const hostingTokenSecret = "api_token"
 // VelocitySettings is the `velocity:` block. The bridge token and TLS
 // credentials come from secret_refs.
 type VelocitySettings struct {
-	EnvironmentID   string `yaml:"environment_id"`
-	BridgeURL       string `yaml:"bridge_url"`
-	ProxyInstanceID string `yaml:"proxy_instance_id"`
-	Timeout         string `yaml:"timeout"`
+	Wake            *VelocityWakeSettings `yaml:"wake,omitempty"`
+	EnvironmentID   string                `yaml:"environment_id"`
+	BridgeURL       string                `yaml:"bridge_url"`
+	ProxyInstanceID string                `yaml:"proxy_instance_id"`
+	Timeout         string                `yaml:"timeout"`
 }
 
 func (v *VelocitySettings) BoundEnvironment() string { return v.EnvironmentID }
@@ -47,7 +48,7 @@ func (v *VelocitySettings) Validate(check config.SettingsCheck) {
 	urlValid := validBridgeURL(v.BridgeURL)
 	check.Require(urlValid, "bridge_url must be an https URL, or http to a loopback address, with no path, query, or user information")
 	if urlValid {
-		if _, err := velocityBridgeTLSRefs(v.BridgeURL, check.Profile.SecretRefs); err != nil {
+		if _, err := v.bridgeRefs(check.Profile.SecretRefs); err != nil {
 			check.Require(false, err.Error())
 		}
 	}
@@ -175,8 +176,17 @@ func prepareVelocity(value config.Config, profile config.AdapterProfile, protoco
 	if !ok {
 		return velocityParts{}, errors.New("velocity settings are missing")
 	}
+	if v.Wake != nil {
+		if _, err := v.wakeBinding(value, profile); err != nil {
+			return velocityParts{}, err
+		}
+	}
 	timeout, _ := time.ParseDuration(v.Timeout)
-	client, err := velocityBridgeClient(v.BridgeURL, profile.SecretRefs, credentials, loadTLS, timeout)
+	refs, err := v.bridgeRefs(profile.SecretRefs)
+	if err != nil {
+		return velocityParts{}, err
+	}
+	client, err := velocityBridgeClient(v.BridgeURL, refs, credentials, loadTLS, timeout)
 	if err != nil {
 		return velocityParts{}, err
 	}

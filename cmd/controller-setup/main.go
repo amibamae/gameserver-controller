@@ -49,7 +49,7 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 		return runWithHost(args, stdout, stderr, inspectHost())
 	}
 	switch args[0] {
-	case "apply", "keys", "approvals", "credentials", "ssh-key":
+	case "apply", "keys", "approvals", "recovery", "credentials", "ssh-key":
 		if runtime.GOOS != "linux" {
 			return errors.New("controller-setup mutations require a Linux host; plan remains available")
 		}
@@ -68,6 +68,8 @@ func dispatchSetupMutation(args []string, stdout, stderr io.Writer) error {
 		return runKeyCommand(args[1:], stdout, stderr, isRoot, os.Geteuid())
 	case "approvals":
 		return runApprovalCommand(args[1:], stdout, stderr, isRoot, os.Geteuid())
+	case "recovery":
+		return runRecoveryCommand(args[1:], stdout, stderr, isRoot, os.Geteuid())
 	default:
 		return dispatchSystemdCredentials(args, stdout, stderr, isRoot)
 	}

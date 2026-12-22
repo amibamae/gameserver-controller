@@ -79,16 +79,22 @@ jobs:
       - name: Verify provision restart recovery after the VM exists
         shell: bash
         run: |
-          go test -count=1 -v ./internal/controllerruntime -run '^TestReferenceControllerFinishesA(Provision(Stopped|Killed)|WakeStopped)AfterTheVMExists$' | tee restart-evidence.log
+          go test -count=1 -v ./internal/controllerruntime -run '^TestReferenceController(FinishesA(Provision(Stopped|Killed)|WakeStopped)AfterTheVMExists|RecoversAWakeKilledDuringAnyCall)$' | tee restart-evidence.log
           if grep -q -- '--- SKIP' restart-evidence.log; then echo "a restart evidence test was skipped"; exit 1; fi
-          test "$(grep -c -- '^--- PASS' restart-evidence.log)" -eq 3
-          test "$(grep -c -- '^    --- PASS' restart-evidence.log)" -eq 13
+          test "$(grep -c -- '^--- PASS' restart-evidence.log)" -eq 4
+          test "$(grep -c -- '^    --- PASS' restart-evidence.log)" -eq 26
       - name: Verify recovery across embedded protocol packages
         env:
           GSC_TEST_CROSS_PROTOCOL_BUILDS: "1"
         run: go test ./internal/controllerruntime -run '^TestReferenceControllerSuspendsInterruptedCreateAcrossProtocolBuilds$' -count=1 -v
       - name: Test packages
         run: go test -count=1 ./...
+      - name: Report the lifecycle reliability smoke trials
+        shell: bash
+        run: |
+          go test -count=1 -v ./internal/controllerruntime -run '^TestLifecycleReliability$' | tee reliability-smoke.log
+          if grep -q -- '--- SKIP' reliability-smoke.log; then echo "a reliability trial was skipped"; exit 1; fi
+          test "$(grep -c -- '^        --- PASS' reliability-smoke.log)" -eq 14
       - name: Build packages
         run: go build ./...
       - name: Test optional Python observability helpers
@@ -146,12 +152,18 @@ jobs:
       - name: Verify provision restart recovery after the VM exists
         shell: bash
         run: |
-          go test -count=1 -v ./internal/controllerruntime -run '^TestReferenceControllerFinishesA(Provision(Stopped|Killed)|WakeStopped)AfterTheVMExists$' | tee restart-evidence.log
+          go test -count=1 -v ./internal/controllerruntime -run '^TestReferenceController(FinishesA(Provision(Stopped|Killed)|WakeStopped)AfterTheVMExists|RecoversAWakeKilledDuringAnyCall)$' | tee restart-evidence.log
           if grep -q -- '--- SKIP' restart-evidence.log; then echo "a restart evidence test was skipped"; exit 1; fi
-          test "$(grep -c -- '^--- PASS' restart-evidence.log)" -eq 3
-          test "$(grep -c -- '^    --- PASS' restart-evidence.log)" -eq 13
+          test "$(grep -c -- '^--- PASS' restart-evidence.log)" -eq 4
+          test "$(grep -c -- '^    --- PASS' restart-evidence.log)" -eq 26
       - name: Test packages
         run: go test -count=1 ./...
+      - name: Report the lifecycle reliability smoke trials
+        shell: bash
+        run: |
+          go test -count=1 -v ./internal/controllerruntime -run '^TestLifecycleReliability$' | tee reliability-smoke.log
+          if grep -q -- '--- SKIP' reliability-smoke.log; then echo "a reliability trial was skipped"; exit 1; fi
+          test "$(grep -c -- '^        --- PASS' reliability-smoke.log)" -eq 14
       - name: Build packages
         run: go build ./...
       - name: Check for race conditions

@@ -82,7 +82,7 @@ final class ProvisionClient {
     String backup = config.backupId();
     String path = accepted.path();
     String id = path.substring("/v1/operations/".length());
-    destination.begin();
+    destination.begin(id);
     JsonObject result = awaitSuccess(path, id, backup);
     JsonObject server = read(serverPath);
     verifyReady(server, id, accepted.previousGeneration());
