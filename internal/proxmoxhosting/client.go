@@ -80,6 +80,8 @@ func (fc *fakeClient) GetVM(ctx context.Context, vmid int) (*VMMetadata, error) 
 func (fc *fakeClient) StartVM(ctx context.Context, vmid int) error {
 	fc.mu.Lock()
 	defer fc.mu.Unlock()
+
+	// Check if VM exists and mark as started
 	if _, exists := fc.existing[vmid]; !exists {
 		return &errorResponse{
 			code:    -1,
@@ -88,11 +90,7 @@ func (fc *fakeClient) StartVM(ctx context.Context, vmid int) error {
 	}
 
 	// Simulate async start by updating state to running
-	fc.mu.Lock()
-	if _, exists := fc.existing[vmid]; exists {
-		fc.existing[vmid] = true // Keep as existing but assume started
-	}
-	fc.mu.Unlock()
+	fc.existing[vmid] = true // Keep as existing but assume started
 
 	return nil
 }

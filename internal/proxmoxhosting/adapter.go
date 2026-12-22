@@ -161,19 +161,29 @@ func (p *ProxmoxHosting) handleVMStart(ctx context.Context, req adapter.InvokeRe
 		}
 	}
 
+	// Wire through client for async start reconciliation
+	err = p.client.StartVM(ctx, vmID)
+	if err != nil {
+		return adapter.InvokeResponse{}, &adapter.InvocationError{
+			Cause: fmt.Errorf("failed to start VM: %w", err),
+		}
+	}
+
+	// Get current time as pointer for JSON marshaling with omitempty
+	now := time.Now()
+
 	result := &vmStartResult{
 		Vmid:      vmID,
-		Outcome:   "accepted", // Initial acceptance for async reconciliation
-		StartedAt: nil,        // Will be set after actual async start completes
+		Outcome:   "completed", // Start completed successfully (sync for first PR)
+		StartedAt: &now,
 	}
 
 	outputBytes, _ := json.Marshal(result)
 
 	return adapter.InvokeResponse{
 		Result: adapter.InvokeResult{
-			Outcome:    "accepted",
-			Output:     outputBytes,
-			ObservedAt: time.Now(),
+			Outcome: "completed",
+			Output:  outputBytes,
 		},
 	}, nil
 }
@@ -212,13 +222,20 @@ func (p *ProxmoxHosting) handleVMStop(ctx context.Context, req adapter.InvokeReq
 		result.RetainStatus = true // Default to true - GSC decides retention policy
 	}
 
+	// Wire through client for graceful stop reconciliation (use retain flag)
+	err = p.client.StopVM(ctx, vmID, &result.RetainStatus)
+	if err != nil {
+		return adapter.InvokeResponse{}, &adapter.InvocationError{
+			Cause: fmt.Errorf("failed to stop VM: %w", err),
+		}
+	}
+
 	outputBytes, _ := json.Marshal(result)
 
 	return adapter.InvokeResponse{
 		Result: adapter.InvokeResult{
-			Outcome:    "accepted",
-			Output:     outputBytes,
-			ObservedAt: time.Now(),
+			Outcome: "completed", // Stop completed successfully (sync for first PR)
+			Output:  outputBytes,
 		},
 	}, nil
 }
