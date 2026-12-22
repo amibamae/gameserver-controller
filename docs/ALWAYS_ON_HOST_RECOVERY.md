@@ -31,10 +31,52 @@ window are future work, separate from both this rebuild and Paper/plugin updates
   Choose a Debian Java package compatible with your pinned builds.
 - For recovery, obtain an independently readable off-host backup containing a
   consistent controller database and any required controller state, plus the
-  lobby world and configuration. Take controller backups with the service stopped
-  or a supported consistent snapshot, never a raw copy of a live bbolt file.
+  lobby world and configuration. Take the controller backup with
+  [`controller state-snapshot`](#snapshot-the-controller-state), never a raw
+  copy of a live bbolt file.
   Keep proxy/lobby configuration and secret recovery instructions with the
   private recovery kit. Test that kit on an isolated VM using synthetic data.
+
+## Snapshot the controller state
+
+Stop the controller service first. Then, as root or the controller's account,
+write a snapshot to a private directory:
+
+```sh
+controller state-snapshot --config /etc/gameserver-controller/controller.yaml \
+  --output /path/to/private/controller.snapshot
+```
+
+The command refuses to run while a controller has the database open. It does not
+change the database, and never replaces an existing file. It writes two files:
+
+- `controller.snapshot`: a complete copy of the state database.
+- `controller.snapshot.json`: the manifest, with the time, SHA-256, size,
+  database schema, operation counts, controller revision and the SHA-256 of the
+  configuration. It is written last, so a snapshot without a manifest is
+  incomplete.
+
+Start the controller again, then copy both files off the host. Check the copy
+there, and again before you restore it:
+
+```sh
+controller state-verify --snapshot /path/to/copy/controller.snapshot
+```
+
+This compares the checksum, then reads every page and operation. Use a controller
+build that supports the snapshot's database schema; any other build refuses it.
+
+Limits:
+
+- The manifest detects damage, not tampering: someone who can change both files
+  can make them match. Protect the copies like the database itself. They hold
+  operation history, server definitions and approvals.
+- The snapshot has no credentials, idempotency keys or configuration file. Keep
+  those separately in the recovery kit.
+- Operations after the snapshot are missing from it. After restoring one, treat a
+  missing record as unknown, not as proof that nothing happened.
+- Taking a snapshot of a running controller, scheduling, encryption and upload are
+  not implemented.
 
 ## Example playbook
 
@@ -158,7 +200,8 @@ activation. A syntax check or staged install is not a recovery test.
    controller write access.
 2. With services stopped, restore the verified controller state into the paths
    from the reviewed configuration, and restore the verified lobby world to its
-   configured data path. Check checksums, ownership and modes. Restore private
+   configured data path. Run `controller state-verify` on the snapshot first, and
+   copy it to the database path without its manifest. Check checksums, ownership and modes. Restore private
    proxy/lobby secrets separately. For a first install, skip restoring state.
 3. Restore the reviewed firewall and forwarding settings before opening ingress.
    Smoke-test lobby and proxy privately. Inspect recovered controller state and
