@@ -2,7 +2,6 @@ package proxmoxhosting
 
 import (
 	"context"
-	"errors"
 	"strconv"
 	"time"
 
@@ -24,8 +23,11 @@ type pendingPower struct {
 	action *powerAction
 	// upid is empty when the reply was lost.
 	upid string
-	// lastActive is when the request was sent, or its task last seen running.
+	// lastActive starts the hold: when the request was sent or, if its task
+	// is known, the first look at which that task was not running.
 	lastActive time.Time
+	// idle is set from that look until the task is seen running again.
+	idle bool
 }
 
 // What one look at the pending request's task showed.
@@ -48,22 +50,34 @@ type observation struct {
 // for up to the configured task wait.
 func (a *Adapter) settle(ctx context.Context, wait bool) observation {
 	seen := observation{task: a.checkTask(ctx, wait)}
-	if seen.task == taskRunning {
-		a.pending.lastActive = a.now()
-	}
+	a.pending.noteTask(seen.task, a.now())
 	seen.state, seen.err = a.readState(ctx)
 	if seen.err == nil {
-		a.settleWith(seen.state)
+		a.settleWith(seen)
 	}
 	return seen
 }
 
+// noteTask moves the hold's start. A known task that was running at the last
+// look may have run until this one, so the hold never starts earlier.
+func (p *pendingPower) noteTask(task int, now time.Time) {
+	if p.upid == "" || (p.idle && task != taskRunning) {
+		return
+	}
+	p.idle = task != taskRunning
+	p.lastActive = now
+}
+
 // settleWith drops the pending request if the guest reached the wanted state,
-// or is still in the old one after the hold. A finished task alone does not
-// settle it: a guest can still shut down after its shutdown task timed out.
-func (a *Adapter) settleWith(state string) {
+// or is still in the old one after the hold, but never while its task runs. A
+// finished task alone does not settle it: a guest can still shut down after
+// its shutdown task timed out.
+func (a *Adapter) settleWith(seen observation) {
+	if seen.task == taskRunning {
+		return
+	}
 	expired := a.now().Sub(a.pending.lastActive) >= unresolvedHold
-	if state == a.pending.action.to || (expired && state == a.pending.action.from) {
+	if seen.state == a.pending.action.to || (expired && seen.state == a.pending.action.from) {
 		a.pending = nil
 	}
 }
@@ -75,37 +89,30 @@ func (a *Adapter) checkTask(ctx context.Context, wait bool) int {
 		return taskUnknown
 	}
 	var status proxmoxapi.TaskStatus
-	var readErr error
-	err := a.withToken(func(token []byte) error {
+	// A failed read leaves the last status that was read, if any.
+	_ = a.withToken(func(token []byte) error {
+		var err error
 		if wait {
-			status, readErr = a.waitForTask(ctx, token, upid)
+			status, err = a.waitForTask(ctx, token, upid)
 		} else {
-			status, readErr = a.client.TaskStatus(ctx, token, upid)
+			status, err = a.client.TaskStatus(ctx, token, upid)
 		}
-		return nil
+		return err
 	})
-	if err != nil || status.ID != strconv.Itoa(a.config.VMID) {
+	if status.ID != strconv.Itoa(a.config.VMID) {
 		return taskUnknown
 	}
-	return taskState(status, readErr)
+	return taskState(status)
 }
 
-// waitForTask returns the last status it read. Running out of time while the
-// task runs is not an error.
 func (a *Adapter) waitForTask(ctx context.Context, token []byte, upid string) (proxmoxapi.TaskStatus, error) {
 	waitContext, cancel := context.WithTimeout(ctx, a.config.TaskWait)
 	defer cancel()
-	status, err := a.client.WaitForTask(waitContext, token, upid, a.config.PollInterval)
-	if errors.Is(err, proxmoxapi.ErrTaskWaitInterrupted) {
-		return status, nil
-	}
-	return status, err
+	return a.client.WaitForTask(waitContext, token, upid, a.config.PollInterval)
 }
 
-func taskState(status proxmoxapi.TaskStatus, err error) int {
+func taskState(status proxmoxapi.TaskStatus) int {
 	switch {
-	case err != nil:
-		return taskUnknown
 	case status.Succeeded():
 		return taskSucceeded
 	case status.Finished():
@@ -116,8 +123,8 @@ func taskState(status proxmoxapi.TaskStatus, err error) int {
 	return taskUnknown
 }
 
-// report describes a request that was sent. Only a task seen running on a
-// guest seen in its old state is "accepted".
+// report describes a request that was sent. Only a task seen running during
+// this call, on a guest seen in its old state, is "accepted".
 func (a *Adapter) report(request *pendingPower, seen observation) result {
 	action := request.action
 	switch {

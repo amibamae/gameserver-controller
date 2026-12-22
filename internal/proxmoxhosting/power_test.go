@@ -199,6 +199,52 @@ func TestRunningTaskIsResumed(t *testing.T) {
 	f.checkInspect(t, "settled", "active")
 }
 
+// TestHoldStartsWhenTheTaskStopsLookingActive pins that no old timestamp can
+// expire the hold in the call that loses sight of the task.
+func TestHoldStartsWhenTheTaskStopsLookingActive(t *testing.T) {
+	forbidden, runs := reply{http.StatusForbidden, ""}, taskReply(startUPID, "101", "running", "")
+	unknown := wantPower{outcome: "outcome_unknown", state: "unknown", upid: startUPID, diagnostic: unresolvedStart, calls: []string{startTask, statusPath}}
+	accepted := wantPower{outcome: "accepted", state: "stopped", upid: startUPID, diagnostic: taskStillRuns, calls: []string{startTask, startTask, statusPath}}
+	start := func(t *testing.T, first ...reply) *fixture {
+		f := newFixture(t, testCredentials{}, map[string][]reply{statusPath: {stopped}, startPath: {startSent}, startTask: first})
+		if _, err := f.invoke(capabilityStart); err != nil {
+			t.Fatal(err)
+		}
+		f.proxmox.takeCalls()
+		return f
+	}
+	t.Run("running, then a failed poll", func(t *testing.T) {
+		f := start(t, forbidden)
+		f.now = testClock.Add(unresolvedHold)
+		f.proxmox.set(startTask, runs, forbidden)
+		f.checkPower(t, "retry", capabilityStart, accepted)
+		f.checkPower(t, "next retry", capabilityStart, unknown)
+	})
+	t.Run("quiet since it ran", func(t *testing.T) {
+		f := start(t, runs, forbidden)
+		f.now = testClock.Add(2 * unresolvedHold)
+		f.checkPower(t, "first failed look", capabilityStart, unknown)
+		f.now = f.now.Add(unresolvedHold - time.Second)
+		f.checkError(t, "stop inside the hold", capabilityStop, startBlocksStop, startTask, statusPath)
+		f.now = f.now.Add(time.Second)
+		f.checkPendingInspect(t, "after the hold", wantPower{state: "stopped", calls: []string{startTask, statusPath}})
+	})
+}
+
+// TestRunningTaskBlocksTheOppositeAction: the guest is already active, but
+// its start task has not ended.
+func TestRunningTaskBlocksTheOppositeAction(t *testing.T) {
+	f := newFixture(t, testCredentials{}, map[string][]reply{
+		statusPath: {stopped, running}, startPath: {startSent}, startTask: {taskReply(startUPID, "101", "running", ""), {http.StatusForbidden, ""}},
+	})
+	f.checkPower(t, "start", capabilityStart, wantPower{outcome: "completed", state: "active", upid: startUPID,
+		calls: []string{statusPath, startPath, startTask, startTask, statusPath}})
+	f.proxmox.set(startTask, taskReply(startUPID, "101", "running", ""))
+	f.checkError(t, "stop while the task runs", capabilityStop, startBlocksStop, startTask, statusPath)
+	f.proxmox.set(startTask, finished(startUPID))
+	f.checkPendingInspect(t, "after the task ended", wantPower{state: "active", calls: []string{startTask, statusPath}})
+}
+
 // TestFinishedTaskWithoutEffectIsNotRepeated pins that a finished task does
 // not free the guest for a second request: its effect may still follow.
 func TestFinishedTaskWithoutEffectIsNotRepeated(t *testing.T) {

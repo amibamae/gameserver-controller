@@ -73,17 +73,23 @@ func (c *Client) TaskStatus(ctx context.Context, token []byte, upid string) (Tas
 }
 
 // WaitForTask polls the task every interval until it finishes, a read fails
-// or ctx ends. It returns the last status read; on interruption the error
+// or ctx ends. With an error it returns the last status it did read, so the
+// caller knows whether the task was seen running; on interruption the error
 // wraps ErrTaskWaitInterrupted and the context's error.
 func (c *Client) WaitForTask(ctx context.Context, token []byte, upid string, interval time.Duration) (TaskStatus, error) {
 	if interval <= 0 || interval > maximumWaitTime {
 		return TaskStatus{}, fmt.Errorf("%w: poll interval must be positive and at most 24 hours", ErrInvalidRequest)
 	}
+	var last TaskStatus
 	for {
 		status, err := c.TaskStatus(ctx, token, upid)
-		if err != nil || status.Finished() {
-			return status, err
+		if err != nil {
+			return last, err
 		}
+		if status.Finished() {
+			return status, nil
+		}
+		last = status
 		if err := sleep(ctx, interval); err != nil {
 			return status, err
 		}
