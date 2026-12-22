@@ -1,6 +1,7 @@
 package controllerruntime_test
 
 import (
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -63,8 +64,34 @@ func TestManagementRunsTheSevenStandardOperations(t *testing.T) {
 	run(referenceSubmission{"server.destroy", "reference-server.destroy",
 		runtime.ManagementReferenceDestroyRequest(t, secondBackup, destroyApproval)}, protocolstate.ServerDestroyed)
 
+	assertReferenceAuditTrail(t, h.controller, sent)
 	h.close(t)
 	assertReferenceReplaysAfterRestart(t, fixture, text, h.secret, sent)
+}
+
+// assertReferenceAuditTrail requires one accepted and one finished audit
+// event for every submission, in order and under the actor of its operation.
+func assertReferenceAuditTrail(t *testing.T, controller *runtime.Runtime, sent []sentReferenceSubmission) {
+	t.Helper()
+	events, err := controller.Store.ListOperationAuditEvents(0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want []string
+	for _, event := range events {
+		got = append(got, fmt.Sprint(event.Action, event.OperationID, event.OperationType, event.ActorID, event.Status))
+	}
+	for _, submission := range sent {
+		stored, err := controller.Store.GetOperation(submission.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		operation := fmt.Sprint(submission.id, submission.submission.operation, stored.Record.ActorID)
+		want = append(want, "operation.accepted"+operation+"pending", "operation.finished"+operation+"succeeded")
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("audit trail = %q, want %q", got, want)
+	}
 }
 
 // grantReferencePlanApproval grants an approval for action on the

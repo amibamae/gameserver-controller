@@ -186,11 +186,15 @@ func requireUnusedServerID(servers *bolt.Bucket, server LogicalServer) error {
 	})
 }
 
-// writeAcceptedOperation stores the operation at revision 1, the logical
-// server a definition creates, the active-key idempotency entry, the key
-// version, and the forward and reverse lock indexes, in one transaction.
+// writeAcceptedOperation stores the operation at revision 1, its initial
+// audit event, the logical server a definition creates, the active-key
+// idempotency entry, the key version, and the forward and reverse lock
+// indexes, in one transaction.
 func writeAcceptedOperation(tx *bolt.Tx, prepared OperationRecord, logicalServer *LogicalServer, proof IdempotencyProof, scopes []string) error {
 	if err := putOperation(tx, StoredOperation{Record: prepared, Revision: 1}); err != nil {
+		return err
+	}
+	if err := appendOperationAudit(tx, AuditOperationAccepted, prepared); err != nil {
 		return err
 	}
 	if err := putDefinedLogicalServer(tx, logicalServer); err != nil {

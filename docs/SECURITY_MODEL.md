@@ -116,6 +116,39 @@ Minimize and restrict necessary local security logs. Before processing player-id
 
 Record authorization decisions, approvals, secret-reference failures, adapter changes, backup verification, restores, release promotions, and destructive actions.
 
+### What the controller records today
+
+The controller writes its audit trail to its own state database. This is what
+`controller.audit` with `destination: local` means.
+
+| Event | Recorded when |
+|---|---|
+| `operation.accepted` | an authorized request becomes an operation |
+| `operation.held` | the operation stops and waits for an operator |
+| `operation.resumed` | a held operation continues |
+| `operation.finished` | the operation succeeds, fails or is cancelled |
+
+Each event has a sequence number, time, actor, operation ID and type, server,
+environment, status and, for a failure, the error code. The actor is the one
+whose request was accepted, also on later events. Request parameters, secret
+references, idempotency keys and error messages are left out.
+
+An event commits in the same transaction as the change it describes, so an
+operation that cannot be audited is not accepted. The controller has no call
+that changes or deletes an event, and keeps every event. The database is
+readable only by the controller's account, but the trail is not signed:
+someone who can write that file can change it.
+
+Operations accepted before this trail existed have no `operation.accepted`
+event.
+
+Not recorded yet: refused requests, the approval an operation used, retries and
+step attempts. Operation results still return an empty `audit_event_ids`, and
+no command or API route shows the trail. `controller-setup` keeps its own log
+of setup commands; see [Setup audit log](CONTROLLER_SETUP.md#setup-audit-log).
+
+### Before production
+
 Keep secrets and unnecessary player data out of audit records. Define retention, access, integrity, and export before production. Report suspected vulnerabilities through [SECURITY.md](../SECURITY.md); do not post exploit details or credentials publicly.
 
 ## Phase 1 security checks
