@@ -1,262 +1,225 @@
-// Package proxmoxhosting implements the Game Server Controller hosting adapter for Proxmox VE.
+// Package proxmoxhosting is a hosting adapter for one enrolled Proxmox VE
+// guest. It inspects, starts and gracefully shuts down that guest through
+// internal/proxmoxapi, and follows the asynchronous task (UPID) each power
+// request returns.
+//
+// Status: library only. The runtime does not register it, no configuration
+// selects it, and it has been tested only against scripted HTTPS responses,
+// never against a live Proxmox host. It cannot create, reboot, hard-stop or
+// destroy a guest.
 package proxmoxhosting
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
+	"strconv"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/proxmoxapi"
 )
 
-var _ adapter.Implementation = (*ProxmoxHosting)(nil)
+const (
+	contractVersion       = "hosting.v1-draft"
+	implementationVersion = "0.1.0"
+	capabilityVersion     = "1"
+	resourceKind          = "instance"
+	taskResourceKind      = "task"
 
-// ProxmoxHosting is the hosting adapter implementation for Proxmox VE.
-type ProxmoxHosting struct {
-	descriptor   adapter.Descriptor
-	capabilities map[string]adapter.Capability
-	client       Client
+	capabilityInspect = "hosting.instance.inspect"
+	capabilityStart   = "hosting.instance.start"
+	capabilityStop    = "hosting.instance.stop"
+
+	maximumShutdownTimeout = 5 * time.Minute
+	maximumTaskWait        = 5 * time.Minute
+)
+
+// Config enrolls exactly one guest. The adapter refuses every other target.
+type Config struct {
+	AdapterID     string
+	EnvironmentID string
+	// APITokenRef is the systemd credential holding a Proxmox API token.
+	APITokenRef string
+	Node        string
+	VMID        int
+	// VMName must match the guest's name. A VMID can be reused after its
+	// guest is deleted, so the number alone does not prove identity.
+	VMName string
+	// ShutdownTimeout is how long the guest OS gets to shut down.
+	ShutdownTimeout time.Duration
+	// TaskWait bounds how long one call follows a task before it returns
+	// "accepted"; PollInterval is the time between task reads.
+	TaskWait     time.Duration
+	PollInterval time.Duration
 }
 
-func init() {
-	_ = descriptor()
+func (c Config) validate() error {
+	if c.AdapterID == "" || c.EnvironmentID == "" || c.APITokenRef == "" {
+		return errors.New("Proxmox hosting adapter needs an adapter ID, environment ID, and API token reference")
+	}
+	if c.Node == "" || c.VMID <= 0 || c.VMName == "" {
+		return errors.New("Proxmox hosting adapter needs the enrolled guest's node, VMID, and name")
+	}
+	return c.validateTimes()
 }
 
-// descriptor returns the adapter descriptor for registration/validation.
-func descriptor() adapter.Descriptor {
+func (c Config) validateTimes() error {
+	if c.ShutdownTimeout < time.Second || c.ShutdownTimeout > maximumShutdownTimeout {
+		return errors.New("Proxmox hosting shutdown timeout must be between 1 second and 5 minutes")
+	}
+	if c.TaskWait <= 0 || c.TaskWait > maximumTaskWait || c.PollInterval <= 0 {
+		return errors.New("Proxmox hosting task wait must be positive and at most 5 minutes, with a positive poll interval")
+	}
+	return nil
+}
+
+// externalID is the only instance ID this adapter accepts, for example
+// "pve01/101".
+func (c Config) externalID() string {
+	return c.Node + "/" + strconv.Itoa(c.VMID)
+}
+
+// CredentialResolver lends a credential's bytes to use and clears them after.
+type CredentialResolver interface {
+	WithCredential(reference string, use func([]byte) error) error
+}
+
+// Adapter implements adapter.Implementation for one Proxmox VE guest.
+type Adapter struct {
+	config          Config
+	protocolVersion string
+	credentials     CredentialResolver
+	client          *proxmoxapi.Client
+	now             func() time.Time
+
+	// turn holds one token. A call owns it while it reads or changes the
+	// guest, so power requests never overlap; pending is guarded by it.
+	turn    chan struct{}
+	pending *pendingPower
+}
+
+// New builds an adapter for the guest that config enrolls.
+func New(config Config, protocolVersion string, credentials CredentialResolver, client *proxmoxapi.Client) (*Adapter, error) {
+	if err := config.validate(); err != nil {
+		return nil, err
+	}
+	if protocolVersion == "" || credentials == nil || client == nil {
+		return nil, errors.New("Proxmox hosting adapter needs a protocol version, a credential resolver, and an API client")
+	}
+	return &Adapter{
+		config: config, protocolVersion: protocolVersion, credentials: credentials,
+		client: client, now: time.Now, turn: make(chan struct{}, 1),
+	}, nil
+}
+
+// Descriptor reports the three capabilities this adapter implements.
+func (a *Adapter) Descriptor() adapter.Descriptor {
+	capability := func(name, schema string, mutating bool) adapter.Capability {
+		return adapter.Capability{
+			Name: name, Version: capabilityVersion, Mutating: mutating,
+			InputSchemaURI:      "urn:gameserver-controller:" + a.protocolVersion + ":hosting:" + schema + "-input",
+			OutputSchemaURI:     "urn:gameserver-controller:" + a.protocolVersion + ":hosting:" + schema + "-output",
+			RequiredPermissions: []string{name},
+		}
+	}
 	return adapter.Descriptor{
-		AdapterID:             "proxmoxhosting",
-		Category:              adapter.CategoryHosting,
-		DisplayName:           "Proxmox Hosting Adapter",
-		ImplementationVersion: "v0.1.0",
-		ProtocolVersions:      []string{"protocol-1.0"},
-		ContractVersions:      []string{"hosting-1.0"},
+		AdapterID: a.config.AdapterID, Category: adapter.CategoryHosting, DisplayName: "Proxmox VE hosting (one enrolled guest)",
+		ImplementationVersion: implementationVersion, ProtocolVersions: []string{a.protocolVersion},
+		ContractVersions:    []string{contractVersion},
+		RequiredPermissions: []string{capabilityInspect, capabilityStart, capabilityStop},
 		Capabilities: []adapter.Capability{
-			{
-				Name:            "hosting.vm.inspect",
-				Version:         "v1",
-				Mutating:        false,
-				InputSchemaURI:  "protocol:///schemas/hosting/vm-inspect.input.json",
-				OutputSchemaURI: "protocol:///schemas/hosting/vm-inspect.output.json",
-			},
-			{
-				Name:            "hosting.vm.start",
-				Version:         "v1",
-				Mutating:        true,
-				InputSchemaURI:  "protocol:///schemas/hosting/vm-start.input.json",
-				OutputSchemaURI: "protocol:///schemas/hosting/vm-start.output.json",
-			},
-			{
-				Name:            "hosting.vm.stop",
-				Version:         "v1",
-				Mutating:        true,
-				InputSchemaURI:  "protocol:///schemas/hosting/vm-stop.input.json",
-				OutputSchemaURI: "protocol:///schemas/hosting/vm-stop.output.json",
-			},
+			capability(capabilityInspect, "instance-inspect", false),
+			capability(capabilityStart, "instance-start", true),
+			capability(capabilityStop, "instance-stop", true),
 		},
+		Constraints: map[string]any{"hosting_provider": "Proxmox VE", "enrolled_guests": 1},
 	}
 }
 
-// Descriptor returns the adapter descriptor (implements adapter.Implementation interface).
-func (p *ProxmoxHosting) Descriptor() adapter.Descriptor {
-	return p.descriptor
+// result is a capability output with the outcome its envelope repeats.
+type result struct {
+	outcome   adapter.Outcome
+	reference *externalRef
+	output    any
 }
 
-// Invoke handles incoming JSON-RPC requests according to the protocol.
-func (p *ProxmoxHosting) Invoke(ctx context.Context, req adapter.InvokeRequest) (adapter.InvokeResponse, error) {
-	switch capName := string(req.Params.Capability); capName {
-	case "hosting.vm.inspect":
-		return p.handleVMInspect(ctx, req)
+// Invoke runs one capability against the enrolled guest.
+func (a *Adapter) Invoke(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
+	if ctx == nil || a == nil {
+		return adapter.InvokeResponse{}, errors.New("Proxmox hosting adapter and invocation context are required")
+	}
+	if !authorizedToken(request.Params.RequestContext.SecretRefs, a.config.APITokenRef) {
+		return adapter.InvokeResponse{}, errors.New("the Proxmox API token reference is not authorized for this invocation")
+	}
+	handler, ok := map[string]func(context.Context) (result, error){
+		capabilityInspect: a.inspect,
+		capabilityStart:   func(ctx context.Context) (result, error) { return a.power(ctx, startAction) },
+		capabilityStop:    func(ctx context.Context) (result, error) { return a.power(ctx, stopAction) },
+	}[request.Params.Capability]
+	if !ok {
+		return adapter.InvokeResponse{}, errors.New("unsupported Proxmox hosting capability")
+	}
+	if err := a.checkTarget(request.Params.Input); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	if err := a.takeTurn(ctx); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	defer func() { <-a.turn }()
+	outcome, err := handler(ctx)
+	if err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	return a.respond(request.ID, outcome)
+}
 
-	case "hosting.vm.start":
-		return p.handleVMStart(ctx, req)
-
-	case "hosting.vm.stop":
-		return p.handleVMStop(ctx, req)
-
-	default:
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("capability not supported: %s", capName),
-		}
+func (a *Adapter) takeTurn(ctx context.Context) error {
+	select {
+	case a.turn <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return errors.New("another call to this Proxmox guest is still running; nothing was sent")
 	}
 }
 
-// NewProxmoxHosting creates a new Proxmox hosting adapter instance.
-func NewProxmoxHosting(client Client) (*ProxmoxHosting, error) {
-	return &ProxmoxHosting{
-		capabilities: make(map[string]adapter.Capability),
-		client:       client,
-	}, nil
+func (a *Adapter) respond(id string, from result) (adapter.InvokeResponse, error) {
+	response := adapter.InvokeResponse{JSONRPC: "2.0", ID: id, Result: adapter.InvokeResult{
+		Outcome: from.outcome, ObservedAt: a.now().UTC(),
+	}}
+	var err error
+	if response.Result.Output, err = json.Marshal(from.output); err != nil {
+		return adapter.InvokeResponse{}, errors.New("could not encode Proxmox hosting result")
+	}
+	if from.reference == nil {
+		return response, nil
+	}
+	if response.Result.ExternalOperationRef, err = json.Marshal(from.reference); err != nil {
+		return adapter.InvokeResponse{}, errors.New("could not encode Proxmox task reference")
+	}
+	return response, nil
 }
 
-// handleVMInspect handles hosting.vm.inspect capability with exact VMID binding.
-func (p *ProxmoxHosting) handleVMInspect(ctx context.Context, req adapter.InvokeRequest) (adapter.InvokeResponse, error) {
-	var inspectReq struct {
-		Type string `json:"type"` // "vmid:XXX" - exact VMID only
-	}
-	if err := json.Unmarshal(req.Params.Input, &inspectReq); err != nil {
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("invalid inspect input: %w", err),
+func authorizedToken(refs []adapter.SecretReference, reference string) bool {
+	for _, ref := range refs {
+		if ref.SecretRef == reference {
+			return true
 		}
 	}
-
-	vmID, err := parseVMIdentifier(inspectReq.Type)
-	if err != nil {
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("invalid vmid in inspect: %w", err),
-		}
-	}
-
-	// Reconcile UPID tasks by re-checking state after each response
-	vmMetadata, err := p.client.GetVM(ctx, vmID)
-	if err != nil {
-		// For inspect capability, return the VM as missing if it doesn't exist (no error)
-		vmMetadata = &VMMetadata{
-			Vmid:     vmID,
-			State:    "missing",
-			CPUCount: 0,
-			MemoryMB: 0,
-		}
-	}
-
-	result := &vmInspectResult{
-		Metadata: *vmMetadata,
-	}
-
-	outputBytes, _ := json.Marshal(result)
-
-	return adapter.InvokeResponse{
-		Result: adapter.InvokeResult{
-			Outcome:    "completed",
-			Output:     outputBytes,
-			ObservedAt: time.Now(),
-		},
-	}, nil
+	return false
 }
 
-// handleVMStart handles hosting.vm.start capability - starts only existing VMs.
-func (p *ProxmoxHosting) handleVMStart(ctx context.Context, req adapter.InvokeRequest) (adapter.InvokeResponse, error) {
-	var startReq struct {
-		Type string `json:"type"` // "vmid:XXX" - exact VMID
+// decodeStrict rejects unknown fields and trailing data, as the input
+// schemas do.
+func decodeStrict(input json.RawMessage, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(input))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
 	}
-	if err := json.Unmarshal(req.Params.Input, &startReq); err != nil {
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("invalid start input: %w", err),
-		}
+	if decoder.More() {
+		return errors.New("trailing data after input")
 	}
-
-	vmID, err := parseVMIdentifier(startReq.Type)
-	if err != nil {
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("invalid vmid in start: %w", err),
-		}
-	}
-
-	// Validate VM exists before attempting start - no implicit creation per protocol 1.0.0
-	_, err = p.client.GetVM(ctx, vmID)
-	if err != nil {
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("failed to validate existing VM: %w", err),
-		}
-	}
-
-	// Wire through client for async start reconciliation
-	err = p.client.StartVM(ctx, vmID)
-	if err != nil {
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("failed to start VM: %w", err),
-		}
-	}
-
-	// Get current time as pointer for JSON marshaling with omitempty
-	now := time.Now()
-
-	result := &vmStartResult{
-		Vmid:      vmID,
-		Outcome:   "completed", // Start completed successfully (sync for first PR)
-		StartedAt: &now,
-	}
-
-	outputBytes, _ := json.Marshal(result)
-
-	return adapter.InvokeResponse{
-		Result: adapter.InvokeResult{
-			Outcome: "completed",
-			Output:  outputBytes,
-		},
-	}, nil
-}
-
-// handleVMStop handles hosting.vm.stop capability with explicit retain decision.
-func (p *ProxmoxHosting) handleVMStop(ctx context.Context, req adapter.InvokeRequest) (adapter.InvokeResponse, error) {
-	var stopReq struct {
-		Type     string `json:"type"`             // "vmid:XXX" - exact VMID
-		Graceful bool   `json:"graceful"`         // graceful shutdown or not
-		Retain   *bool  `json:"retain,omitempty"` // explicit retain, nil means GSC decides per policy
-	}
-	if err := json.Unmarshal(req.Params.Input, &stopReq); err != nil {
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("invalid stop input: %w", err),
-		}
-	}
-
-	vmID, err := parseVMIdentifier(stopReq.Type)
-	if err != nil {
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("invalid vmid in stop: %w", err),
-		}
-	}
-
-	result := &vmStopResult{
-		Vmid:    vmID,
-		Outcome: "accepted", // Initial acceptance for async reconciliation
-	}
-
-	// Apply retain from request or use GSC default (true per protocol 1.0.0)
-	// Note: A missing retain setting defaults to true - GSC owns retention policy
-	// An explicitly false retain must come from GSC authorization, not inferred
-	if stopReq.Retain != nil {
-		result.RetainStatus = *stopReq.Retain
-	} else {
-		result.RetainStatus = true // Default to true - GSC decides retention policy
-	}
-
-	// Wire through client for graceful stop reconciliation (use retain flag)
-	err = p.client.StopVM(ctx, vmID, &result.RetainStatus)
-	if err != nil {
-		return adapter.InvokeResponse{}, &adapter.InvocationError{
-			Cause: fmt.Errorf("failed to stop VM: %w", err),
-		}
-	}
-
-	outputBytes, _ := json.Marshal(result)
-
-	return adapter.InvokeResponse{
-		Result: adapter.InvokeResult{
-			Outcome: "completed", // Stop completed successfully (sync for first PR)
-			Output:  outputBytes,
-		},
-	}, nil
-}
-
-// parseVMIdentifier extracts the VM ID from input format "vmid:XXX".
-func parseVMIdentifier(identifier string) (int, error) {
-	if identifier == "" {
-		return 0, fmt.Errorf("empty vmid")
-	}
-
-	// Only support exact numeric VMID in first PR - no name-based mutation
-	vmID := 0
-	for _, c := range identifier {
-		if c >= '0' && c <= '9' {
-			vmID = vmID*10 + int(c-'0')
-		}
-	}
-
-	if vmID == 0 {
-		return 0, fmt.Errorf("invalid vmid: %q", identifier)
-	}
-
-	return vmID, nil
+	return nil
 }
