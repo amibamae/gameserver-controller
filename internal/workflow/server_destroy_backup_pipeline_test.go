@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"testing"
 	"time"
 
@@ -74,4 +75,84 @@ func runBackupForDestroy(t *testing.T, corrupt bool) serverStartFixture {
 	base := newServerStartFixture(t, true, adapter.OutcomeCompleted, "active")
 	base.store = evidence.durable
 	return base
+}
+
+// A successful last adapter call is not a committed backup. Change one
+// staged byte after validation and require completion to check it again.
+func TestBackupRechecksStagedBytesBeforeCompletion(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	f := newBackupEngineEvidence(t, ctx, false)
+	advanceBackupThroughFinalInspection(t, ctx, f)
+	resolver, err := NewStoredDestroyBackupResolver(f.durable, f.definition.schemas, destroyStoredBackupProfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireUnpublished := func() {
+		t.Helper()
+		server, err := f.durable.GetLogicalServer(startTestEnvID, startTestServerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := resolver.ResolveVerifiedServerBackup(ctx, server.Record, server.Record.StorageProfile, backupEngineID)
+		assertStoredDestroyEvidence(t, got, server.Record, err, "selected operation is not a completed backup of this server and environment")
+	}
+	requireUnpublished()
+	corruptValidatedReadback(t, f)
+	finished, err := f.engine.Run(ctx, backupEngineID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	problem := decodeObject(finished.Record.Error)
+	if finished.Record.Status != protocolstate.OperationFailed || problem["code"] != "core.workflow.postcondition_unmet" ||
+		problem["message"] != "Completed adapter steps did not satisfy the operation's required postconditions." {
+		t.Fatalf("changed staged bytes ended %s: %s", finished.Record.Status, finished.Record.Error)
+	}
+	if _, ok := decodeObject(finished.Record.Result)["operation_data"]; ok {
+		t.Fatal("failed completion published a backup")
+	}
+	requireUnpublished()
+	f.assertBackupCalls(t)
+	f.assertStoppedGeneration(t)
+}
+
+func advanceBackupThroughFinalInspection(t *testing.T, ctx context.Context, f *backupEngineEvidence) {
+	t.Helper()
+	accepted, err := f.durable.GetOperation(backupEngineID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range len(accepted.Record.Steps) + 2 {
+		next, err := f.engine.Advance(ctx, backupEngineID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next.Record.Status != protocolstate.OperationRunning || len(next.Record.Result) != 0 {
+			t.Fatalf("expected an unpublished backup, got %s: %s", next.Record.Status, next.Record.Error)
+		}
+		if allStepsComplete(next.Record) {
+			if err := f.definition.ValidateCompletion(ctx, next.Record); err != nil {
+				t.Fatalf("original completion evidence: %v", err)
+			}
+			return
+		}
+	}
+	t.Fatal("backup did not finish its adapter steps")
+}
+
+func corruptValidatedReadback(t *testing.T, f *backupEngineEvidence) {
+	t.Helper()
+	broker := f.definition.transfers.(*FileServerBackupTransferBroker)
+	path, _, err := broker.streamPaths(backupEngineID, backupDataStepID("readback", "world"), 1, "world")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != backupEngineWorld {
+		t.Fatalf("unexpected staged readback before corruption: %q, %v", data, err)
+	}
+	data[0] ^= 1
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

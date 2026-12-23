@@ -124,13 +124,15 @@ manuals for the host tools it uses.
 
 ## Setup audit log
 
-When run as root, `apply`, `credentials`, `ssh-key`, and `keys` append JSON
-lines to `/var/log/gameserver-controller/setup-audit.jsonl` (directory mode
+When run as root, `apply`, `credentials`, `ssh-key`, `keys`, `approvals`, and
+`recovery` append JSON lines to `/var/log/gameserver-controller/setup-audit.jsonl` (directory mode
 `0750`, file mode `0600`). Each command writes a `start` record before it acts
 and a `finish` record with `succeeded` or `failed` and the error text. Records
 name the subcommand and its action word, the time, and the user ID. They never
-include flag values or secret values. A failure's error text can name a
-configured credential, as the missing-credential refusal does. If the `start` record cannot be written, the command stops before it
+include secret values, and name no flag values except where a failure's error
+text repeats one, such as a mistyped `recovery --step` or `approvals
+--instance`. That text can also name a configured credential, as the
+missing-credential refusal does. If the `start` record cannot be written, the command stops before it
 changes anything. `plan` is read-only and is not recorded.
 
 ```json
@@ -205,8 +207,26 @@ sudo controller-setup keys issue \
 The lifetime is required, ranges from one minute to 90 days, and uses Go
 duration syntax. The command prints the bearer token once as JSON on standard
 output. Protect that output as a secret. The database keeps only the verifier.
-The command has no key-list operation, does not accept token values as
-arguments, and rejects wildcard scopes.
+The command does not accept token values as arguments, and rejects wildcard
+scopes.
+
+List every key, including revoked and expired ones, with the controller stopped:
+
+```sh
+sudo controller-setup keys list \
+  --database /var/lib/gameserver-controller/controller.db
+```
+
+The output is JSON, oldest key first: each key's ID, state (`active`, `expired`
+or `revoked`), actor, audience, scopes, and when and by whom it was created and
+revoked. It never includes a token or its verifier. The command does not change
+the database. It fails if it finds a key it cannot read, so it never skips one
+silently. It does not check the database file itself: in a damaged file, records
+can be missing without an error.
+
+The list commands need the current database schema and refuse an older one.
+Starting the current controller upgrades a database with schema version 2 or
+later, and so does `keys revoke`, even if it does not find the key.
 
 Revoke a key by repeating its exact identifier:
 
@@ -269,6 +289,16 @@ The command prints the approval ID and the exact plan it binds as JSON.
 Compare it with what you meant to approve before you submit the operation.
 For `server.restore`, leave out `--backup-profile`.
 
+List every approval, including bound, revoked and expired ones, in the same way:
+
+```sh
+sudo controller-setup approvals list \
+  --database /var/lib/gameserver-controller/controller.db
+```
+
+A `bound` approval has been claimed by the operation in `bound_operation_id`, and
+only that operation can still use it.
+
 Show an approval, including the operation it is bound to, or revoke it by
 repeating its exact identifier:
 
@@ -282,6 +312,33 @@ sudo controller-setup approvals revoke \
   --approval-id "$APPROVAL_ID" \
   --confirm-approval-id "$APPROVAL_ID"
 ```
+
+## Held provisions
+
+A `server.provision` in `needs_operator` keeps its server lock and its capacity
+slot until an operator decides. Read [Recovering a held
+provision](HELD_PROVISION_RECOVERY.md) first: it says what evidence each hold
+needs. The command is local and root-only, and it runs while the controller is
+stopped:
+
+```sh
+sudo controller-setup recovery show \
+  --database /var/lib/gameserver-controller/controller.db \
+  --operation "$OPERATION_ID"
+sudo controller-setup recovery resume \
+  --database /var/lib/gameserver-controller/controller.db \
+  --operation "$OPERATION_ID" \
+  --step deliver-bootstrap \
+  --operator "Alex Example" \
+  --evidence "Provider log shows this execution on the new VM" \
+  --execution-id "$EXECUTION_ID"
+```
+
+`--step` repeats the held step that `show` printed. Give `--execution-id` only
+for an interrupted `deliver-bootstrap` or `restore-backup`. The command stores
+the decision and prints it. Nothing changes until the controller starts and its
+own read-only check confirms the result. Do not put secrets in `--evidence`:
+it is kept in the state database and never deleted.
 
 A reference profile enables `server.destroy` with `allow_destroy: true` and
 `server.restore` with a `restore` block; see "Reference destroy" and

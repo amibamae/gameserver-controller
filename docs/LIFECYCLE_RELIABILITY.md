@@ -33,7 +33,9 @@ lifecycle implementation and no new adapter.
 | `wake_backup_read_fails_then_rejoin` | The backup read loses its reply; that wake fails with no VM, then a new join wakes | success |
 | `wake_from_spoiled_backup` | The stored backup is corrupt, missing or from another version | safe refusal, no VM, no restore |
 | `wake_from_unknown_backup` | Names a backup that does not exist | safe refusal before acceptance |
+| `wake_create_reply_lost` | The VM create takes effect but its reply is lost; every second round of scenarios also stops the controller while the reply is outstanding, restarts it and resends the wake (the smoke suite does not restart) | success, with exactly one create and one lookup of the VM by its resource key |
 | `wake_restore_reply_lost` | The restore takes effect but its reply is lost | success or safe refusal |
+| `wake_after_destroy_reply_lost` | The approved VM destroy takes effect but its reply is lost, and a returning player joins before the controller knows; every second round of scenarios also stops the controller while the reply is outstanding, restarts it and resends the destroy (the smoke suite does not restart). The player then joins again | the first join gets `core.operation.conflict` and calls no adapter; one destroy, proved by one extra inspection of the VM; then success |
 | `wake_readiness_unproven` | Readiness never passes | safe refusal; the server never becomes ready |
 | `wake_during_dependency_outage` | Refuses the VM create, the restore or the unit start before it takes effect, as during a provider, game server or host outage, the next one in each round of scenarios (the smoke suite the create); ends the outage, then sends a new join | safe refusal held at the refused call; the new join gets `core.operation.conflict` |
 | `wake_controller_killed` | Runs the wake in a separate controller process with every reply slowed by 40 ms, kills that process 0-49 ms after the adapters received one call (the smoke suite 0-9 ms), or as the wake is sent, then restarts and resends the wake. Each round of scenarios takes the next call (the smoke suite the create). The wake must keep its operation | success, or a safe refusal held at the killed call |
@@ -53,7 +55,8 @@ outcome:
 
 Scenarios also fail on `one_operation_per_wake` (a replay or concurrent join
 got a second operation), `no_start_from_bad_evidence` (a refused wake
-created, restored or started anything), `outage_reached` (an outage
+created, restored or started anything, or a join refused during a destroy
+called any adapter), `outage_reached` (an outage
 trial's call was not refused as described below) and `expected_outcome`. A failed trial
 whose state could not be read reports `invariants_not_checked`. A trial is
 classified after its cleanup, so a controller that fails to close fails it.
@@ -100,6 +103,14 @@ On main, a wake held this way stays held across a controller restart, so an
 outage that refuses the create or the restore needs an operator. By the
 code, one that ends before the unit start is repeated would not, but no
 trial ends an outage that early.
+
+In `wake_after_destroy_reply_lost`, two guards refuse the first join: the
+server is not yet destroyed when the wake is planned, and the destroy still
+holds the server lock when it is accepted. The trial fails only if neither
+refuses, so it does not notice the loss of one of them. Its restart closes the
+controller, which records the lost reply first; it is not a crash.
+`TestReferenceControllerRecoversADestroyKilledAfterTheVMIsGone` covers a
+controller killed at the same moment.
 
 ### Pending, not counted
 
@@ -158,11 +169,12 @@ it ends.
 
 Choose one scenario with `GSC_RELIABILITY_SCENARIO`, not with a subtest
 filter in `-run`: the filtered trials count as not attempted. The interrupted
-wake takes its next call every 13 trial indexes, so a run of only
-`wake_interrupted_by_restart` needs at least 66 trials to cover all six, one
-of only `wake_during_dependency_outage` at least 27 for its three refused
-calls, and one of only `wake_controller_killed` at least 170 for its 14 kill
-moments.
+wake takes its next call every 15 trial indexes, so a run of only
+`wake_interrupted_by_restart` needs at least 76 trials to cover all six, one
+of only `wake_create_reply_lost` or `wake_after_destroy_reply_lost` at least
+16 to cover the restart, one of only `wake_during_dependency_outage` at least
+31 for its three refused calls, and one of only `wake_controller_killed` at
+least 196 for its 14 kill moments.
 
 Never rerun only the failed trials to replace their results: a rerun is a new
 run with its own report.

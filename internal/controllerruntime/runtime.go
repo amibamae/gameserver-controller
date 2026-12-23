@@ -182,11 +182,3 @@ func (r *Runtime) Close() error {
 	}
 	return errors.Join(failures...)
 }
-
-// denyResume refuses every resume. Leaving needs_operator requires an
-// authenticated operator approval route, which does not exist yet.
-type denyResume struct{}
-
-func (denyResume) AuthorizeResume(context.Context, string, store.OperationRecord) error {
-	return errors.New("operator resume is not available in this controller build")
-}

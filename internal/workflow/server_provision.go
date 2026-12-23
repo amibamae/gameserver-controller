@@ -97,6 +97,7 @@ type ServerProvisionWorkflow struct {
 	profiles     ServerProvisionProfileResolver
 	backups      ServerProvisionBackupResolver
 	readbacks    *FileServerBackupTransferBroker
+	resumes      OperatorResumeSource
 	assertionTTL time.Duration
 }
 

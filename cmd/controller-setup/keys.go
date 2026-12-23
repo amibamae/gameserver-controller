@@ -52,7 +52,7 @@ type keyIssueOutput struct {
 	ExpiresAt time.Time       `json:"expires_at"`
 }
 
-const keyUsage = "usage: controller-setup keys {issue|revoke} [options]"
+const keyUsage = "usage: controller-setup keys {issue|revoke|list} [options]"
 
 type keyOptions struct {
 	databasePath, actorID, audience, expiresIn, keyID, confirmKeyID string
@@ -100,12 +100,23 @@ func (o keyOptions) issueRequest() (keyadmin.IssueRequest, error) {
 	return keyadmin.IssueRequest{ActorID: o.actorID, Audience: o.audience, Scopes: parsedScopes, Lifetime: lifetime}, nil
 }
 
+func (o keyOptions) issueFlagsSet() bool {
+	return o.actorID != "" || o.audience != "" || o.expiresIn != "" || len(o.scopes) != 0
+}
+
 func (o keyOptions) validateRevocation() error {
-	if o.actorID != "" || o.audience != "" || o.expiresIn != "" || len(o.scopes) != 0 {
+	if o.issueFlagsSet() {
 		return errors.New("revoke does not accept issuance flags")
 	}
 	if o.keyID == "" || o.confirmKeyID != o.keyID {
 		return errors.New("revoke requires --key-id and --confirm-key-id with the exact same identifier")
+	}
+	return nil
+}
+
+func (o keyOptions) validateList() error {
+	if o.keyID != "" || o.confirmKeyID != "" || o.issueFlagsSet() {
+		return errors.New("list accepts only --database")
 	}
 	return nil
 }
@@ -130,6 +141,8 @@ func runKeyCommand(args []string, stdout, stderr io.Writer, isRoot bool, uid int
 		req, err = o.issueRequest()
 	case "revoke":
 		err = o.validateRevocation()
+	case "list":
+		err = o.validateList()
 	default:
 		fmt.Fprintln(stderr, keyUsage)
 		return errors.New("invalid command")
@@ -146,6 +159,9 @@ func runKeyCommand(args []string, stdout, stderr io.Writer, isRoot bool, uid int
 func (o keyOptions) execute(operation string, issueRequest keyadmin.IssueRequest, stdout io.Writer, isRoot bool, uid int) error {
 	if err := requireExistingDatabase(o.databasePath); err != nil {
 		return err
+	}
+	if operation == "list" {
+		return listKeys(o.databasePath, stdout, time.Now())
 	}
 	db, err := store.OpenBolt(filepath.Clean(o.databasePath))
 	if err != nil {

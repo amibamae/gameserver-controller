@@ -119,12 +119,10 @@ func prepareInterruptibleBackup(t *testing.T, c interruptedReferenceController, 
 	return backup, requireReferenceServerState(t, controller, protocolstate.ServerStopped)
 }
 
-// TestReferenceControllerRecoversAnInterruptedDestroy loses the provider's
-// destroy reply after the VM is gone. The restarted controller inspects the
-// exact instance, confirms it destroyed, and completes the operation
-// without a second destroy call.
-func TestReferenceControllerRecoversAnInterruptedDestroy(t *testing.T) {
-	c, controller := openInterruptibleReferenceController(t)
+// prepareApprovedDestroy backs the reference server up, approves its exact
+// destroy and returns the request.
+func prepareApprovedDestroy(t *testing.T, c interruptedReferenceController, controller *Runtime) referenceDocument {
+	t.Helper()
 	backup, stopped := prepareInterruptibleBackup(t, c, controller)
 	manager, err := approval.NewManager(controller.Store)
 	if err != nil {
@@ -133,8 +131,17 @@ func TestReferenceControllerRecoversAnInterruptedDestroy(t *testing.T) {
 	exact := grantReferenceApproval(t, manager, approval.Plan{Action: "server.destroy", ServerID: referenceServer,
 		EnvironmentID: referenceEnvironment, InstanceRef: stopped.InstanceRef, BackupID: backup.OperationID,
 		BackupProfile: referenceStorage, DataGenerationID: stopped.DataGenerationID})
+	return referenceDestroyRequest(backup.OperationID, exact)
+}
+
+// TestReferenceControllerRecoversAnInterruptedDestroy loses the provider's
+// destroy reply after the VM is gone. The restarted controller inspects the
+// exact instance, confirms it destroyed, and completes the operation
+// without a second destroy call.
+func TestReferenceControllerRecoversAnInterruptedDestroy(t *testing.T) {
+	c, controller := openInterruptibleReferenceController(t)
 	interrupted := c.interrupt(t, controller, "hosting.instance.destroy",
-		referenceRequest{"server.destroy", "server.destroy", referenceDestroyRequest(backup.OperationID, exact)})
+		referenceRequest{"server.destroy", "server.destroy", prepareApprovedDestroy(t, c, controller)})
 
 	recovered := c.recover(t, interrupted, "hosting", "hosting.instance.destroy")
 	requireReferenceServerState(t, recovered, protocolstate.ServerDestroyed)
