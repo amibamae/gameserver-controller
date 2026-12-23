@@ -266,7 +266,7 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 
 | Crate | Version | License | Authors | Source | Notes |
 |---|---|---|---|---|---|
-| `ahash` | 0.8.12 | MIT OR Apache-2.0 | Tom Kaitchuck | [source](https://github.com/tkaitchuck/ahash) |  |
+| `ahash` | 0.8.17 | MIT OR Apache-2.0 | Tom Kaitchuck | [source](https://github.com/tkaitchuck/ahash) |  |
 | `aho-corasick` | 1.1.5 | Unlicense OR MIT | Andrew Gallant | [source](https://github.com/BurntSushi/aho-corasick) |  |
 | `allocator-api2` | 0.2.21 | MIT OR Apache-2.0 | Zakarum | [source](https://github.com/zakarumych/allocator-api2) |  |
 | `autocfg` | 1.5.1 | Apache-2.0 OR MIT | Josh Stone | [source](https://github.com/cuviper/autocfg) |  |
@@ -285,20 +285,20 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 | `digest` | 0.11.3 | MIT OR Apache-2.0 | RustCrypto Developers | [source](https://github.com/RustCrypto/traits) |  |
 | `email_address` | 0.2.9 | MIT | Simon Johnston | [source](https://github.com/johnstonskj/rust-email_address) |  |
 | `equivalent` | 1.0.3 | Apache-2.0 OR MIT | see repository | [source](https://github.com/indexmap-rs/equivalent) |  |
-| `fancy-regex` | 0.20.2 | MIT | Raph Levien, Robin Stocker, Keith Hall | [source](https://github.com/fancy-regex/fancy-regex) |  |
+| `fancy-regex` | 0.21.0 | MIT | Raph Levien, Robin Stocker, Keith Hall | [source](https://github.com/fancy-regex/fancy-regex) |  |
 | `fluent-uri` | 0.4.1 | MIT | Scallop Ye | [source](https://github.com/yescallop/fluent-uri-rs) |  |
 | `foldhash` | 0.2.0 | Zlib | Orson Peters | [source](https://github.com/orlp/foldhash) |  |
-| `generic-array` | 0.14.7 | MIT | Bartłomiej Kamiński, Aaron Trent | [source](https://github.com/fizyk20/generic-array) |  |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 | The Rand Project Developers | [source](https://github.com/rust-random/getrandom) |  |
+| `getrandom` | 0.4.4 | MIT OR Apache-2.0 | The Rand Project Developers | [source](https://github.com/rust-random/getrandom) | non-Linux targets only; not built in CI |
 | `hashbrown` | 0.17.1 | MIT OR Apache-2.0 | see repository | [source](https://github.com/rust-lang/hashbrown) |  |
 | `heck` | 0.5.0 | MIT OR Apache-2.0 | see repository | [source](https://github.com/withoutboats/heck) |  |
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 | RustCrypto Developers | [source](https://github.com/RustCrypto/hybrid-array) |  |
 | `itoa` | 1.0.19 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/itoa) |  |
 | `js-sys` | 0.3.107 | MIT OR Apache-2.0 | The wasm-bindgen Developers | [source](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) | non-Linux targets only; not built in CI |
-| `jsonschema` | 0.65.0 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
-| `jsonschema-graph` | 0.65.0 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
-| `jsonschema-regex` | 0.65.0 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
-| `jsonschema-value` | 0.65.0 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
+| `jsonschema` | 0.66.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
+| `jsonschema-graph` | 0.66.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
+| `jsonschema-regex` | 0.66.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
+| `jsonschema-value` | 0.66.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) | no license file in the published crate; license from crate metadata |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 | see repository | [source](https://github.com/rust-lang/libc) |  |
 | `lock_api` | 0.4.14 | MIT OR Apache-2.0 | Amanieu d'Antras | [source](https://github.com/Amanieu/parking_lot) |  |
 | `memchr` | 2.8.3 | Unlicense OR MIT | Andrew Gallant, bluss | [source](https://github.com/BurntSushi/memchr) |  |
@@ -314,10 +314,11 @@ The build uses the Rust toolchain (rustc and cargo, MIT OR Apache-2.0, by the Ru
 | `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 | David Tolnay, Alex Crichton | [source](https://github.com/dtolnay/proc-macro2) |  |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/quote) |  |
 | `r-efi` | 5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | see repository | [source](https://github.com/r-efi/r-efi) | no license file in the published crate; license from crate metadata; non-Linux targets only; not built in CI |
+| `r-efi` | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | see repository | [source](https://github.com/r-efi/r-efi) | no license file in the published crate; license from crate metadata; non-Linux targets only; not built in CI |
 | `redox_syscall` | 0.5.18 | MIT | Jeremy Soller | [source](https://gitlab.redox-os.org/redox-os/syscall) | non-Linux targets only; not built in CI |
 | `ref-cast` | 1.0.27 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/ref-cast) |  |
 | `ref-cast-impl` | 1.0.27 | MIT OR Apache-2.0 | David Tolnay | [source](https://github.com/dtolnay/ref-cast) |  |
-| `referencing` | 0.65.0 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
+| `referencing` | 0.66.1 | MIT | Dmitry Dygalo | [source](https://github.com/Stranger6667/jsonschema) |  |
 | `regex` | 1.13.2 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
 | `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
 | `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | [source](https://github.com/rust-lang/regex) |  |
