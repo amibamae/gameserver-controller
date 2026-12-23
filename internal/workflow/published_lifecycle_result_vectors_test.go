@@ -42,7 +42,15 @@ func loadPublishedLifecycleVector(t *testing.T, name string) publishedLifecycleV
 	t.Helper()
 	var vector publishedLifecycleVector
 	loadPublishedResultVector(t, name, &vector)
-	backup := &vector.Input.Backup
+	nameBackupAsController(t, &vector.Input.Backup)
+	nameRestoreAsController(t, &vector.Input.Restore)
+	return vector
+}
+
+// nameBackupAsController gives a published backup this controller's backup ID
+// and manifest version, and the stopped-runtime step its result check reads.
+func nameBackupAsController(t *testing.T, backup *store.OperationRecord) {
+	t.Helper()
 	backup.Result = startStopR3EditResult(t, backup.Result, func(_, data map[string]any) {
 		manifest := data["manifest"].(map[string]any)
 		data["backup_id"], manifest["backup_id"] = backup.OperationID, backup.OperationID
@@ -53,13 +61,17 @@ func loadPublishedLifecycleVector(t *testing.T, name string) publishedLifecycleV
 		Input:  json.RawMessage(`{"unit_ref":` + backupStoppedUnit + `}`),
 		Output: json.RawMessage(`{"unit_ref":` + backupStoppedUnit + `,"state":"stopped","observed_at":"2026-11-06T07:11:00Z"}`),
 	}}
-	restore := &vector.Input.Restore
+}
+
+// nameRestoreAsController gives a published restore the data generation this
+// controller derives, unless the vector did not rotate it.
+func nameRestoreAsController(t *testing.T, restore *store.OperationRecord) {
+	t.Helper()
 	restore.Result = startStopR3EditResult(t, restore.Result, func(_, data map[string]any) {
 		if data["data_generation_id"] == publishedRestoredGeneration {
 			data["data_generation_id"] = restoreDataGeneration(restore.OperationID)
 		}
 	})
-	return vector
 }
 
 // publishedResultServer is the stored server an operation of the vector acts
