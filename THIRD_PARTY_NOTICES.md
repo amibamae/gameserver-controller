@@ -63,11 +63,11 @@ transfer manager, credential provider, and event-stream modules.
 
 ### Direct Dependencies (from go.mod)
 
-- Modules and versions: `github.com/aws/aws-sdk-go-v2 v1.49.1`,
-  `github.com/aws/aws-sdk-go-v2/credentials v1.21.11`,
-  `github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.23.38`,
-  `github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1`, and
-  `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30` (indirect), pinned in
+- Modules and versions: `github.com/aws/aws-sdk-go-v2 v1.51.1`,
+  `github.com/aws/aws-sdk-go-v2/credentials v1.22.2`,
+  `github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.23.41`,
+  `github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2`, and
+  `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.1` (indirect), pinned in
   [go.mod](go.mod)
 
 ### Transitive Dependencies
@@ -76,14 +76,14 @@ These AWS SDK modules are linked into the builds (`go list -deps ./...`). Other
 modules in the module graph, such as `config`, `service/sso`, `service/ssooidc`
 and `service/sts`, are not linked into any package and are not shipped.
 
-- `github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.16`
-- `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.16`
-- `github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.16`
-- `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28`
-- `github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.17`
-- `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.16`
-- `github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.16`
-- `github.com/aws/smithy-go v1.29.0`
+- `github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.19`
+- `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.19`
+- `github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.19`
+- `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.31`
+- `github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.20`
+- `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.19`
+- `github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.1`
+- `github.com/aws/smithy-go v1.31.2`
 
 All AWS SDK for Go v2 components are licensed under **Apache License 2.0**.
 
