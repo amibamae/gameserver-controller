@@ -436,7 +436,7 @@ func (w *ServerProvisionWorkflow) handleLifecycleValidating(next store.LogicalSe
 		return next, true, nil
 	}
 	if operation.Status == protocolstate.OperationSucceeded {
-		if !hasValidProvisionResult(operation.Result, operation.Target, next.InstanceRef, w.schemas) {
+		if !hasValidProvisionResult(operation.Result, operation.Target, next.InstanceRef, w.schemas, time.Now().UTC()) {
 			return store.LogicalServer{}, false, errors.New("terminal server.provision result lacks exact instance and readiness evidence")
 		}
 		next.LifecycleState = protocolstate.ServerReady

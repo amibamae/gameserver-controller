@@ -1397,7 +1397,7 @@ func (w *ServerRestoreWorkflow) projectRestoreProgress(operation store.Operation
 	if operation.Status != protocolstate.OperationSucceeded {
 		return current, false, nil
 	}
-	if !hasValidRestoreResult(operation, current, w.schemas) {
+	if !hasValidRestoreResult(operation, current, w.schemas, time.Now().UTC()) {
 		return store.LogicalServer{}, false, errors.New("terminal server.restore result does not match exact target and data generation")
 	}
 	next.LifecycleState, next.DesiredState = protocolstate.ServerStopped, "stopped"
@@ -1468,7 +1468,7 @@ func restoreBackupID(operation store.OperationRecord) string {
 	return parameters.BackupID
 }
 
-func hasValidRestoreResult(operation store.OperationRecord, server store.LogicalServer, schemas schemaRuntime) bool {
+func hasValidRestoreResult(operation store.OperationRecord, server store.LogicalServer, schemas schemaRuntime, at time.Time) bool {
 	parameters, err := restoreRequest(operation, schemas.ProtocolVersion())
 	if err != nil {
 		return false
@@ -1491,7 +1491,7 @@ func hasValidRestoreResult(operation store.OperationRecord, server store.Logical
 		return false
 	}
 	if parameters.StartAfterRestore {
-		if !restoreResultReadinessBound(data, schemas) {
+		if data.Final != string(protocolstate.ServerReady) || !resultReadinessBound(data.Assertion, serverReadinessSubject(server), schemas, at) {
 			return false
 		}
 	} else if data.Final != string(protocolstate.ServerStopped) {
@@ -1515,13 +1515,6 @@ func restoreResultBindsOperation(data restoreResultData, operation store.Operati
 
 func restoreResultManifestBound(data restoreResultData, server store.LogicalServer) bool {
 	return equalJSON(data.Instance, server.InstanceRef)
-}
-
-func restoreResultReadinessBound(data restoreResultData, schemas schemaRuntime) bool {
-	if data.Final != string(protocolstate.ServerReady) || !isObject(data.Assertion) {
-		return false
-	}
-	return schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":lifecycle:readiness-assertion", data.Assertion) == nil
 }
 
 var _ Definition = (*ServerRestoreWorkflow)(nil)

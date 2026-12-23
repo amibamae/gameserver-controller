@@ -104,26 +104,12 @@ func (w *ServerStartWorkflow) projectStartFromValidating(next store.LogicalServe
 
 func hasValidStartResult(raw json.RawMessage, target store.OperationTarget, instanceRef json.RawMessage, schemas schemaRuntime, at time.Time) bool {
 	var result lifecycleResultDocument
-	if json.Unmarshal(raw, &result) != nil || !resultNamesTarget(result, "server.start", protocolstate.ServerReady, target) ||
-		!isObject(result.OperationData.Assertion) {
+	if json.Unmarshal(raw, &result) != nil || !resultNamesTarget(result, "server.start", protocolstate.ServerReady, target) {
 		return false
 	}
 	if !resultBindsInstance(result.OperationData.InstanceRef, target.InstanceRef, instanceRef) {
 		return false
 	}
-	if schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":lifecycle:readiness-assertion", result.OperationData.Assertion) != nil {
-		return false
-	}
-	var assertion readinessAssertion
-	if json.Unmarshal(result.OperationData.Assertion, &assertion) != nil ||
-		assertion.ServerID != target.ServerID || assertion.EnvironmentID != target.EnvironmentID {
-		return false
-	}
-	return equalJSON(assertion.InstanceRef, instanceRef) && startReadinessIsCurrent(assertion, at)
-}
-
-func startReadinessIsCurrent(assertion readinessAssertion, at time.Time) bool {
-	observed, observedErr := time.Parse(time.RFC3339Nano, assertion.ObservedAt)
-	expires, expiresErr := time.Parse(time.RFC3339Nano, assertion.ExpiresAt)
-	return observedErr == nil && expiresErr == nil && !observed.After(at) && expires.After(at)
+	subject := readinessSubject{serverID: target.ServerID, environmentID: target.EnvironmentID, instanceRef: instanceRef}
+	return resultReadinessBound(result.OperationData.Assertion, subject, schemas, at)
 }

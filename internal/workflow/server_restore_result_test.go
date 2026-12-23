@@ -3,6 +3,7 @@ package workflow
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 // These tests call hasValidRestoreResult directly on a synthetic operation
@@ -69,7 +70,7 @@ func TestHasValidRestoreResult(t *testing.T) {
 		fixture := newRestoreR3Fixture(t, restoreR3Replace)
 		result := restoreR3RestoreResultBase(t, fixture)
 		fixture.operation.Result = result
-		if !hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if !hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to return true for a schema-valid, fully bound result")
 		}
 		// sanity: the fixture's result must pass the schema itself
@@ -98,7 +99,7 @@ func TestHasValidRestoreResult(t *testing.T) {
 			t.Fatalf("patched result is not schema-valid: %v", err)
 		}
 		fixture.operation.Result = patched
-		if !hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if !hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to return true for a start-after-restore result with a valid readiness assertion")
 		}
 	})
@@ -108,7 +109,7 @@ func TestHasValidRestoreResult(t *testing.T) {
 		result := restoreR3RestoreResultBase(t, fixture)
 		result = restoreR3Patch(t, result, "server.backup", "operation_type")
 		fixture.operation.Result = result
-		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to reject a result whose operation_type is not server.restore")
 		}
 	})
@@ -118,7 +119,7 @@ func TestHasValidRestoreResult(t *testing.T) {
 		result := restoreR3RestoreResultBase(t, fixture)
 		result = restoreR3Patch(t, result, "backup-other", "operation_data", "backup_id")
 		fixture.operation.Result = result
-		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to reject a result whose backup_id does not match the request")
 		}
 	})
@@ -128,7 +129,7 @@ func TestHasValidRestoreResult(t *testing.T) {
 		result := restoreR3RestoreResultBase(t, fixture)
 		result = restoreR3Patch(t, result, json.RawMessage(restoreR3OtherInstance), "operation_data", "target_instance_ref")
 		fixture.operation.Result = result
-		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to reject a result whose target instance differs from the managed instance")
 		}
 	})
@@ -138,7 +139,7 @@ func TestHasValidRestoreResult(t *testing.T) {
 		result := restoreR3RestoreResultBase(t, fixture)
 		result = restoreR3Patch(t, result, "restore-wrong", "operation_data", "data_generation_id")
 		fixture.operation.Result = result
-		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to reject a result whose data_generation_id does not match the operation")
 		}
 	})
@@ -148,7 +149,7 @@ func TestHasValidRestoreResult(t *testing.T) {
 		result := restoreR3RestoreResultBase(t, fixture)
 		result = restoreR3Patch(t, result, false, "operation_data", "restore_verified")
 		fixture.operation.Result = result
-		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to reject a result that is not restore_verified")
 		}
 	})
@@ -169,7 +170,7 @@ func TestHasValidRestoreResult(t *testing.T) {
 		result := restoreR3RestoreResultBase(t, fixture)
 		result = restoreR3Patch(t, result, json.RawMessage(assertion), "operation_data", "readiness_assertion")
 		fixture.operation.Result = result
-		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to reject a start-after-restore result whose final state is not ready")
 		}
 	})
@@ -181,7 +182,7 @@ func TestHasValidRestoreResult(t *testing.T) {
 		result = restoreR3Patch(t, result, "ready", "operation_data", "final_lifecycle_state")
 		// No readiness_assertion injected.
 		fixture.operation.Result = result
-		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to reject a start-after-restore result that lacks a readiness assertion")
 		}
 	})
@@ -191,7 +192,7 @@ func TestHasValidRestoreResult(t *testing.T) {
 		result := restoreR3RestoreResultBase(t, fixture)
 		result = restoreR3Patch(t, result, "ready", "operation_data", "final_lifecycle_state")
 		fixture.operation.Result = result
-		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to reject a non-start-after-restore result whose final state is not stopped")
 		}
 	})
@@ -203,7 +204,7 @@ func TestHasValidRestoreResultMalformed(t *testing.T) {
 	t.Run("malformed json", func(t *testing.T) {
 		fixture := newRestoreR3Fixture(t, restoreR3Replace)
 		fixture.operation.Result = json.RawMessage(`{"operation_type":`)
-		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to reject a malformed result JSON")
 		}
 	})
@@ -213,7 +214,7 @@ func TestHasValidRestoreResultMalformed(t *testing.T) {
 		fixture.operation.RequestSnapshot.Parameters = json.RawMessage(`{"backup_id":`)
 		result := restoreR3RestoreResultBase(t, fixture)
 		fixture.operation.Result = result
-		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas) {
+		if hasValidRestoreResult(fixture.operation, fixture.servers.record.Record, fixture.workflow.schemas, time.Now().UTC()) {
 			t.Fatal("expected hasValidRestoreResult to reject a result when the request snapshot cannot be parsed")
 		}
 	})

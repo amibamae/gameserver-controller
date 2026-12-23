@@ -3,6 +3,7 @@ package workflow
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -38,6 +39,11 @@ func TestBackupResultBindsManifestAndReadiness(t *testing.T) {
 		{name: "readiness for another server", section: "readiness", field: "server_id", value: "other"},
 		{name: "readiness for another environment", section: "readiness", field: "environment_id", value: "testing"},
 		{name: "readiness for another instance", section: "readiness", field: "instance_ref", value: map[string]any{"external_id": "other"}},
+		{name: "readiness from the future", section: "readiness", field: "observed_at", value: time.Now().UTC().Add(time.Hour).Format(time.RFC3339Nano)},
+		{name: "expired readiness", section: "readiness", field: "expires_at", value: time.Now().UTC().Add(-time.Millisecond).Format(time.RFC3339Nano)},
+		{name: "unreadable observation time", section: "readiness", field: "observed_at", value: "yesterday"},
+		{name: "unreadable expiry time", section: "readiness", field: "expires_at", value: "tomorrow"},
+		{name: "non-object readiness", section: "data", field: "readiness_assertion", value: "ready"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,7 +63,9 @@ func TestBackupResultBindsManifestAndReadiness(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := hasValidBackupResult(raw, operation, server, schemas, protocolstate.ServerReady); got != tt.want {
+			completed := operation
+			completed.Result = raw
+			if got := hasValidBackupResult(completed, server, schemas, protocolstate.ServerReady, time.Now().UTC()); got != tt.want {
 				t.Fatalf("hasValidBackupResult = %v, want %v", got, tt.want)
 			}
 		})
