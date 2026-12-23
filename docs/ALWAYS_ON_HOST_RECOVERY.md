@@ -69,23 +69,30 @@ controller state-verify --snapshot /path/to/copy/controller.snapshot
 
 This compares the checksum, then checks the page structure, the operations and
 their lock and idempotency indexes. It does not decode the other records, such
-as server definitions, capacity reservations and API keys. Use a controller build
-with the snapshot's database schema: `state-verify` in any other build refuses
-it, although a newer controller may upgrade the database when it starts.
+as server definitions, capacity reservations and API keys, or compare the
+manifest's time, controller revision and configuration checksum with anything.
+Use a controller build with the snapshot's database schema: `state-verify` in any
+other build refuses it, although a newer controller may upgrade the database when
+it starts.
 
 Limits:
 
 - The manifest detects damage, not tampering: someone who can change both files
   can make them match. Protect the copies like the database itself. They hold
   operation history, server definitions and approvals.
+- Some damage to the original database can go unnoticed, and the snapshot copies
+  it. If the newest of bbolt's two header pages is damaged, the older one is
+  used and the last change is missing. Damage to a small group of records, such
+  as API keys, can hide some of them without an error.
 - The snapshot has no provider credentials, idempotency keys or configuration
   file. Keep those separately in the recovery kit. It does hold the records that
   verify API keys, but not the keys themselves.
 - Restoring a snapshot also restores its security state. An API key or approval
   revoked after the snapshot works again until it expires, and an approval used
-  after it counts as unused. No command lists keys or approvals, and the setup
-  audit log does not name them. Keep an off-host list of the ID and expiry of
-  each one you issue or revoke, and take a new snapshot after every revocation.
+  after it counts as unused. `controller-setup keys list` and `approvals list`
+  show what the restored database holds, but not what was revoked or used after
+  the snapshot. Keep an off-host list of the ID of each key you revoke, and take
+  a new snapshot after every revocation.
   [Step 3 of the restore](#restore-and-cut-over-manually) uses that list.
 - Later changes are missing from the snapshot. An operation that has finished
   since can look unfinished and resume, and a newer VM or capacity reservation
@@ -221,15 +228,18 @@ activation. A syntax check or staged install is not a recovery test.
    and modes. Restore private proxy/lobby secrets separately. For a first install,
    skip restoring state.
 3. Restore the reviewed firewall and forwarding settings before opening ingress.
-   Smoke-test lobby and proxy privately. Before starting the controller, use
-   [Controller setup](CONTROLLER_SETUP.md) to revoke again every API key revoked
-   after the snapshot, and to revoke every approval on your list that has not
-   expired. One issued after the snapshot is reported as not found, which is
-   expected. If your list may be incomplete, keep `server.destroy` and
-   `server.restore` disabled in the server profile until 24 hours after the
-   snapshot, when every approval in it has expired. Let only trusted clients
-   reach the management API until every key in it has expired, at most 90 days
-   after the snapshot. Inspect recovered controller state and compare instance
+   Smoke-test lobby and proxy privately. Before starting the controller, run
+   `keys list` and `approvals list` from [Controller setup](CONTROLLER_SETUP.md)
+   on the restored database. Then:
+   - Revoke every approval shown as `active` or `bound`. It may have been used
+     or revoked after the snapshot. Grant a new one when you need it.
+   - Revoke every key that was revoked after the snapshot. If your list of
+     revoked keys may be incomplete, revoke every `active` key and issue new
+     ones.
+   - Run both lists again and check the result. If a list fails, do not start the
+     controller.
+
+   Inspect recovered controller state and compare instance
    identities and outstanding operations to current provider evidence before
    accepting work. Starting GSC can resume persisted operations: validate
    startup against staging or non-mutating access first, and stop if the backup

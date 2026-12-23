@@ -211,6 +211,9 @@ func readStateSnapshotManifest(path string) (stateSnapshotManifest, error) {
 	if err := decoder.Decode(&manifest); err != nil {
 		return stateSnapshotManifest{}, fmt.Errorf("decode state snapshot manifest: %w", err)
 	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return stateSnapshotManifest{}, errors.New("state snapshot manifest has data after its end")
+	}
 	if manifest.Format != stateSnapshotFormat {
 		return stateSnapshotManifest{}, fmt.Errorf("unsupported state snapshot format %q", manifest.Format)
 	}

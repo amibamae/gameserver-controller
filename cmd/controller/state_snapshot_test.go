@@ -231,6 +231,7 @@ func TestStateVerifyDetectsChanges(t *testing.T) {
 		{"oversized manifest", func(t *testing.T, path string) {
 			editManifest(t, path, "{", "{"+strings.Repeat(" ", maxStateSnapshotManifest))
 		}, "decode state snapshot manifest: unexpected EOF"},
+		{"text after the manifest", func(t *testing.T, path string) { editManifest(t, path, "\n}\n", "\n}\n{}") }, "state snapshot manifest has data after its end"},
 		{"unknown field", func(t *testing.T, path string) { editManifest(t, path, `"format"`, `"extra": 1, "format"`) }, `decode state snapshot manifest: json: unknown field "extra"`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
