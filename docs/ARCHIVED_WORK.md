@@ -4,7 +4,7 @@
 
 ## Archive index
 
-Batch [`archive/batch-2026-12-22-01`](https://github.com/amibamae/gameserver-controller/commit/d6f64b4858f6048185142a5eccd05d83d556e977) preserves the four original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/d6f64b4858f6048185142a5eccd05d83d556e977/ARCHIVE.md). The remote branches still exist; retiring them needs separate authorization.
+Batch [`archive/batch-2026-12-22-01`](https://github.com/amibamae/gameserver-controller/commit/d6f64b4858f6048185142a5eccd05d83d556e977) preserves the four original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/d6f64b4858f6048185142a5eccd05d83d556e977/ARCHIVE.md). The four remote branches were removed on 2026-12-22 with the owner's authorization, after the tag was verified to preserve every tip.
 
 | Original branch | Preserved tip | Disposition and follow-up |
 | --- | --- | --- |
