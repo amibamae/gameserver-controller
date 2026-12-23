@@ -1,6 +1,8 @@
 # Agent handoff
 
-Written 2026-11-11, last updated 2026-11-15. It is for another AI agent (Claude, ChatGPT Codex or another) or a human taking over when the previous session can't continue. It reflects the state at the time of writing, so check `git log`, open PRs and remote branches before acting. The repository is `amibamae/gameserver-controller` (Go, draft protocol `0.21.0-draft`).
+Written 2026-11-11, last updated 2026-11-15. It is for another AI agent (Claude, ChatGPT Codex or another) or a human taking over when the previous session can't continue. It reflects the state at the time of writing, so check `git log`, open PRs and remote branches before acting. The repository is `amibamae/gameserver-controller` (Go). The protocol version is in [protocol/README.md](../protocol/README.md).
+
+Statements about the runtime were corrected on 2026-12-22. For current evidence use the [conformance evidence map](CONFORMANCE_EVIDENCE.md), and for priorities use [CLAUDE.md](../CLAUDE.md) and the [roadmap](ROADMAP.md). The dated sections below are history.
 
 Read [CLAUDE.md](../CLAUDE.md) first. Its rules are standing requirements from the project owner and apply to every agent, whatever tool runs it. [AGENTS.md](../AGENTS.md) points here for tools that read that file instead.
 
@@ -26,17 +28,15 @@ reference outcomes. A pass for a fixture alone leaves controller behavior unknow
 | HTTP submission, ambiguous acceptance, scope changes | `internal/managementapi/servers_test.go` — `TestSubmitDecisionsMatchThePublishedVector`; `internal/managementapi/acceptance_recovery_test.go` — `TestLostDefineResponseReplaysWithoutNewOperation`, `TestLostDefineResponseDoesNotBypassRevokedScope` | HTTP handler and durable acceptance |
 | Retained key after define record expiry | `internal/managementapi/operation_expiry_test.go` — `TestDefineRetryAfterOperationExpiry` | Reopen temporary bbolt store after simulated retention; two identical POST retries return 409 `core.operation.idempotency_key_expired`, no Location, no recoverable operation |
 
-**Next gap:** exercise a retained key through `POST /v1/servers/{server_id}/operations`
-with a supported test workflow, including inaccessible-target and unsupported-workflow precedence.
-`TestManagementSubmitExpiredKey` in `cmd/protocol-check/management_submit_conformance_test.go`
-exercises a reference evaluator for both routes. The published submit-decision JSON
-still lacks those expired-key cases.
+The gap this review named next, a retained key on
+`POST /v1/servers/{server_id}/operations`, is closed by `TestSubmitRetryAfterOperationExpiry`
+(`internal/managementapi/submit_expiry_test.go`) and, after a controller restart, by
+`TestPerServerManagementSubmitRefusesExpiredOperationAfterRestart`
+(`internal/controllerruntime/runtime_management_submit_test.go`).
 
-Runtime registration in `internal/controllerruntime/runtime_build.go` includes
-only define. Composed provision, start, stop, backup, restore and destroy remain
-unproven. Controller evidence for other requirements or fixture cases outside
-the mappings above is unknown in this review, including cross-version recovery,
-full event/client behavior, and end-to-end privacy. The supervised reference-stack
+This table covers one review at `967b8d3`. Since then all seven standard operations run
+through one normally built controller with scripted adapters
+(`TestManagementRunsTheSevenStandardOperations`). The supervised reference-stack
 backup and independent artifact readback still require an isolated deployment.
 
 ## Code health requirement (applies to all new and changed code)
@@ -55,9 +55,11 @@ The owner requires this for all work. The full text is in CLAUDE.md, "Code healt
 
 If the repowise tools aren't available, you can measure complexity with a cyclomatic-complexity tool such as `gocyclo`. Don't add any tool to the repository or CI without a `THIRD_PARTY_NOTICES.md` entry whose license you have checked at its source.
 
-## Current work: raising code health (resume here)
+## Raising code health (history, 2026-11-14)
 
-**Priority (2026-11-14).** Raise code health across the repository before starting roadmap features. Keep the existing target of 7–8 for the repository average and report scores for each changed file. Use the hosted index to rank candidates and the same local analyzer on base and branch to measure patches. The hosted index was last observed at `354ee6a`, before the backup merge.
+**Superseded.** The delivery priorities in [CLAUDE.md](../CLAUDE.md) replaced this one: code health applies to code you add or change, and debt that blocks delivery comes first.
+
+**Priority at the time.** Raise code health across the repository before starting roadmap features. Keep the existing target of 7–8 for the repository average and report scores for each changed file. Use the hosted index to rank candidates and the same local analyzer on base and branch to measure patches. The hosted index was last observed at `354ee6a`, before the backup merge.
 
 - Backup #258 merged at `c839fd1` after green CI. It cleared all 22 changed-function findings. Local Repowise moved `server_backup.go` from 5.37 to 10.00, and every changed production file scored at least 8.04.
 - The next health patch separates Vultr request identity and provider checks from the pilot provisioner. It lives on `codex/refactor-pilot-vultr-request` in `/private/tmp/gsc-pilot-vultr-health`. A characterization test pins the resource label and validation order. Local scores for the initial patch are 7.60 for `provisioner.go`, 9.23 for the provider checks and 10.00 for request preparation.
@@ -176,7 +178,7 @@ Claude's earlier backup, destroy, supervised-pilot and controller-setup agents w
 
 ## Where things stand
 
-- **`main`:** check `git log`. Everything below is merged. For the code-health work, #179–#252, see "Current work" above.
+- **`main`:** check `git log`. Everything below is merged. For the code-health work, #179–#252, see "Raising code health" above.
 
 ### Operator quick reference: start / stop / save / drain (docs, 2026-11-15) — **merged as PR #271**
 
@@ -202,8 +204,8 @@ Operator-facing quick reference so a server operator can start, stop, save, or d
 
 ## What exists and what does not
 
-- `controller serve` builds the runtime from config: schema registry, bbolt store, adapter registry (Wasabi and process adapters from config), credential resolver (systemd credentials), workflow engine, and startup recovery. **Only `server.define` is registered.** The other lifecycle workflows exist and are fake-tested in `internal/workflow` but need hosting, execution and game adapters that are not built.
-- The management API serves define, list and get servers, operation submit and get, and capabilities; cancel and events return 501. Only `server.define` runs; other types get 422 `core.operation.unsupported_type`. Servers defined through the API have no network profile (profiles come from config), so their later operations get 422 `core.network.capability_missing` until profiles can be attached to API-defined servers. A held `server.provision` is resumed only from a decision that an operator recorded locally with `controller-setup recovery` ([HELD_PROVISION_RECOVERY.md](HELD_PROVISION_RECOVERY.md)); no other operation type can be resumed, and there is no API route for it.
+- `controller serve` builds the runtime from config: schema registry, bbolt store, adapter registry (Wasabi and process adapters from config), credential resolver (systemd credentials), workflow engine, and startup recovery. `server.define` works for every server. Provision, start and stop need a [reference profile](CONFIGURATION.md) for the server; backup needs the profile's `backup` block. Restore needs that block and a `restore` block, destroy needs it and `allow_destroy: true`, and both need a stored approval. These six are proven only with scripted adapters: no built-in adapter creates a VM, runs units or manages a game (the built-in Vultr adapter is read-only).
+- The management API serves define, list and get servers, operation submit and get, and capabilities; cancel and events return 501. An operation type that is not enabled for the server gets 422 `core.operation.unsupported_type`. Profiles come from config, so a server defined only through the API gets that answer for every later operation. A held `server.provision` is resumed only from a decision that an operator recorded locally with `controller-setup recovery` ([HELD_PROVISION_RECOVERY.md](HELD_PROVISION_RECOVERY.md)); no other operation type can be resumed, and there is no API route for it.
 - Velocity and Cloudflare are registered from config (`implementation: velocity` / `cloudflare`); the runtime also reports servers whose network profile needs a missing capability. No workflow calls them yet, and the scaling policy is not scheduled.
 - Nothing has run against live Wasabi, Cloudflare, Vultr or a real Velocity proxy.
 - `docs/ROADMAP.md` is the source of truth for status; `docs/ARCHITECTURE.md` and `docs/CONFIGURATION.md` describe the runtime and config.
