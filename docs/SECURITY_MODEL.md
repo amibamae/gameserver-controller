@@ -140,9 +140,9 @@ accepted, and an operation already running cannot be held or finished. If the
 trail itself is damaged, such an operation stays open and keeps its server
 locked, even if its provider calls took effect, until the database is
 repaired. A provider failure that cannot be saved leaves its step marked as
-running. The controller then checks the real outcome first, and sends the call
-again only if that check says it is safe and the attempt limit allows it. There
-is no repair command yet.
+running. The controller then checks the real outcome where it can, and sends a
+call that changes something again only if that check says it is safe and the
+attempt limit allows it. There is no repair command yet.
 
 The controller has no call that changes or deletes an event, and keeps every
 event. The database is readable only by the controller's account, but the
