@@ -235,7 +235,7 @@ activation. A syntax check or staged install is not a recovery test.
    database. Then:
    - Revoke every approval shown as `active` or `bound`. It may have been used
      or revoked after the snapshot. An unfinished destroy or restore that still
-     needs its approval then stops in `needs_operator` and keeps its server
+     needs its approval can then stop in `needs_operator` and keep its server
      locked. A new approval works only for a new request, and no command can
      resume those two operations yet. Before you revoke, note each
      `bound_operation_id` and check at the provider what that operation did.
