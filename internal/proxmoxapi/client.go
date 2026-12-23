@@ -5,8 +5,9 @@
 // rebooting a guest, and reading or waiting for the asynchronous task (UPID)
 // that each of those mutations returns.
 //
-// Status: library only. No adapter, configuration or runtime registration
-// uses this package yet; Proxmox remains an optional, planned hosting target
+// Status: library only. The staging attachment check and the unregistered
+// internal/proxmoxhosting adapter use it. No configuration or runtime
+// registration selects it; Proxmox remains an optional, planned hosting target
 // (see docs/ROADMAP.md). The client authenticates with a Proxmox API token,
 // does not store credentials, never retries a mutation and never follows
 // redirects. It deliberately offers no hard stop or destroy call: those need
