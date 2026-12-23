@@ -139,7 +139,10 @@ event cannot be written, the change is refused: a new operation is not
 accepted, and an operation already running cannot be held or finished. If the
 trail itself is damaged, such an operation stays open and keeps its server
 locked, even if its provider calls took effect, until the database is
-repaired. There is no repair command yet.
+repaired. A provider failure that cannot be saved leaves its step marked as
+running. The controller then checks the real outcome first, and sends the call
+again only if that check says it is safe and the attempt limit allows it. There
+is no repair command yet.
 
 The controller has no call that changes or deletes an event, and keeps every
 event. The database is readable only by the controller's account, but the
@@ -149,9 +152,12 @@ An older controller version writes no events. Operations it accepted have no
 `operation.accepted` event, and changes it made after a rollback are missing
 without a gap in the sequence numbers.
 
-Not recorded yet: refused requests, the approval an operation used, the
-operator who resumed a held operation, retries and step attempts. Operation
-results still return an empty `audit_event_ids`, and no command or API route
+Not in this trail yet: refused requests, the approval an operation used,
+retries and step attempts. An `operation.resumed` event does not name the
+operator. That decision, with the operator and the evidence, is a separate
+record in the same database; see [Held
+provisions](CONTROLLER_SETUP.md#held-provisions). Operation results still
+return an empty `audit_event_ids`, and no command or API route
 shows the trail. `controller-setup` keeps its own log
 of setup commands; see [Setup audit log](CONTROLLER_SETUP.md#setup-audit-log).
 
