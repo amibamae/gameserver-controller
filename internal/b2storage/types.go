@@ -142,35 +142,40 @@ type listObjectEntry struct {
 }
 
 // objectTarget specifies an object without version control. It holds adapter,
-// profile, environment identifiers, container name, and key path.
+// profile, environment identifiers, bucket name, and key path.
 type objectTarget struct {
-	adapter_id         string
-	storage_profile_id string
-	environment_id     string
-	container          string
-	key                string
-	objectVersionID    *string
+	AdapterID        string  `json:"adapter_id"`
+	StorageProfileID string  `json:"storage_profile_id"`
+	EnvironmentID    string  `json:"environment_id"`
+	BucketName       string  `json:"bucket"`
+	KeyPath          string  `json:"key"`
+	ObjectVersionID  *string `json:"object_version_id,omitempty"`
 }
 
 // Target returns the adapter-target-compatible structure for serialization.
 func (t objectTarget) Target() map[string]string {
 	return map[string]string{
-		"adapter_id":         t.adapter_id,
-		"storage_profile_id": t.storage_profile_id,
-		"environment_id":     t.environment_id,
-		"container":          t.container,
-		"key":                t.key,
+		"adapter_id":         t.AdapterID,
+		"storage_profile_id": t.StorageProfileID,
+		"environment_id":     t.EnvironmentID,
+		"bucket":             t.BucketName,
+		"key":                "latest", // Use literal for default behavior
 	}
 }
 
-// Container returns the container (bucket) name.
-func (t objectTarget) Container() string { return t.container }
+// Bucket returns the bucket name.
+func (t objectTarget) Bucket() string { return t.BucketName }
 
-// Key returns the object key.
-func (t objectTarget) Key() string { return t.key }
+// Key returns the object key as a string, defaulting to "latest" if empty.
+func (t objectTarget) Key() string {
+	if t.KeyPath == "" {
+		return "latest"
+	}
+	return t.KeyPath
+}
 
 // VersionID returns the optional version ID.
-func (t objectTarget) VersionID() *string { return t.objectVersionID }
+func (t objectTarget) VersionID() *string { return t.ObjectVersionID }
 
 // objectReference specifies an object including version control. It holds
 // adapter, profile, environment identifiers, container name, key path, and
@@ -198,16 +203,16 @@ func (r *objectReference) MarshalJSON() ([]byte, error) {
 // Reference returns the adapter-reference-compatible structure for serialization.
 func (r objectReference) Reference() map[string]string {
 	return map[string]string{
-		"adapter_id":         r.objectTarget.adapter_id,
-		"storage_profile_id": r.objectTarget.storage_profile_id,
-		"environment_id":     r.objectTarget.environment_id,
-		"container":          r.objectTarget.container,
-		"key":                r.objectTarget.key,
+		"adapter_id":         r.objectTarget.AdapterID,
+		"storage_profile_id": r.objectTarget.StorageProfileID,
+		"environment_id":     r.objectTarget.EnvironmentID,
+		"bucket":             r.objectTarget.BucketName,
+		"key":                r.objectTarget.KeyPath,
 		"version_id": func() string {
-			if r.objectTarget.objectVersionID != nil && *r.objectTarget.objectVersionID != "" {
-				return *r.objectTarget.objectVersionID
+			if r.objectTarget.ObjectVersionID != nil && *r.objectTarget.ObjectVersionID != "" {
+				return *r.objectTarget.ObjectVersionID
 			}
-			return ""
+			return "latest"
 		}(),
 	}
 }
@@ -243,7 +248,7 @@ func (a *Adapter) fetchObject(ctx context.Context, client s3Client, input any) (
 
 func (a *Adapter) fetchObjectFromReference(ctx context.Context, client s3Client, target objectTarget, versionID, key string) (string, *string, error) {
 	inputRequest := &s3.GetObjectInput{
-		Bucket: aws.String(target.container),
+		Bucket: aws.String(target.BucketName),
 		Key:    aws.String(key),
 	}
 	if versionID != "" {
@@ -284,7 +289,7 @@ func (a *Adapter) listObjects(ctx context.Context, client s3Client, prefix strin
 
 	for {
 		result, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
-			Bucket:            aws.String(a.config.ContainerPrefix),
+			Bucket:            aws.String(a.config.Bucket),
 			Prefix:            aws.String(prefix),
 			ContinuationToken: aws.String(continuationToken),
 		})
@@ -293,9 +298,15 @@ func (a *Adapter) listObjects(ctx context.Context, client s3Client, prefix strin
 		}
 
 		for _, obj := range result.Contents {
+			var size int64
+			if obj.Size != nil {
+				size = aws.ToInt64(obj.Size)
+			} else {
+				size = 0
+			}
 			objects = append(objects, listObjectEntry{
 				Key:          aws.ToString(obj.Key),
-				SizeBytes:    int64(aws.ToInt64(obj.Size)),
+				SizeBytes:    size,
 				ETag:         aws.ToString(obj.ETag),
 				LastModified: *obj.LastModified,
 			})
