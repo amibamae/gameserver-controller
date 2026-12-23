@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -127,23 +128,27 @@ func TestExpiredDeadlineDoesNotDispatch(t *testing.T) {
 	}
 }
 
+// The test runs on a fake clock. With a real one, a busy machine can reach the
+// deadline before dispatch, and then the call is correctly not ambiguous.
 func TestDeadlineAfterDispatchIsMarkedAmbiguous(t *testing.T) {
-	registry, fake := testRegistry(t, []Reply{{
-		Outcome:    adapter.OutcomeCompleted,
-		Output:     json.RawMessage(`{"adapter_id":"hosting.fake","environment_id":"test","resource_kind":"instance","external_id":"opaque-out"}`),
-		ObservedAt: time.Now().UTC(),
-		Delay:      100 * time.Millisecond,
-	}})
-	request := invokeRequest("hosting.fake.inspect", "hosting.fake", true)
-	request.Params.RequestContext.Deadline = time.Now().Add(10 * time.Millisecond)
-	_, err := registry.Invoke(context.Background(), "hosting.fake", request)
-	var invocationErr *adapter.InvocationError
-	if !errors.As(err, &invocationErr) || !invocationErr.MayHaveSideEffects || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expired in-flight mutating call must be ambiguous: %v", err)
-	}
-	if len(fake.Calls()) != 1 {
-		t.Fatalf("in-flight call count = %d, want 1", len(fake.Calls()))
-	}
+	synctest.Test(t, func(t *testing.T) {
+		registry, fake := testRegistry(t, []Reply{{
+			Outcome:    adapter.OutcomeCompleted,
+			Output:     json.RawMessage(`{"adapter_id":"hosting.fake","environment_id":"test","resource_kind":"instance","external_id":"opaque-out"}`),
+			ObservedAt: time.Now().UTC(),
+			Delay:      100 * time.Millisecond,
+		}})
+		request := invokeRequest("hosting.fake.inspect", "hosting.fake", true)
+		request.Params.RequestContext.Deadline = time.Now().Add(10 * time.Millisecond)
+		_, err := registry.Invoke(context.Background(), "hosting.fake", request)
+		var invocationErr *adapter.InvocationError
+		if !errors.As(err, &invocationErr) || !invocationErr.MayHaveSideEffects || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expired in-flight mutating call must be ambiguous: %v", err)
+		}
+		if len(fake.Calls()) != 1 {
+			t.Fatalf("in-flight call count = %d, want 1", len(fake.Calls()))
+		}
+	})
 }
 
 func TestInvalidInputIsRejectedBeforeDispatch(t *testing.T) {

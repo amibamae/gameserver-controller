@@ -36,6 +36,8 @@ type runner struct {
 // StartRunner starts workers and rediscovers recoverable work from the durable
 // store, including work whose original scheduling hint could not be queued.
 // Build has already performed startup recovery before this method is called.
+// Operator resumes recorded while the controller was stopped are applied
+// before the first scan, which then finds the resumed operations.
 func (r *Runtime) StartRunner(ctx context.Context, log func(string, map[string]any)) {
 	if r.runner != nil {
 		return
@@ -43,6 +45,7 @@ func (r *Runtime) StartRunner(ctx context.Context, log func(string, map[string]a
 	if log == nil {
 		log = func(string, map[string]any) {}
 	}
+	r.applyOperatorResumes(ctx, log)
 	ctx, cancel := context.WithCancel(ctx)
 	run := func(ctx context.Context, operationID string) {
 		finished, err := r.Engine.Run(ctx, operationID)
