@@ -13,11 +13,11 @@ import (
 var ErrTaskWaitInterrupted = errors.New("Proxmox VE task wait interrupted")
 
 // upidPattern matches UPID:node:pid:pstart:starttime:type:id:user: and
-// captures the node.
-var upidPattern = regexp.MustCompile(`^UPID:([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?):[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:[A-Za-z0-9_-]+:[A-Za-z0-9._-]*:[^\s:/]+:$`)
+// captures the node, task type and ID.
+var upidPattern = regexp.MustCompile(`^UPID:([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?):[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:([A-Za-z0-9_-]+):([A-Za-z0-9._-]*):[^\s:/]+:$`)
 
 type upidParts struct {
-	node string
+	node, taskType, id string
 }
 
 func parseUPID(upid string) (upidParts, bool) {
@@ -28,7 +28,7 @@ func parseUPID(upid string) (upidParts, bool) {
 	if match == nil {
 		return upidParts{}, false
 	}
-	return upidParts{node: match[1]}, true
+	return upidParts{node: match[1], taskType: match[3], id: match[4]}, true
 }
 
 // TaskStatus is the state of one asynchronous Proxmox task, from GET
@@ -73,17 +73,23 @@ func (c *Client) TaskStatus(ctx context.Context, token []byte, upid string) (Tas
 }
 
 // WaitForTask polls the task every interval until it finishes, a read fails
-// or ctx ends. It returns the last status read; on interruption the error
+// or ctx ends. With an error it returns the last status it did read, so the
+// caller knows whether the task was seen running; on interruption the error
 // wraps ErrTaskWaitInterrupted and the context's error.
 func (c *Client) WaitForTask(ctx context.Context, token []byte, upid string, interval time.Duration) (TaskStatus, error) {
 	if interval <= 0 || interval > maximumWaitTime {
 		return TaskStatus{}, fmt.Errorf("%w: poll interval must be positive and at most 24 hours", ErrInvalidRequest)
 	}
+	var last TaskStatus
 	for {
 		status, err := c.TaskStatus(ctx, token, upid)
-		if err != nil || status.Finished() {
-			return status, err
+		if err != nil {
+			return last, err
 		}
+		if status.Finished() {
+			return status, nil
+		}
+		last = status
 		if err := sleep(ctx, interval); err != nil {
 			return status, err
 		}

@@ -2,10 +2,10 @@ package controllerruntime_test
 
 import "testing"
 
-func TestCreateReplyLostRestartsEverySecondRound(t *testing.T) {
+func TestReplyLostRestartsEverySecondRound(t *testing.T) {
 	for round, want := range []bool{false, true, false, true} {
-		if got := createReplyLostRestarts(round); got != want {
-			t.Errorf("createReplyLostRestarts(%d) = %t, want %t", round, got, want)
+		if got := replyLostRestarts(round); got != want {
+			t.Errorf("replyLostRestarts(%d) = %t, want %t", round, got, want)
 		}
 	}
 }

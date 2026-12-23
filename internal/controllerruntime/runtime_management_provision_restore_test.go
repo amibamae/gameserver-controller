@@ -73,9 +73,14 @@ func backupStoppedReferenceServer(t *testing.T, h *referenceHTTP) string {
 
 func destroyReferenceServerWithBackup(t *testing.T, h *referenceHTTP, backupID string) {
 	t.Helper()
+	h.runSubmission(t, approvedReferenceDestroy(t, h, backupID), protocolstate.ServerDestroyed)
+}
+
+// approvedReferenceDestroy grants the exact destroy and returns its request.
+func approvedReferenceDestroy(t *testing.T, h *referenceHTTP, backupID string) referenceSubmission {
+	t.Helper()
 	approvalID := grantReferencePlanApproval(t, h.controller, "server.destroy", backupID, runtime.ManagementReferenceStorage)
-	h.runSubmission(t, referenceSubmission{"server.destroy", "reference-server.destroy",
-		runtime.ManagementReferenceDestroyRequest(t, backupID, approvalID)}, protocolstate.ServerDestroyed)
+	return referenceSubmission{"server.destroy", "reference-server.destroy", runtime.ManagementReferenceDestroyRequest(t, backupID, approvalID)}
 }
 
 type referenceServerView struct {

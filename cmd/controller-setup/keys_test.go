@@ -112,7 +112,7 @@ func TestRunKeyIssueRejectsInvalidScopeAndLifetimeBeforeCreatingKey(t *testing.T
 }
 
 func TestKeyCommandValidationOrder(t *testing.T) {
-	const usage = "usage: controller-setup keys {issue|revoke} [options]\n"
+	const usage = "usage: controller-setup keys {issue|revoke|list} [options]\n"
 	for _, tc := range []struct {
 		name, args, want, stderr string
 	}{
@@ -126,6 +126,10 @@ func TestKeyCommandValidationOrder(t *testing.T) {
 		{"duration before scope", "issue --database missing --actor a --audience b --expires-in bad --scope bad", "--expires-in must be a Go duration between 1m and 90d", ""},
 		{"scope before authorization", "issue --database missing --actor a --audience b --expires-in 1h --scope bad", "each --scope must be permission:environment:resource", ""},
 		{"confirm before authorization", "revoke --database missing --key-id a --confirm-key-id b", "revoke requires --key-id and --confirm-key-id with the exact same identifier", ""},
+		{"list with a key", "list --database missing --key-id a", "list accepts only --database", ""},
+		{"list with a confirmation", "list --database missing --confirm-key-id a", "list accepts only --database", ""},
+		{"list with issue flags", "list --database missing --actor someone", "list accepts only --database", ""},
+		{"authorize before listing", "list --database missing", "key administration requires local administrator privileges", ""},
 		{"authorize before opening database", "revoke --database missing --key-id a --confirm-key-id a", "key administration requires local administrator privileges", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
