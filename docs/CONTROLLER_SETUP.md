@@ -225,8 +225,8 @@ silently. It does not check the database file itself: in a damaged file, records
 can be missing without an error.
 
 The list commands need the current database schema and refuse an older one.
-Starting the current controller upgrades the database, and so does
-`keys revoke`.
+Starting the current controller upgrades a database with schema version 2 or
+later, and so does `keys revoke`, even if it does not find the key.
 
 Revoke a key by repeating its exact identifier:
 
