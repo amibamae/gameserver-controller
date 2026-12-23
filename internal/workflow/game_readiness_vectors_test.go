@@ -95,7 +95,7 @@ func TestPublishedUnknownReadinessVectorBlocksReady(t *testing.T) {
 			Permitted bool `json:"ready_transition_permitted"`
 		} `json:"expected"`
 	}
-	decodePublishedVector(t, "game-readiness-unknown-blocks-ready.json", &vector)
+	loadPublishedResultVector(t, "game-readiness-unknown-blocks-ready.json", &vector)
 	checkVectorVerdict(t, vectorReadinessError(t, vector.Input, vector.Output),
 		`required readiness check "paper.players-joinable" did not pass at its declared version`, vector.Expected.Permitted)
 }
@@ -114,7 +114,7 @@ func TestPublishedRequiredReadinessSetVector(t *testing.T) {
 			} `json:"evaluations"`
 		} `json:"expected"`
 	}
-	decodePublishedVector(t, "lifecycle-required-readiness-set.json", &vector)
+	loadPublishedResultVector(t, "lifecycle-required-readiness-set.json", &vector)
 	want := map[string]string{
 		"all-required-checks-pass":  "",
 		"required-check-missing":    vectorReadinessCount,
@@ -206,7 +206,7 @@ func TestPublishedStartBoundReadinessVector(t *testing.T) {
 			} `json:"evaluations"`
 		} `json:"expected"`
 	}
-	decodePublishedVector(t, "game-readiness-start-bound-evidence.json", &vector)
+	loadPublishedResultVector(t, "game-readiness-start-bound-evidence.json", &vector)
 	want := map[string]string{
 		"fresh-same-runtime":              "",
 		"observed-at-skew-allowance":      "",

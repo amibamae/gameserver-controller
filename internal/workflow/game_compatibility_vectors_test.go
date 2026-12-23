@@ -2,8 +2,6 @@ package workflow
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
@@ -45,22 +43,10 @@ type compatibilityRequest struct {
 	Required []string `json:"required_check_ids"`
 }
 
-// decodePublishedVector reads one published conformance vector into target.
-func decodePublishedVector(t *testing.T, name string, target any) {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "protocol", "conformance", "test-vectors", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, target); err != nil {
-		t.Fatalf("decode %s: %v", name, err)
-	}
-}
-
 func loadCompatibilityVector(t *testing.T, name string) compatibilityVector {
 	t.Helper()
 	var vector compatibilityVector
-	decodePublishedVector(t, name, &vector)
+	loadPublishedResultVector(t, name, &vector)
 	if vector.Expected.Accepted == nil {
 		t.Fatalf("%s does not say whether the result is accepted", name)
 	}
