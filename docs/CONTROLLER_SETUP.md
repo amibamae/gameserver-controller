@@ -124,13 +124,15 @@ manuals for the host tools it uses.
 
 ## Setup audit log
 
-When run as root, `apply`, `credentials`, `ssh-key`, and `keys` append JSON
-lines to `/var/log/gameserver-controller/setup-audit.jsonl` (directory mode
+When run as root, `apply`, `credentials`, `ssh-key`, `keys`, `approvals`, and
+`recovery` append JSON lines to `/var/log/gameserver-controller/setup-audit.jsonl` (directory mode
 `0750`, file mode `0600`). Each command writes a `start` record before it acts
 and a `finish` record with `succeeded` or `failed` and the error text. Records
 name the subcommand and its action word, the time, and the user ID. They never
-include flag values or secret values. A failure's error text can name a
-configured credential, as the missing-credential refusal does. If the `start` record cannot be written, the command stops before it
+include secret values, and name no flag values except where a failure's error
+text repeats one, such as a mistyped `recovery --step` or `approvals
+--instance`. That text can also name a configured credential, as the
+missing-credential refusal does. If the `start` record cannot be written, the command stops before it
 changes anything. `plan` is read-only and is not recorded.
 
 ```json
@@ -304,6 +306,33 @@ sudo controller-setup approvals revoke \
   --approval-id "$APPROVAL_ID" \
   --confirm-approval-id "$APPROVAL_ID"
 ```
+
+## Held provisions
+
+A `server.provision` in `needs_operator` keeps its server lock and its capacity
+slot until an operator decides. Read [Recovering a held
+provision](HELD_PROVISION_RECOVERY.md) first: it says what evidence each hold
+needs. The command is local and root-only, and it runs while the controller is
+stopped:
+
+```sh
+sudo controller-setup recovery show \
+  --database /var/lib/gameserver-controller/controller.db \
+  --operation "$OPERATION_ID"
+sudo controller-setup recovery resume \
+  --database /var/lib/gameserver-controller/controller.db \
+  --operation "$OPERATION_ID" \
+  --step deliver-bootstrap \
+  --operator "Alex Example" \
+  --evidence "Provider log shows this execution on the new VM" \
+  --execution-id "$EXECUTION_ID"
+```
+
+`--step` repeats the held step that `show` printed. Give `--execution-id` only
+for an interrupted `deliver-bootstrap` or `restore-backup`. The command stores
+the decision and prints it. Nothing changes until the controller starts and its
+own read-only check confirms the result. Do not put secrets in `--evidence`:
+it is kept in the state database and never deleted.
 
 A reference profile enables `server.destroy` with `allow_destroy: true` and
 `server.restore` with a `restore` block; see "Reference destroy" and

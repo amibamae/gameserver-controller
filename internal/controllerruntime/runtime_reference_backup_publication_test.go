@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
@@ -31,6 +32,7 @@ func TestReferenceControllerRestartsBeforeBackupPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertReferenceUpgradeIdentity(t, pending, saved.Record)
+	c.assertCompetingBackupRefused(t, reopened, saved)
 	c.assertUnpublishedBackup(t, reopened, saved.Record)
 
 	// Discovery must finish the original operation without a client retry.
@@ -56,6 +58,30 @@ func TestReferenceControllerRestartsBeforeBackupPublication(t *testing.T) {
 	}
 	if referenceCallCapabilities(t, c.f.dir, "hosting", "hosting.instance.destroy") != 0 {
 		t.Fatal("backup completion dispatched a destroy")
+	}
+}
+
+// Use a fresh key while the recovered operation owns the server. Replaying
+// the pending key here would submit a runner hint and mask broken discovery.
+func (c verifiedBackupScenario) assertCompetingBackupRefused(t *testing.T, controller *Runtime, pending store.StoredOperation) {
+	t.Helper()
+	server, err := controller.Store.GetLogicalServer(referenceEnvironment, referenceServer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	competing := offlineReferenceBackup("competing-before-publication")
+	accepted, replay, err := acceptKeyedReferenceOperation(t, c.ctx, controller, competing)
+	const want = "build trusted operation plan: server.backup requires a ready, degraded, or stopped logical server"
+	if err == nil || err.Error() != want || replay || accepted.Record.OperationID != "" {
+		t.Fatalf("competing backup = %q, replay %t, error %v, want refusal %q", accepted.Record.OperationID, replay, err, want)
+	}
+	after, err := controller.Store.GetOperation(pending.Record.OperationID)
+	if err != nil || !reflect.DeepEqual(after, pending) {
+		t.Fatalf("competing backup changed the pending operation or its revision: %v", err)
+	}
+	current, err := controller.Store.GetLogicalServer(referenceEnvironment, referenceServer)
+	if err != nil || !reflect.DeepEqual(current, server) {
+		t.Fatalf("competing backup changed the server or its revision: %v", err)
 	}
 }
 

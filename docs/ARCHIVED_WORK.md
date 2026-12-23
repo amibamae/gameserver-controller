@@ -4,6 +4,17 @@
 
 ## Archive index
 
+Batch [`archive/batch-2026-12-22-01`](https://github.com/amibamae/gameserver-controller/commit/d6f64b4858f6048185142a5eccd05d83d556e977) preserves the four original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/d6f64b4858f6048185142a5eccd05d83d556e977/ARCHIVE.md). The remote branches still exist; retiring them needs separate authorization.
+
+| Original branch | Preserved tip | Disposition and follow-up |
+| --- | --- | --- |
+| `opencode/build/idlescheduler-narrow` | [`90212f319a`](https://github.com/amibamae/gameserver-controller/commit/90212f319a8d4ac1edd04937f65e37ceab2c42fc) | Closed [#701](https://github.com/amibamae/gameserver-controller/pull/701), superseded by [#719](https://github.com/amibamae/gameserver-controller/pull/719). For a server that ignores billing it reports a shutdown request that was never made. Main's billing window was already correct. Do not merge. |
+| `opencode/build/idlescheduler-test-fixture-fix` | [`249dd1caeb`](https://github.com/amibamae/gameserver-controller/commit/249dd1caeb279282ff4d6c79bceda1b9893188a3) | Follow-up to [#701](https://github.com/amibamae/gameserver-controller/pull/701), superseded by [#719](https://github.com/amibamae/gameserver-controller/pull/719), whose tests cover its window cases. It also changes the bytes of `plugins/velocity/gradlew`. Do not merge. |
+| `opencode/build/idlescheduler-planning-delta` | [`c3f0bc5682`](https://github.com/amibamae/gameserver-controller/commit/c3f0bc568207c5ac4783d6cd100b617e6001aa23) | Superseded by [#719](https://github.com/amibamae/gameserver-controller/pull/719). Its single commit touches 1,021 files and deletes current work, including workflows. Never merge or cherry-pick it. |
+| `dot/freebsd-service-proof` | [`d94aa115c4`](https://github.com/amibamae/gameserver-controller/commit/d94aa115c4d5ab617154b9440a7e5bf85a7f2ff1) | Superseded by [#698](https://github.com/amibamae/gameserver-controller/pull/698), which has the same guest script and a current workflow. |
+
+### December 18 batch
+
 Batch [`archive/batch-2026-12-18-02`](https://github.com/amibamae/gameserver-controller/commit/71612549adb60f8b2887f97c58ceff148ba616e3) preserves all ten original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/71612549adb60f8b2887f97c58ceff148ba616e3/ARCHIVE.md).
 
 | Original branch | Preserved tip | Disposition and follow-up |
