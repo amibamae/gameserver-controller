@@ -220,7 +220,13 @@ sudo controller-setup keys list \
 The output is JSON, oldest key first: each key's ID, state (`active`, `expired`
 or `revoked`), actor, audience, scopes, and when and by whom it was created and
 revoked. It never includes a token or its verifier. The command does not change
-the database. It fails if any key cannot be read, so the list is never partial.
+the database. It fails if it finds a key it cannot read, so it never skips one
+silently. It does not check the database file itself: in a damaged file, records
+can be missing without an error.
+
+The list commands need the current database schema and refuse an older one.
+Starting the current controller upgrades the database, and so does
+`keys revoke`.
 
 Revoke a key by repeating its exact identifier:
 
