@@ -48,6 +48,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return runStagingAttach(ctx, args[1:], stdout, stderr)
 		case "operation-status":
 			return operationStatus(args[1:], stdout, stderr)
+		case "state-snapshot", "state-verify":
+			return runStateCommand(args, stdout, stderr)
 		case "version":
 			if len(args) == 1 {
 				_, err := fmt.Fprint(stdout, versionText(debug.ReadBuildInfo()))
@@ -61,6 +63,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintln(stderr, "usage: controller serve --config PATH\n       controller version\n       controller doctor [--config PATH]")
 	fmt.Fprintln(stderr, "       controller operation-status --store PATH OPERATION_ID")
+	fmt.Fprintln(stderr, "       controller state-snapshot --config PATH --output FILE")
+	fmt.Fprintln(stderr, "       controller state-verify --snapshot FILE")
 	fmt.Fprintln(stderr, "       controller wasabi-backup promote|restore --help")
 	fmt.Fprintln(stderr, "       controller staging-attach --config PATH --server ID [--status | --confirm CONFIRMATION]")
 	return errors.New("unsupported command")

@@ -34,6 +34,11 @@ func TestApprovalCommandValidationOrder(t *testing.T) {
 		{name: "revoke unconfirmed", args: "revoke --database db --approval-id x --confirm-approval-id y", want: "revoke requires --approval-id and --confirm-approval-id with the exact same identifier"},
 		{name: "show with confirmation", args: "show --database db --approval-id x --confirm-approval-id x", want: "show accepts only --database and --approval-id"},
 		{name: "show without id", args: "show --database db", want: "show accepts only --database and --approval-id"},
+		{name: "list with id", args: "list --database db --approval-id x", want: "list accepts only --database"},
+		{name: "list with confirmation", args: "list --database db --confirm-approval-id x", want: "list accepts only --database"},
+		{name: "list with grant flags", args: "list --database db --server server-1", want: "list accepts only --database"},
+		{name: "list not root", args: "list --database db", want: "approval administration requires local administrator privileges"},
+		{name: "list missing database file", args: "list --database missing-dir/db", isRoot: true, want: "controller database directory must be an existing directory, not a symlink"},
 		{name: "not root", args: "show --database db --approval-id x", want: "approval administration requires local administrator privileges"},
 		{name: "missing database file", args: "grant --database missing-dir/db " + grantFlags, isRoot: true, want: "controller database directory must be an existing directory, not a symlink"},
 	}

@@ -33,7 +33,8 @@ func (s *BoltStore) UpdateOperation(expectedRevision uint64, next OperationRecor
 
 // updateOperationTx applies one checked operation update inside tx: it
 // validates the change, assigns the store-owned timestamps, releases the
-// locks of a terminal operation, and writes the next revision.
+// locks of a terminal operation, writes the next revision, and audits a
+// hold, a resume or the outcome.
 func updateOperationTx(tx *bolt.Tx, expectedRevision uint64, next OperationRecord) (StoredOperation, error) {
 	current, err := loadOperationAtRevision(tx, next.OperationID, expectedRevision)
 	if err != nil {
@@ -59,6 +60,9 @@ func updateOperationTx(tx *bolt.Tx, expectedRevision uint64, next OperationRecor
 	}
 	updated := StoredOperation{Record: next, Revision: current.Revision + 1}
 	if err := putOperation(tx, updated); err != nil {
+		return StoredOperation{}, err
+	}
+	if err := auditOperationUpdate(tx, current.Record.Status, next); err != nil {
 		return StoredOperation{}, err
 	}
 	return updated, nil

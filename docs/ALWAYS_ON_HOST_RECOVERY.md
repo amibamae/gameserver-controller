@@ -31,10 +31,75 @@ window are future work, separate from both this rebuild and Paper/plugin updates
   Choose a Debian Java package compatible with your pinned builds.
 - For recovery, obtain an independently readable off-host backup containing a
   consistent controller database and any required controller state, plus the
-  lobby world and configuration. Take controller backups with the service stopped
-  or a supported consistent snapshot, never a raw copy of a live bbolt file.
+  lobby world and configuration. Take the controller backup with
+  [`controller state-snapshot`](#snapshot-the-controller-state), never a raw
+  copy of a live bbolt file.
   Keep proxy/lobby configuration and secret recovery instructions with the
   private recovery kit. Test that kit on an isolated VM using synthetic data.
+
+## Snapshot the controller state
+
+Stop the controller service first. Then, as root or the controller's account,
+write a snapshot to a private directory:
+
+```sh
+controller state-snapshot --config /etc/gameserver-controller/controller.yaml \
+  --output /path/to/private/controller.snapshot
+```
+
+The command refuses to run while a controller has the database open. It does not
+change the database, and never replaces an existing file. It writes two files:
+
+- `controller.snapshot`: a complete copy of the state database.
+- `controller.snapshot.json`: the manifest, with the time, SHA-256, size,
+  database schema, operation counts, controller revision and the SHA-256 of the
+  configuration. It is written last, so a snapshot without a manifest is
+  incomplete.
+
+If the command fails, crashes or hangs, do not use any file it wrote, and try
+again with a new output path. A badly damaged database can crash or hang the
+check itself.
+
+Keep the controller stopped until the command ends. Then start it again and copy
+both files off the host. Check the copy there, and again before you restore it:
+
+```sh
+controller state-verify --snapshot /path/to/copy/controller.snapshot
+```
+
+This compares the checksum, then checks the page structure, the operations and
+their lock and idempotency indexes. It does not decode the other records, such
+as server definitions, capacity reservations and API keys, or compare the
+manifest's time, controller revision and configuration checksum with anything.
+Use a controller build with the snapshot's database schema: `state-verify` in any
+other build refuses it, although a newer controller may upgrade the database when
+it starts.
+
+Limits:
+
+- The manifest detects damage, not tampering: someone who can change both files
+  can make them match. Protect the copies like the database itself. They hold
+  operation history, server definitions and approvals.
+- Some damage to the original database can go unnoticed, and the snapshot copies
+  it. If the newest of bbolt's two header pages is damaged, the older one is
+  used and the last change is missing. Damage inside the file can also hide
+  records, such as API keys, without an error.
+- The snapshot has no provider credentials, idempotency keys or configuration
+  file. Keep those separately in the recovery kit. It does hold the records that
+  verify API keys, but not the keys themselves.
+- Restoring a snapshot also restores its security state. An API key or approval
+  revoked after the snapshot works again until it expires, and an approval used
+  after it counts as unused. `controller-setup keys list` and `approvals list`
+  show what the restored database holds, but not what was revoked or used after
+  the snapshot. Keep an off-host list of the ID of each key you revoke, and take
+  a new snapshot after every revocation.
+  [Step 3 of the restore](#restore-and-cut-over-manually) uses that list.
+- Later changes are missing from the snapshot. An operation that has finished
+  since can look unfinished and resume, and a newer VM or capacity reservation
+  can be absent. Treat a missing record as unknown, not as proof that nothing
+  happened.
+- Taking a snapshot of a running controller, scheduling, encryption and upload are
+  not implemented.
 
 ## Example playbook
 
@@ -158,14 +223,34 @@ activation. A syntax check or staged install is not a recovery test.
    controller write access.
 2. With services stopped, restore the verified controller state into the paths
    from the reviewed configuration, and restore the verified lobby world to its
-   configured data path. Check checksums, ownership and modes. Restore private
-   proxy/lobby secrets separately. For a first install, skip restoring state.
+   configured data path. Run `controller state-verify` on the snapshot first, and
+   copy it to the database path without its manifest. Check checksums, ownership
+   and modes. Restore private proxy/lobby secrets separately. For a first install,
+   skip restoring state.
 3. Restore the reviewed firewall and forwarding settings before opening ingress.
-   Smoke-test lobby and proxy privately. Inspect recovered controller state and
-   compare instance identities and outstanding operations to current provider
-   evidence before accepting work. Starting GSC can resume persisted operations:
-   validate startup against staging or non-mutating access first, and stop if the
-   backup is stale or ownership/outcomes are unclear. Never replay ambiguous
+   Smoke-test lobby and proxy privately. Before starting the controller, check
+   that the host's clock is right: the lists use it to decide what has expired.
+   Use the controller build that matches the snapshot, and run `keys list` and
+   `approvals list` from [Controller setup](CONTROLLER_SETUP.md) on the restored
+   database. Then:
+   - Revoke every approval shown as `active` or `bound`. It may have been used
+     or revoked after the snapshot. An unfinished destroy or restore that still
+     needs its approval can then stop in `needs_operator` and keep its server
+     locked. A new approval works only for a new request, and no command can
+     resume those two operations yet. Before you revoke, note each
+     `bound_operation_id` and check at the provider what that operation did.
+   - Revoke every key on your off-host list that is not shown as `revoked`,
+     whenever you revoked it. A key reported as not found is not in this database
+     and cannot be used. If your list may be incomplete, revoke every `active`
+     key and issue new ones.
+   - Run both lists again and check the result. If a list fails, do not start the
+     controller.
+
+   Inspect recovered controller state and compare instance
+   identities and outstanding operations to current provider evidence before
+   accepting work. Starting GSC can resume persisted operations: validate
+   startup against staging or non-mutating access first, and stop if the backup
+   is stale or ownership/outcomes are unclear. Never replay ambiguous
    provisioning with a fresh request.
 4. Only after confirming one active controller, verified readiness and correct
    routing, enable the reviewed services and switch traffic. Test a lobby join,

@@ -54,7 +54,9 @@ var reliabilityScenarios = []reliabilityScenarioSpec{
 	{"wake_backup_read_fails_then_rejoin", scenarioBackupReadFails},
 	{"wake_from_spoiled_backup", scenarioSpoiledBackup},
 	{"wake_from_unknown_backup", scenarioUnknownBackup},
+	{"wake_create_reply_lost", scenarioCreateReplyLost},
 	{"wake_restore_reply_lost", scenarioRestoreReplyLost},
+	{"wake_after_destroy_reply_lost", scenarioDestroyReplyLost},
 	{"wake_readiness_unproven", scenarioReadinessUnproven},
 	{"wake_during_dependency_outage", scenarioDependencyOutage},
 	{"returning_player_after_restart", scenarioReturningPlayer},
@@ -77,6 +79,14 @@ func reliabilityScenario(name string) reliabilityScenarioSpec {
 // open runs the cycle up to the wake: define, provision, stop, verified
 // backup and approved destroy.
 func (w *wakeTrial) open(readinessAdapter bool) {
+	w.openBackedUp(readinessAdapter)
+	destroyReferenceServerWithBackup(w.t, w.h, w.backup)
+	w.destroyed()
+}
+
+// openBackedUp runs the cycle up to the destroy: the server is stopped and
+// has a verified backup.
+func (w *wakeTrial) openBackedUp(readinessAdapter bool) {
 	w.fixture = runtime.NewManagementReferenceFixture(w.t)
 	open := w.fixture.OpenWakeable
 	if readinessAdapter {
@@ -86,8 +96,13 @@ func (w *wakeTrial) open(readinessAdapter bool) {
 	w.text = text
 	w.h = serveReferenceHTTP(w.t, controller)
 	w.h.issueKey(w.t, wakeReferencePermissions)
-	w.backup = destroyReferenceServerAfterBackup(w.t, w.h)
+	w.backup = backupStoppedReferenceServer(w.t, w.h)
 	w.stored = w.fixture.StoredBackup(w.t)
+}
+
+// destroyed marks the approved destroy as done. The invariants compare the
+// adapter calls with the ones made up to here.
+func (w *wakeTrial) destroyed() {
 	w.before = w.fixture.CapabilityCounts(w.t)
 	w.opened = true
 }
@@ -144,8 +159,15 @@ func settled(status protocolstate.OperationStatus) bool {
 
 // restart closes the controller and builds it again over the same store.
 func (w *wakeTrial) restart() {
+	w.restartAfter(func() {})
+}
+
+// restartAfter closes the controller, runs between while none is running,
+// and builds it again over the same store.
+func (w *wakeTrial) restartAfter(between func()) {
 	secret := w.h.secret
 	w.h.close(w.t)
+	between()
 	w.h = serveReferenceHTTP(w.t, w.fixture.Reopen(w.t, w.text))
 	w.h.secret = secret
 	w.record.Retries++
