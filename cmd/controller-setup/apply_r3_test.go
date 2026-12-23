@@ -353,7 +353,7 @@ func TestSetupR3RunDispatch(t *testing.T) {
 		{name: "unknown command", args: []string{"bogus"}, want: result{err: "invalid command", stderr: "usage: controller-setup plan --config <config.yaml> --json\n"}},
 		{name: "apply", args: []string{"apply"}, want: result{err: "apply requires --config and --binary"}},
 		{name: "apply help", args: []string{"apply", "-h"}, want: result{stderr: setupR3ApplyUsage}},
-		{name: "keys", args: []string{"keys"}, want: result{err: "invalid command", stderr: "usage: controller-setup keys {issue|revoke} [options]\n"}},
+		{name: "keys", args: []string{"keys"}, want: result{err: "invalid command", stderr: "usage: controller-setup keys {issue|revoke|list} [options]\n"}},
 	}
 	host := inspectHost()
 	if host.OSReleaseID != "debian" || !host.Systemd {
