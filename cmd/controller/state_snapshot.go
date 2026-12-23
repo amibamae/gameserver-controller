@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -205,8 +206,19 @@ func readStateSnapshotManifest(path string) (stateSnapshotManifest, error) {
 		return stateSnapshotManifest{}, fmt.Errorf("read state snapshot manifest: %w", err)
 	}
 	defer file.Close() // Only read, so a close error loses nothing.
+	content, err := io.ReadAll(io.LimitReader(file, maxStateSnapshotManifest+1))
+	if err != nil {
+		return stateSnapshotManifest{}, fmt.Errorf("read state snapshot manifest: %w", err)
+	}
+	if len(content) > maxStateSnapshotManifest {
+		return stateSnapshotManifest{}, errors.New("state snapshot manifest is too large")
+	}
+	return decodeStateSnapshotManifest(content)
+}
+
+func decodeStateSnapshotManifest(content []byte) (stateSnapshotManifest, error) {
 	var manifest stateSnapshotManifest
-	decoder := json.NewDecoder(io.LimitReader(file, maxStateSnapshotManifest))
+	decoder := json.NewDecoder(bytes.NewReader(content))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&manifest); err != nil {
 		return stateSnapshotManifest{}, fmt.Errorf("decode state snapshot manifest: %w", err)

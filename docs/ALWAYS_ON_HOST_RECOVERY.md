@@ -82,8 +82,8 @@ Limits:
   operation history, server definitions and approvals.
 - Some damage to the original database can go unnoticed, and the snapshot copies
   it. If the newest of bbolt's two header pages is damaged, the older one is
-  used and the last change is missing. Damage to a small group of records, such
-  as API keys, can hide some of them without an error.
+  used and the last change is missing. Damage inside the file can also hide
+  records, such as API keys, without an error.
 - The snapshot has no provider credentials, idempotency keys or configuration
   file. Keep those separately in the recovery kit. It does hold the records that
   verify API keys, but not the keys themselves.
@@ -228,14 +228,21 @@ activation. A syntax check or staged install is not a recovery test.
    and modes. Restore private proxy/lobby secrets separately. For a first install,
    skip restoring state.
 3. Restore the reviewed firewall and forwarding settings before opening ingress.
-   Smoke-test lobby and proxy privately. Before starting the controller, run
-   `keys list` and `approvals list` from [Controller setup](CONTROLLER_SETUP.md)
-   on the restored database. Then:
+   Smoke-test lobby and proxy privately. Before starting the controller, check
+   that the host's clock is right: the lists use it to decide what has expired.
+   Use the controller build that matches the snapshot, and run `keys list` and
+   `approvals list` from [Controller setup](CONTROLLER_SETUP.md) on the restored
+   database. Then:
    - Revoke every approval shown as `active` or `bound`. It may have been used
-     or revoked after the snapshot. Grant a new one when you need it.
-   - Revoke every key that was revoked after the snapshot. If your list of
-     revoked keys may be incomplete, revoke every `active` key and issue new
-     ones.
+     or revoked after the snapshot. An unfinished destroy or restore that still
+     needs its approval then stops in `needs_operator` and keeps its server
+     locked. A new approval works only for a new request, and no command can
+     resume those two operations yet. Before you revoke, note each
+     `bound_operation_id` and check at the provider what that operation did.
+   - Revoke every key on your off-host list that is not shown as `revoked`,
+     whenever you revoked it. A key reported as not found is not in this database
+     and cannot be used. If your list may be incomplete, revoke every `active`
+     key and issue new ones.
    - Run both lists again and check the result. If a list fails, do not start the
      controller.
 
