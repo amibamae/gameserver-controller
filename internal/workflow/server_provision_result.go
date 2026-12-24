@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
+	"time"
 )
 
 func (w *ServerProvisionWorkflow) BuildSuccessResult(ctx context.Context, operation store.OperationRecord) (json.RawMessage, error) {
@@ -87,7 +88,7 @@ func (w *ServerProvisionWorkflow) BuildFailureResult(_ context.Context, operatio
 	return json.Marshal(result)
 }
 
-func hasValidProvisionResult(raw json.RawMessage, target store.OperationTarget, instanceRef json.RawMessage, schemas schemaRuntime) bool {
+func hasValidProvisionResult(raw json.RawMessage, target store.OperationTarget, instanceRef json.RawMessage, schemas schemaRuntime, at time.Time) bool {
 	if schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":operations:server-provision-result", raw) != nil {
 		return false
 	}
@@ -105,6 +106,7 @@ func hasValidProvisionResult(raw json.RawMessage, target store.OperationTarget, 
 		result.Data.ServerID != target.ServerID || result.Data.EnvironmentID != target.EnvironmentID {
 		return false
 	}
+	subject := readinessSubject{serverID: target.ServerID, environmentID: target.EnvironmentID, instanceRef: instanceRef}
 	return result.Data.State == string(protocolstate.ServerReady) &&
-		equalJSON(result.Data.InstanceRef, instanceRef) && isObject(result.Data.Assertion)
+		equalJSON(result.Data.InstanceRef, instanceRef) && resultReadinessBound(result.Data.Assertion, subject, schemas, at)
 }

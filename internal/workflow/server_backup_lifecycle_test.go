@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -257,6 +258,8 @@ func backupReadyResult(operation store.OperationRecord, server store.LogicalServ
 			"final_lifecycle_state": "ready", "readiness_assertion": map[string]any{
 				"server_id": server.ServerID, "environment_id": server.EnvironmentID,
 				"instance_ref": server.InstanceRef,
+				"observed_at":  time.Now().UTC().Add(-time.Second).Format(time.RFC3339Nano),
+				"expires_at":   time.Now().UTC().Add(time.Minute).Format(time.RFC3339Nano),
 			},
 		},
 	}

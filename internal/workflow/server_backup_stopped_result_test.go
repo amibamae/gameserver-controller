@@ -3,6 +3,7 @@ package workflow
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -34,8 +35,9 @@ func TestStoppedBackupResultCarriesNoReadinessAssertion(t *testing.T) {
 		{name: "stopped with a readiness assertion", readiness: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := backupStoppedResult(t, operation, server, tc.readiness)
-			if got := hasValidBackupResult(raw, operation, server, schemas, protocolstate.ServerStopped); got != tc.want {
+			completed := operation
+			completed.Result = backupStoppedResult(t, operation, server, tc.readiness)
+			if got := hasValidBackupResult(completed, server, schemas, protocolstate.ServerStopped, time.Now().UTC()); got != tc.want {
 				t.Fatalf("hasValidBackupResult = %v, want %v", got, tc.want)
 			}
 		})

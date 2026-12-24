@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -183,15 +184,15 @@ type backupResultManifest struct {
 	SourceOperationID string          `json:"source_operation_id"`
 }
 
-func hasValidBackupResult(raw json.RawMessage, operation store.OperationRecord, server store.LogicalServer, schemas schemaRuntime, expectedState protocolstate.ServerState) bool {
-	if schemas == nil || schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":operations:server-backup-result", raw) != nil {
+func hasValidBackupResult(operation store.OperationRecord, server store.LogicalServer, schemas schemaRuntime, expectedState protocolstate.ServerState, at time.Time) bool {
+	if schemas == nil || schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":operations:server-backup-result", operation.Result) != nil {
 		return false
 	}
 	var result struct {
 		OperationType string           `json:"operation_type"`
 		OperationData backupResultData `json:"operation_data"`
 	}
-	if json.Unmarshal(raw, &result) != nil || result.OperationType != "server.backup" {
+	if json.Unmarshal(operation.Result, &result) != nil || result.OperationType != "server.backup" {
 		return false
 	}
 	data := result.OperationData
@@ -199,7 +200,7 @@ func hasValidBackupResult(raw json.RawMessage, operation store.OperationRecord, 
 		return false
 	}
 	if expectedState == protocolstate.ServerReady {
-		return backupResultReadinessBound(data.Readiness, server, schemas)
+		return resultReadinessBound(data.Readiness, serverReadinessSubject(server), schemas, at)
 	}
 	// A backup that leaves the server stopped asserts no readiness: the
 	// schema only requires the assertion for ready, so this is checked here.
@@ -222,13 +223,4 @@ func backupResultManifestBound(data backupResultData, operation store.OperationR
 	}
 	return manifest.DataGenerationID == data.DataGenerationID && manifest.SourceOperationID == operation.OperationID &&
 		equalJSON(manifest.SourceInstanceRef, server.InstanceRef)
-}
-
-func backupResultReadinessBound(raw json.RawMessage, server store.LogicalServer, schemas schemaRuntime) bool {
-	var assertion readinessAssertion
-	if json.Unmarshal(raw, &assertion) != nil || assertion.ServerID != server.ServerID ||
-		assertion.EnvironmentID != server.EnvironmentID || !equalJSON(assertion.InstanceRef, server.InstanceRef) {
-		return false
-	}
-	return schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":lifecycle:readiness-assertion", raw) == nil
 }

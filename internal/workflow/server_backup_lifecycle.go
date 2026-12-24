@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"errors"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -96,7 +97,7 @@ func (w *ServerBackupWorkflow) projectSuccessfulBackupCapture(operation store.Op
 	if backupResumeAfterBackup(operation) {
 		return store.LogicalServer{}, false, errors.New("resumed backup cannot succeed before lifecycle enters starting")
 	}
-	if !hasValidBackupResult(operation.Result, operation, next, w.schemas, protocolstate.ServerStopped) {
+	if !hasValidBackupResult(operation, next, w.schemas, protocolstate.ServerStopped, time.Now().UTC()) {
 		return store.LogicalServer{}, false, errors.New("terminal server.backup result lacks exact stopped-state manifest evidence")
 	}
 	next.LifecycleState = protocolstate.ServerStopped
@@ -126,7 +127,7 @@ func projectBackupStarting(operation store.OperationRecord, next store.LogicalSe
 // refused by every later operation, including the backup that can stop it.
 func (w *ServerBackupWorkflow) projectBackupValidating(operation store.OperationRecord, next store.LogicalServer) (store.LogicalServer, bool, error) {
 	if operation.Status == protocolstate.OperationSucceeded {
-		if !hasValidBackupResult(operation.Result, operation, next, w.schemas, protocolstate.ServerReady) {
+		if !hasValidBackupResult(operation, next, w.schemas, protocolstate.ServerReady, time.Now().UTC()) {
 			return store.LogicalServer{}, false, errors.New("terminal server.backup result lacks exact ready-state manifest and readiness evidence")
 		}
 		next.LifecycleState = protocolstate.ServerReady
