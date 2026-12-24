@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/amibamae/gameserver-controller/internal/config"
-	"github.com/amibamae/gameserver-controller/internal/wasabistorage"
+	"github.com/amibamae/gameserver-controller/internal/s3storage"
 )
 
 // Wasabi S3-compatible storage adapter (`implementation: wasabi`).
@@ -38,12 +38,12 @@ func (w *WasabiSettings) Validate(check config.SettingsCheck) {
 	check.Require(w.MaxObjectBytes > 0, "max_object_bytes must be positive")
 }
 
-func wasabiConfig(profile config.AdapterProfile) wasabistorage.Config {
+func wasabiConfig(profile config.AdapterProfile) s3storage.Config {
 	w, ok := config.SettingsOf[*WasabiSettings](profile)
 	if !ok {
 		w = &WasabiSettings{}
 	}
-	return wasabistorage.Config{
+	return s3storage.Config{
 		AdapterID: profile.ID, StorageProfileID: w.StorageProfileID, EnvironmentID: w.EnvironmentID,
 		Container: w.Container, KeyPrefix: w.KeyPrefix, Region: w.Region, EndpointURL: w.EndpointURL,
 		AccessKeyIDRef:     profile.SecretRefs[wasabiAccessKeyIDSecret].SecretRef,
@@ -58,7 +58,7 @@ func init() {
 		NewSettings: func() config.ImplementationSettings { return &WasabiSettings{} },
 	}, adapterBuilder{
 		check: func(b adapterBuild) error {
-			if err := wasabistorage.ValidateConfig(wasabiConfig(b.profile)); err != nil {
+			if err := s3storage.ValidateConfig(wasabiConfig(b.profile)); err != nil {
 				return err
 			}
 			return validateWasabiReferenceBackups(b.value, b.profile)
@@ -68,7 +68,7 @@ func init() {
 			if err != nil {
 				return builtAdapter{}, err
 			}
-			adapter, err := wasabistorage.New(wasabiConfig(b.profile), b.protocolVersion, credentials)
+			adapter, err := s3storage.New(wasabiConfig(b.profile), b.protocolVersion, credentials)
 			return builtAdapter{implementation: adapter}, err
 		},
 	})

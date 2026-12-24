@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/credential"
+	"github.com/amibamae/gameserver-controller/internal/s3storage"
 	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
-	"github.com/amibamae/gameserver-controller/internal/wasabistorage"
 )
 
 const maxBackupReceiptBytes = 8 << 10
@@ -68,7 +68,7 @@ func (c wasabiBackupCommand) run(ctx context.Context) error {
 		return err
 	}
 	if c.action == "promote" {
-		upload, err := readBackupDescription[wasabistorage.BackupUpload](c.input)
+		upload, err := readBackupDescription[s3storage.BackupUpload](c.input)
 		if err != nil {
 			return err
 		}
@@ -80,7 +80,7 @@ func (c wasabiBackupCommand) run(ctx context.Context) error {
 			return json.NewEncoder(out).Encode(receipt)
 		})
 	}
-	receipt, err := readBackupDescription[wasabistorage.ProtectedBackupReceipt](c.input)
+	receipt, err := readBackupDescription[s3storage.ProtectedBackupReceipt](c.input)
 	if err != nil {
 		return err
 	}
@@ -90,24 +90,24 @@ func (c wasabiBackupCommand) run(ctx context.Context) error {
 }
 
 type wasabiBackupIntentFile struct {
-	Region   string                              `json:"region"`
-	Endpoint string                              `json:"endpoint"`
-	Intent   wasabistorage.ProtectedBackupIntent `json:"intent"`
+	Region   string                          `json:"region"`
+	Endpoint string                          `json:"endpoint"`
+	Intent   s3storage.ProtectedBackupIntent `json:"intent"`
 }
 
-func (c wasabiBackupCommand) promote(ctx context.Context, impl *wasabistorage.Adapter, upload wasabistorage.BackupUpload) (wasabistorage.ProtectedBackupReceipt, error) {
+func (c wasabiBackupCommand) promote(ctx context.Context, impl *s3storage.Adapter, upload s3storage.BackupUpload) (s3storage.ProtectedBackupReceipt, error) {
 	path := c.output + ".pending"
 	pending, err := readBackupDescription[wasabiBackupIntentFile](path)
 	if err == nil {
 		if pending.Region != c.region || pending.Endpoint != c.endpoint || pending.Intent.Upload != upload {
-			return wasabistorage.ProtectedBackupReceipt{}, errors.New("existing backup intent does not match the selected upload and Wasabi endpoint")
+			return s3storage.ProtectedBackupReceipt{}, errors.New("existing backup intent does not match the selected upload and Wasabi endpoint")
 		}
 		return impl.ReconcileProtectedBackup(ctx, pending.Intent)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return wasabistorage.ProtectedBackupReceipt{}, err
+		return s3storage.ProtectedBackupReceipt{}, err
 	}
-	return impl.PromoteBackup(ctx, upload, func(intent wasabistorage.ProtectedBackupIntent) error {
+	return impl.PromoteBackup(ctx, upload, func(intent s3storage.ProtectedBackupIntent) error {
 		return writeBackupIntent(path, wasabiBackupIntentFile{Region: c.region, Endpoint: c.endpoint, Intent: intent})
 	})
 }
@@ -130,30 +130,24 @@ func writeBackupIntent(path string, intent wasabiBackupIntentFile) error {
 	return nil
 }
 
-func (c wasabiBackupCommand) storage() (*wasabistorage.Adapter, error) {
+func (c wasabiBackupCommand) storage() (*s3storage.Adapter, error) {
 	role := "recovery"
 	if c.action == "promote" {
 		role = "promotion"
 	}
 	reference := "systemd-credential://gsc-wasabi-" + role
-	settings := wasabistorage.Config{
+	settings := s3storage.Config{
 		AdapterID: "storage.wasabi-recovery", StorageProfileID: "isolated-backup", EnvironmentID: "isolated-recovery",
 		Container: c.bucket, KeyPrefix: "backups/", Region: c.region, EndpointURL: c.endpoint,
 		AccessKeyIDRef: reference + "-access-key-id", SecretAccessKeyRef: reference + "-secret-access-key",
 		MaxObjectBytes: 5 * 1024 * 1024 * 1024, RequireVersionIDs: true,
 	}
-	if err := wasabistorage.ValidateConfig(settings); err != nil {
+	if err := s3storage.ValidateConfig(settings); err != nil {
 		return nil, err
 	}
-	resolver, err := credential.FromEnvironment()
-	if err != nil {
-		return nil, err
-	}
-	schemas, err := schemaregistry.Load()
-	if err != nil {
-		return nil, err
-	}
-	return wasabistorage.New(settings, schemas.ProtocolVersion(), resolver)
+	resolver, _ := credential.FromEnvironment()
+	schemas, _ := schemaregistry.Load()
+	return s3storage.New(settings, schemas.ProtocolVersion(), resolver)
 }
 
 func readBackupDescription[T any](path string) (T, error) {

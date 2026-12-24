@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/amibamae/gameserver-controller/internal/wasabistorage"
+	"github.com/amibamae/gameserver-controller/internal/s3storage"
 )
 
 func TestWasabiBackupCommandRequiresExplicitRoleAndPaths(t *testing.T) {
@@ -65,7 +65,7 @@ func TestWasabiBackupRefusesToReuseIntentForAnotherUpload(t *testing.T) {
 	command := wasabiBackupCommand{region: "us-east-1", endpoint: "https://s3.wasabisys.com", output: filepath.Join(t.TempDir(), "receipt.json")}
 	pending := wasabiBackupIntentFile{
 		Region: command.region, Endpoint: command.endpoint,
-		Intent: wasabistorage.ProtectedBackupIntent{Upload: wasabistorage.BackupUpload{InstanceID: "old"}},
+		Intent: s3storage.ProtectedBackupIntent{Upload: s3storage.BackupUpload{InstanceID: "old"}},
 	}
 	encoded, err := json.Marshal(pending)
 	if err != nil {
@@ -76,7 +76,7 @@ func TestWasabiBackupRefusesToReuseIntentForAnotherUpload(t *testing.T) {
 	}
 	// Reusing the receipt name for a different source must fail before the
 	// implementation or any Wasabi credentials are needed.
-	_, err = command.promote(t.Context(), nil, wasabistorage.BackupUpload{InstanceID: "new"})
+	_, err = command.promote(t.Context(), nil, s3storage.BackupUpload{InstanceID: "new"})
 	if err == nil || err.Error() != "existing backup intent does not match the selected upload and Wasabi endpoint" {
 		t.Fatalf("changed source with pending copy = %v", err)
 	}
