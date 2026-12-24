@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -103,52 +101,4 @@ func checkPages(tx *bolt.Tx) error {
 		}
 	}
 	return first
-}
-
-// ReadSnapshot reads a binary snapshot from srcPath to destPath. The source file
-// must contain a complete bbolt backend data file (both blocks and metadata).
-// After restore, the database is verified with InspectSnapshot to confirm it's functional.
-func ReadSnapshot(srcPath, destPath string) error {
-	// Create parent directory if needed
-	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
-		return fmt.Errorf("create restore directory: %w", err)
-	}
-
-	// Open source snapshot for reading
-	srcFile, err := os.Open(srcPath)
-	if err != nil {
-		return fmt.Errorf("open snapshot file: %w", err)
-	}
-	defer srcFile.Close()
-
-	// Create a temporary file to write the restored data
-	tmpPath := destPath + ".tmp"
-	tmpFile, err := os.Create(tmpPath)
-	if err != nil {
-		return fmt.Errorf("create temp restore file: %w", err)
-	}
-	defer tmpFile.Close()
-	defer func() {
-		// Clean up temp file on error
-		if err != nil {
-			os.Remove(tmpPath)
-		}
-	}()
-
-	// Copy bytes from source to temp file
-	if _, err := io.Copy(tmpFile, srcFile); err != nil {
-		return fmt.Errorf("copy snapshot data: %w", err)
-	}
-
-	// Atomically rename the temp file to the final destination
-	if err := os.Rename(tmpPath, destPath); err != nil {
-		return fmt.Errorf("rename restored snapshot: %w", err)
-	}
-
-	// Verify the restored database is readable
-	if _, err := InspectSnapshot(destPath); err != nil {
-		return fmt.Errorf("verify restored snapshot integrity: %w", err)
-	}
-
-	return nil
 }

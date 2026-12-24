@@ -21,7 +21,7 @@ var (
 	ErrAPIKeyExpired  = errors.New("management API key expired")
 	ErrAPIKeyAudience = errors.New("management API key audience mismatch")
 	apiKeyIDPattern   = regexp.MustCompile(`^[a-f0-9]{32}$`)
-	apiKeyNamePattern = regexp.MustCompile(`^([a-z]|\*|[a-z0-9_.\-/:@#%+&]*)$`)
+	apiKeyNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,127}$`)
 )
 
 // ManagementAPIScope is an exact permission binding. Wildcard expansion is

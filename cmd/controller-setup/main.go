@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/subtle"
 	"debug/buildinfo"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -52,23 +54,41 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 			return errors.New("controller-setup mutations require a Linux host; plan remains available")
 		}
 		return dispatchSetupMutation(args, stdout, stderr)
-	case "generate-synthetic-state":
-		// This is a test-only command that can run on any platform
-		return runGenerateSyntheticState(args[1:], stdout, stderr)
 	default:
 		return runWithHost(args, stdout, stderr, inspectHost())
 	}
 }
 
 func dispatchSetupMutation(args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || args[0] != "apply" && args[0] != "keys" && args[0] != "approvals" && args[0] != "credentials" && args[0] != "ssh-key" {
-		return errors.New("unknown mutation command")
+	isRoot := os.Geteuid() == 0
+	switch args[0] {
+	case "apply":
+		return runApplyCommand(args[1:], stdout, stderr, isRoot, inspectHost(), "/", controllersetup.SystemInstallerHost{})
+	case "keys":
+		return runKeyCommand(args[1:], stdout, stderr, isRoot, os.Geteuid())
+	case "approvals":
+		return runApprovalCommand(args[1:], stdout, stderr, isRoot, os.Geteuid())
+	default:
+		return dispatchSystemdCredentials(args, stdout, stderr, isRoot)
 	}
-	return runWithHost(args, stdout, stderr, inspectHost())
 }
 
 func dispatchSystemdCredentials(args []string, stdout, stderr io.Writer, isRoot bool) error {
-	return errors.New("systemd credentials commands are not available for synthetic testing")
+	host := inspectHost()
+	switch args[0] {
+	case "credentials":
+		if host.OSReleaseID != "debian" || !host.Systemd {
+			return errors.New("credential installation requires a Debian machine running systemd")
+		}
+		return runCredentialCommand(args[1:], stdout, stderr, isRoot, askPassword, controllersetup.SystemdEncryptor{}, "/etc/credstore.encrypted")
+	case "ssh-key":
+		if host.OSReleaseID != "debian" || !host.Systemd {
+			return errors.New("SSH key installation requires a Debian machine running systemd")
+		}
+		return runSSHKeyCommand(args[1:], stdout, stderr, isRoot, controllersetup.SystemdEncryptor{}, "/etc/credstore.encrypted")
+	default:
+		return errors.New("unknown systemd credential command")
+	}
 }
 
 // applyOptions are the validated apply flags.
@@ -218,9 +238,7 @@ type passwordPrompt func(context.Context, string) ([]byte, error)
 
 func runCredentialCommand(args []string, stdout, stderr io.Writer, isRoot bool, prompt passwordPrompt, encryptor controllersetup.Encryptor, credentialDirectory string) error {
 	if len(args) > 0 && args[0] == "generate" {
-		// Handle synthetic state generation - this should be called as a separate command
-		// For now, return an error to force users to use the correct command path
-		return errors.New("use 'controller-setup generate-synthetic-state --database <path>' instead")
+		return runGenerateCredential(args[1:], stdout, stderr, isRoot, encryptor, credentialDirectory)
 	}
 	if len(args) == 0 || args[0] != "set" {
 		fmt.Fprintln(stderr, "usage: controller-setup credentials set (--config <config.yaml> | --pilot) --name <credential> [--replace --confirm-replace <name>]")
@@ -461,66 +479,43 @@ func writeNewPublicFile(path, content string) error {
 	return file.Close()
 }
 
-// runGenerateSyntheticState initializes the Bolt database with synthetic data
-// for testing snapshot/restore workflows without requiring real infrastructure.
-func runGenerateSyntheticState(args []string, stdout, stderr io.Writer) error {
-	// First arg is --database (passed from dispatch which stripped --generate-synthetic-state)
-	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: controller-setup generate-synthetic-state --database <path>")
-		return errors.New("missing --database")
-	}
-	flags := flag.NewFlagSet("controller-setup generate-synthetic-state", flag.ContinueOnError)
+// runGenerateCredential creates a random management API idempotency key and
+// stores it as an encrypted credential. The value is never displayed.
+func runGenerateCredential(args []string, stdout, stderr io.Writer, isRoot bool, encryptor controllersetup.Encryptor, credentialDirectory string) error {
+	flags := flag.NewFlagSet("controller-setup credentials generate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	databasePath := flags.String("database", "", "output path for the synthetic state database")
+	configPath := flags.String("config", "", "validated controller configuration")
+	name := flags.String("name", "", "configured idempotency key credential name")
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return err
 	}
-	if *databasePath == "" {
-		fmt.Fprintln(stderr, "usage: controller-setup generate-synthetic-state --database <path>")
-		return errors.New("--database is required")
+	if flags.NArg() != 0 || *configPath == "" || *name == "" {
+		return errors.New("usage: controller-setup credentials generate --config <config.yaml> --name <idempotency-key-credential>")
 	}
-
-	// Remove any existing file at the path
-	os.Remove(*databasePath)
-
-	// Create a minimal valid BoltDB file for testing purposes
-	fmt.Fprintln(stdout, "Creating synthetic Bolt database at:", *databasePath)
-
-	dbFile, err := os.Create(*databasePath)
+	if !isRoot {
+		return errors.New("credential installation must run with local administrator privileges")
+	}
+	value, err := config.Load(*configPath)
 	if err != nil {
-		return fmt.Errorf("create database file: %w", err)
+		return err
 	}
-	defer dbFile.Close()
-
-	// Write minimal BoltDB header - creates a valid empty 4KB page (32 bytes for magic/header + padding)
-	// Magic number for BoltDB is 0x00 (first two bytes are always zero)
-	magic := []byte{0x00, 0x00} // First two bytes of BoltDB must be zeros
-
-	// Page size can be any power of two from 512 to 64KB; we use 4KB (default)
-	pageSize := uint32(4 * 1024)
-
-	// Write page size at offset 10-13 (4 bytes, little-endian)
-	pageSizeBytes := make([]byte, 4)
-	for i := uint8(0); i < 4; i++ {
-		pageSizeBytes[3-i] = byte(pageSize >> ((3 - i) * 8))
+	if !controllersetup.IsIdempotencyKeyCredential(value, *name) {
+		return errors.New("credentials generate only creates the configured controller.idempotency_keys credentials")
 	}
-	magic = append(magic, pageSizeBytes...)
-
-	dbFile.Write(magic)
-
-	// Pad to complete 4KB page
-	padNeeded := int(pageSize) - len(magic)
-	padding := bytes.Repeat([]byte{0x00}, padNeeded)
-	dbFile.Write(padding)
-
-	fmt.Fprintln(stdout, "Synthetic state database generated at:", *databasePath)
-	fmt.Fprintln(stdout, "  File size:", len(magic)+len(padding), "bytes")
-	return nil
-}
-
-func runGenerateCredentialCommand(args []string, stdout, stderr io.Writer) error {
-	// For synthetic testing, we don't actually store credentials in the filesystem
-	// They will be stored directly in the Bolt database during snapshot setup
-	fmt.Fprintln(stdout, "Synthetic credential registration (stored in database, not filesystem)")
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return errors.New("generate key failed")
+	}
+	secret := []byte(hex.EncodeToString(raw))
+	zeroSecret(raw)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := controllersetup.SetEncryptedCredential(ctx, value, *name, credentialDirectory, secret, false, encryptor); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Generated and stored encrypted credential %q (64 random hex characters). The value was not displayed.\n", *name)
 	return nil
 }

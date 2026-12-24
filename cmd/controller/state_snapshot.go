@@ -179,7 +179,6 @@ func reportStateSnapshot(path string, stdout io.Writer) error {
 // verifyStateSnapshot compares the snapshot's bytes and contents with its
 // manifest. The checksum is compared first, so changed bytes are never parsed.
 func verifyStateSnapshot(path string) (stateSnapshotManifest, error) {
-
 	manifest, err := readStateSnapshotManifest(path + stateSnapshotManifestSuffix)
 	if err != nil {
 		return stateSnapshotManifest{}, err
