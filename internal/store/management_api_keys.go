@@ -21,7 +21,7 @@ var (
 	ErrAPIKeyExpired  = errors.New("management API key expired")
 	ErrAPIKeyAudience = errors.New("management API key audience mismatch")
 	apiKeyIDPattern   = regexp.MustCompile(`^[a-f0-9]{32}$`)
-	apiKeyNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,127}$`)
+	apiKeyNamePattern = regexp.MustCompile(`^([a-z]|\*|[a-z0-9_.\-/:@#%+&]*)$`)
 )
 
 // ManagementAPIScope is an exact permission binding. Wildcard expansion is
@@ -161,25 +161,108 @@ func (s *BoltStore) RevokeManagementAPIKey(id, revokedBy string, now time.Time) 
 	return record, nil
 }
 
-func normalizeManagementAPIKey(record ManagementAPIKeyRecord) (ManagementAPIKeyRecord, error) {
-	if !apiKeyIDPattern.MatchString(record.ID) || len(record.Verifier) != 32 ||
-		!apiKeyNamePattern.MatchString(record.ActorID) || strings.TrimSpace(record.Audience) == "" || len(record.Audience) > 200 ||
-		!apiKeyNamePattern.MatchString(record.CreatedBy) || record.CreatedAt.IsZero() || record.ExpiresAt.IsZero() ||
-		!record.ExpiresAt.After(record.CreatedAt) || len(record.Scopes) == 0 || len(record.Scopes) > 128 ||
-		record.RevokedAt != nil || record.RevokedBy != "" {
-		return ManagementAPIKeyRecord{}, ErrAPIKeyInvalid
+// validateManagementAPIKeyBasic checks basic field constraints.
+func validateManagementAPIKeyBasic(record ManagementAPIKeyRecord) error {
+	if !apiKeyIDPattern.MatchString(record.ID) || len(record.Verifier) != 32 {
+		return ErrAPIKeyInvalid
 	}
+	return nil
+}
+
+// validateManagementAPIKeyActors checks actor and audience fields.
+func validateManagementAPIKeyActors(record ManagementAPIKeyRecord) error {
+	if !apiKeyNamePattern.MatchString(record.ActorID) {
+		return ErrAPIKeyInvalid
+	}
+	if strings.TrimSpace(record.Audience) == "" {
+		return ErrAPIKeyInvalid
+	}
+	if len(record.Audience) > 200 {
+		return ErrAPIKeyInvalid
+	}
+	return nil
+}
+
+// validateManagementAPIKeyTimestamps checks timestamp fields.
+func validateManagementAPIKeyTimestamps(record ManagementAPIKeyRecord) error {
+	if !apiKeyNamePattern.MatchString(record.CreatedBy) {
+		return ErrAPIKeyInvalid
+	}
+	if record.CreatedAt.IsZero() || record.ExpiresAt.IsZero() {
+		return ErrAPIKeyInvalid
+	}
+	return nil
+}
+
+// validateManagementAPIKeyTimeOrder ensures expiresAt is after createdAt.
+func validateManagementAPIKeyTimeOrder(record ManagementAPIKeyRecord) error {
+	if !record.ExpiresAt.After(record.CreatedAt) {
+		return ErrAPIKeyInvalid
+	}
+	return nil
+}
+
+// validateManagementAPIKeyScopesCount checks scope count bounds.
+func validateManagementAPIKeyScopesCount(record ManagementAPIKeyRecord) error {
+	if len(record.Scopes) == 0 || len(record.Scopes) > 128 {
+		return ErrAPIKeyInvalid
+	}
+	return nil
+}
+
+// checkManagementAPIKeyRevokedStatus verifies key hasn't been revoked.
+func checkManagementAPIKeyRevokedStatus(record ManagementAPIKeyRecord) error {
+	if record.RevokedAt != nil || record.RevokedBy != "" {
+		return ErrAPIKeyInvalid
+	}
+	return nil
+}
+
+// validateManagementAPIKeyScopeContents checks each scope's fields.
+func validateManagementAPIKeyScopeContents(record ManagementAPIKeyRecord) error {
+	for _, scope := range record.Scopes {
+		if !apiKeyNamePattern.MatchString(scope.Permission) ||
+			!apiKeyNamePattern.MatchString(scope.Environment) ||
+			!apiKeyNamePattern.MatchString(scope.Resource) {
+			return ErrAPIKeyInvalid
+		}
+	}
+	return nil
+}
+
+// checkManagementAPIKeyScopeDuplicates ensures no duplicate scope combinations.
+func checkManagementAPIKeyScopeDuplicates(record ManagementAPIKeyRecord) error {
 	seen := make(map[string]struct{}, len(record.Scopes))
 	for _, scope := range record.Scopes {
-		if !apiKeyNamePattern.MatchString(scope.Permission) || !apiKeyNamePattern.MatchString(scope.Environment) || !apiKeyNamePattern.MatchString(scope.Resource) {
-			return ManagementAPIKeyRecord{}, ErrAPIKeyInvalid
-		}
 		key := scope.Permission + "\x00" + scope.Environment + "\x00" + scope.Resource
 		if _, exists := seen[key]; exists {
-			return ManagementAPIKeyRecord{}, ErrAPIKeyInvalid
+			return ErrAPIKeyInvalid
 		}
 		seen[key] = struct{}{}
 	}
+	return nil
+}
+
+func normalizeManagementAPIKey(record ManagementAPIKeyRecord) (ManagementAPIKeyRecord, error) {
+	if err := validateManagementAPIKeyBasic(record); err != nil {
+		return ManagementAPIKeyRecord{}, fmt.Errorf("normalize management API key: %w", err)
+	}
+	if err := validateManagementAPIKeyActors(record); err != nil {
+		return ManagementAPIKeyRecord{}, fmt.Errorf("normalize management API key: %w", err)
+	}
+	if err := validateManagementAPIKeyTimestamps(record); err != nil {
+		return ManagementAPIKeyRecord{}, fmt.Errorf("normalize management API key: %w", err)
+	}
+	if err := validateManagementAPIKeyTimeOrder(record); err != nil {
+		return ManagementAPIKeyRecord{}, fmt.Errorf("normalize management API key: %w", err)
+	}
+	if err := validateManagementAPIKeyScopesCount(record); err != nil {
+		return ManagementAPIKeyRecord{}, fmt.Errorf("normalize management API key: %w", err)
+	}
+	if err := checkManagementAPIKeyRevokedStatus(record); err != nil {
+		return ManagementAPIKeyRecord{}, fmt.Errorf("normalize management API key: %w", err)
+	}
+
 	sort.Slice(record.Scopes, func(i, j int) bool {
 		a, b := record.Scopes[i], record.Scopes[j]
 		if a.Permission != b.Permission {
@@ -190,6 +273,14 @@ func normalizeManagementAPIKey(record ManagementAPIKeyRecord) (ManagementAPIKeyR
 		}
 		return a.Resource < b.Resource
 	})
+
+	if err := validateManagementAPIKeyScopeContents(record); err != nil {
+		return ManagementAPIKeyRecord{}, fmt.Errorf("normalize management API key: %w", err)
+	}
+	if err := checkManagementAPIKeyScopeDuplicates(record); err != nil {
+		return ManagementAPIKeyRecord{}, fmt.Errorf("normalize management API key: %w", err)
+	}
+
 	record.CreatedAt = record.CreatedAt.UTC()
 	record.ExpiresAt = record.ExpiresAt.UTC()
 	return record, nil
