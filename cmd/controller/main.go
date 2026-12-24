@@ -57,12 +57,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return runDoctor(args[1:], stdout, stderr)
 		case "serve":
 			return runServe(ctx, args[1:], stdout, stderr)
+		case "state-restore":
+			return runStateCommand(args[1:], stdout, stderr)
 		}
 	}
 	fmt.Fprintln(stderr, "usage: controller serve --config PATH\n       controller version\n       controller doctor [--config PATH]")
 	fmt.Fprintln(stderr, "       controller operation-status --store PATH OPERATION_ID")
 	fmt.Fprintln(stderr, "       controller wasabi-backup promote|restore --help")
 	fmt.Fprintln(stderr, "       controller staging-attach --config PATH --server ID [--status | --confirm CONFIRMATION]")
+	fmt.Fprintln(stderr, "       controller state-restore --input FILE --database PATH [--config PATH]")
 	return errors.New("unsupported command")
 }
 

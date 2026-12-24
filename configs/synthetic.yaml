@@ -1,0 +1,38 @@
+﻿identity: gsc-synthetic-test
+management-api:
+  enabled: false
+  listen-address: "":0
+tls-certificate: /dev/null
+tls-private-key: /dev/null
+controller:
+  database: C:\Users\water\AppData\Local\Temp\opencode\sbttemp\synthetic.db
+  healthcheck-path: /healthz
+adapter-discovery:
+  enabled: false
+adapters:
+  hosting:
+    - type: fake-vultr
+      name: fake-vultr
+      env: synthetic
+      endpoint: ""
+      ssh-user: root
+      ssh-port: 22
+      ssh-key: /dev/null
+  storage:
+    - type: fake-wasabi
+      name: fake-wasabi
+      env: synthetic
+      endpoint: ""
+      access-key-id: test-access-key
+      secret-access-key: test-secret-key
+      bucket: gsc-backups-synthetic
+  execution:
+    - type: fake-paper
+      name: fake-paper
+      env: synthetic
+      endpoint: ""
+  game:
+    - type: fake-velocity
+      name: fake-velocity
+      env: synthetic
+      endpoint: ""
