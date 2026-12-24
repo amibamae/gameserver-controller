@@ -43,8 +43,8 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	audience := "controller-auth"
 	scope := ManagementAPIScope{
 		Permission:  "read",
-		Environment:  "prod",
-		Resource:     "users",
+		Environment: "prod",
+		Resource:    "users",
 	}
 
 	t.Run("CreateManagementAPIKeyValid", func(t *testing.T) {
@@ -198,11 +198,10 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	t.Run("InvalidScopePermission", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
 
-
 		scopeInvalid := ManagementAPIScope{
 			Permission:  "READ", // uppercase is invalid
-			Environment:  "prod",
-			Resource:     "users",
+			Environment: "prod",
+			Resource:    "users",
 		}
 
 		record := ManagementAPIKeyRecord{
@@ -229,7 +228,6 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	t.Run("InvalidCreatedByLength", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
 
-
 		longCreatedBy := strings.Repeat("a", 201) // Too long
 		record := ManagementAPIKeyRecord{
 			ID:        keyID,
@@ -254,7 +252,6 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	// Test Non-nil RevokedAt in Create
 	t.Run("NonNilRevokedAtInCreate", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
-
 
 		revokeTime := time.Now().UTC()
 		record := ManagementAPIKeyRecord{
@@ -638,7 +635,6 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	t.Run("ScopeSortingAppliedDuringNormalization", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
 
-
 		scope2 := ManagementAPIScope{Permission: "write", Environment: "prod", Resource: "users"}
 		scope1 := ManagementAPIScope{Permission: "read", Environment: "prod", Resource: "users"} // Should come first alphabetically
 		scope3 := ManagementAPIScope{Permission: "delete", Environment: "prod", Resource: "users"}
@@ -682,7 +678,6 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	t.Run("ScopeDeduplicationRejectsDuplicate", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
 
-
 		scope := ManagementAPIScope{Permission: "read", Environment: "prod", Resource: "users"}
 		duplicateScope := scope // Exact duplicate
 
@@ -709,7 +704,6 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	// Test that timezones are normalized to UTC
 	t.Run("TimezoneNormalizationToUTC", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
-
 
 		// Use a non-UTC time (e.g., with timezone offset)
 		localTime := now.Add(5 * time.Hour) // UTC+5
@@ -867,13 +861,12 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	t.Run("TooManyScopesRejected", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
 
-
 		tooManyScopes := make([]ManagementAPIScope, 129)
 		for i := range tooManyScopes {
 			tooManyScopes[i] = ManagementAPIScope{
 				Permission:  "read",
-				Environment:  "prod",
-				Resource:     fmt.Sprintf("user-%d", i),
+				Environment: "prod",
+				Resource:    fmt.Sprintf("user-%d", i),
 			}
 		}
 
@@ -901,9 +894,8 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	t.Run("ExpiredBeforeCreatedRejected", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
 
-
 		createdAfterExpires := now.Add(1 * time.Hour) // After expiresAt
-		expiresAtTime := now // Before created
+		expiresAtTime := now                          // Before created
 
 		record := ManagementAPIKeyRecord{
 			ID:        keyID,
@@ -912,7 +904,7 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 			Audience:  audience,
 			Scopes:    []ManagementAPIScope{scope},
 			CreatedAt: createdAfterExpires, // After expiresAt
-			ExpiresAt: expiresAtTime,      // Before created
+			ExpiresAt: expiresAtTime,       // Before created
 			CreatedBy: createdBy,
 		}
 
@@ -1003,7 +995,7 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateManagementAPIKey failed: %v", err)
 		}
-		
+
 		// Verify the audience was trimmed in storage
 		record2, err := testStore.GetManagementAPIKey(keyID)
 		if err != nil {
@@ -1134,7 +1126,7 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 		}
 
 		record2 := ManagementAPIKeyRecord{
-			ID:        keyID, // Same ID
+			ID:        keyID,                           // Same ID
 			Verifier:  []byte(strings.Repeat("y", 32)), // Different verifier
 			ActorID:   actorID,
 			Audience:  audience,
@@ -1193,9 +1185,9 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 
 		// Both should return the same record (compare by all fields)
 		if firstRevoke.ID != secondRevoke.ID ||
-		   firstRevoke.ActorID != secondRevoke.ActorID ||
-		   firstRevoke.Audience != secondRevoke.Audience ||
-		   len(firstRevoke.Scopes) != len(secondRevoke.Scopes) {
+			firstRevoke.ActorID != secondRevoke.ActorID ||
+			firstRevoke.Audience != secondRevoke.Audience ||
+			len(firstRevoke.Scopes) != len(secondRevoke.Scopes) {
 			t.Error("Expected first and second revokes to return same record")
 		}
 	})
@@ -1207,8 +1199,8 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 		// Use a permission that's definitely too long (uppercase letter breaks the pattern [a-z])
 		scopeInvalidPerm := ManagementAPIScope{
 			Permission:  "A" + strings.Repeat("b", 127), // Starts with uppercase - breaks name pattern
-			Environment:  "prod",
-			Resource:     "users",
+			Environment: "prod",
+			Resource:    "users",
 		}
 
 		record := ManagementAPIKeyRecord{
@@ -1235,9 +1227,8 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	t.Run("InvalidCreatedByLengthWithWhitespaceRejected", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
 
-
 		longCreatedByWithSpace := "admin-user with extra space that makes it too long"
-		
+
 		record := ManagementAPIKeyRecord{
 			ID:        keyID,
 			Verifier:  []byte(strings.Repeat("x", 32)),
@@ -1262,11 +1253,10 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	t.Run("InvalidScopeEnvironmentRejected", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
 
-
 		scopeInvalidEnv := ManagementAPIScope{
 			Permission:  "read",
 			Environment: "PRODUCTION", // Uppercase should be rejected by name pattern
-			Resource:     "users",
+			Resource:    "users",
 		}
 
 		record := ManagementAPIKeyRecord{
@@ -1292,7 +1282,6 @@ func TestManagementAPIKeyLifecycle(t *testing.T) {
 	// Test Invalid Resource in scope
 	t.Run("InvalidScopeResourceRejected", func(t *testing.T) {
 		keyID := generateValidManagementAPIKeyID()
-
 
 		scopeInvalidResource := ManagementAPIScope{
 			Permission:  "read",
