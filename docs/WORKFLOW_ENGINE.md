@@ -97,6 +97,11 @@ than the limit allows, the operation instead suspends for an operator with
 `core.operation.retry_limit`, still holding the VM. A mutating call is never
 kept this way.
 
+The current bbolt deployment supports one controller process per database
+file. The engine has an in-process dispatcher guard and the store uses
+revision-checked updates; there is no distributed worker lease. Multiple
+controllers or remote workers need a different transactional locking design.
+
 When every step has succeeded, the engine checks the operation's postconditions
 and builds its typed result. An unmet postcondition fails the operation with
 `core.workflow.postcondition_unmet`, and an unusable result suspends it with
@@ -111,11 +116,6 @@ strand the operation, because an operation without an unfinished step cannot be
 resumed. A record or file that is absent still counts as an unmet postcondition,
 as does a read failure that the workflow reports without its cause. A readiness
 result that has expired by the next run also fails the operation.
-
-The current bbolt deployment supports one controller process per database
-file. The engine has an in-process dispatcher guard and the store uses
-revision-checked updates; there is no distributed worker lease. Multiple
-controllers or remote workers need a different transactional locking design.
 
 ## Limits
 
