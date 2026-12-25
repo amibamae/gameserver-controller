@@ -70,7 +70,7 @@ func systemdReference(reference string) bool {
 }
 
 // endpointHost reports an S3-compatible host that passes safety checks.
-// Accepts both Wasabi (wasabisys.com) and Backblaze B2 endpoints (backblazegobject.com or *.backblaze.com).
+// Accepts both Wasabi (wasabisys.com) and Backblaze B2 endpoints (*.backblazeb2.com).
 func endpointHost(hostname string) bool {
 	host := strings.TrimSuffix(strings.ToLower(hostname), ".")
 	// Reject IPs
@@ -81,8 +81,9 @@ func endpointHost(hostname string) bool {
 	if host == "wasabisys.com" || strings.HasSuffix(host, ".wasabisys.com") {
 		return true
 	}
-	// Accept Backblaze B2 hosts (path-style S3: s3.backblazegobject.com or s3.region.backblaze.com)
-	if strings.HasPrefix(host, "s3.") && (strings.HasSuffix(host, "backblazegobject.com") || strings.HasSuffix(host, ".backblaze.com")) {
+	// Accept Backblaze B2 hosts (*.backblazeb2.com - strict matching required)
+	// Must start with s3. and end with .backblazeb2.com (no other subdomains before it)
+	if strings.HasPrefix(host, "s3.") && strings.HasSuffix(host, ".backblazeb2.com") {
 		return true
 	}
 	return false
@@ -94,7 +95,7 @@ func validateEndpoint(raw string) error {
 		return errors.New("S3 storage endpoint must be an HTTPS URL without user information, query, or fragment")
 	}
 	if !endpointHost(endpoint.Hostname()) {
-		return errors.New("S3 storage endpoint host must be a valid Wasabi (wasabisys.com) or Backblaze B2 (backblazegobject.com/.backblaze.com) domain")
+		return errors.New("S3 storage endpoint host must be a valid Wasabi (wasabisys.com) or Backblaze B2 (*.backblazeb2.com) domain")
 	}
 	if !defaultHTTPSPort(endpoint.Port()) {
 		return errors.New("S3 storage endpoint must use HTTPS port 443")

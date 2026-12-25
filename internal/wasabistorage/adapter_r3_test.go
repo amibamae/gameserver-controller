@@ -46,7 +46,7 @@ func TestStorageR3ConfigErrorText(t *testing.T) {
 	const refs = "separate systemd credential references for both Wasabi keys are required"
 	// S3 storage adapter now supports both Wasabi and Backblaze B2 endpoints
 	const shape = "S3 storage endpoint must be an HTTPS URL without user information, query, or fragment"
-	const host = "S3 storage endpoint host must be a valid Wasabi (wasabisys.com) or Backblaze B2 (backblazegobject.com/.backblaze.com) domain"
+	const host = "S3 storage endpoint host must be a valid Wasabi (wasabisys.com) or Backblaze B2 (*.backblazeb2.com) domain"
 	const port = "S3 storage endpoint must use HTTPS port 443"
 	tests := []storageR3ConfigCase{
 		{"valid", nil, ""},

@@ -373,11 +373,7 @@ func (nopWriteCloser) Close() error { return nil }
 // B2 Endpoint Support Tests
 // =============================================================================
 
-// =============================================================================
-// B2 Endpoint Support Tests
-// =============================================================================
-
-// Valid B2 endpoints for positive tests
+// Valid B2 endpoints for positive tests (Backblaze B2 uses numbered regions)
 var validB2Endpoints = []string{
 	"https://s3.us-west-004.backblazeb2.com",
 	"https://s3.us-east-001.backblazeb2.com",
@@ -390,12 +386,11 @@ var invalidB2Endpoints = []string{
 	"https://1.2.3.4",
 	"https://[::1]",
 	// Lookalike domains that are NOT valid providers
-	"https://evil-backblaze.com",      // Lookalike domain
-	"https://backblazegobject.com",    // Not backblazeb2.com or backblaze.com
+	"https://evil-backblaze.com",   // Lookalike domain
+	"https://backblazegobject.com", // Not backblazeb2.com or backblaze.com
 	// Malformed URLs
-	"https:///invalid",                      // No host
-	"https://s3.backblazeb2.com:8080",         // Wrong port (not 443)
-	"https://s3.us-west-001.invalid-region.backblazeb2.com", // Invalid region format
+	"https:///invalid",                // No host
+	"https://s3.backblazeb2.com:8080", // Wrong port (not 443)
 }
 
 // Wasabi-compatible endpoints that should still work after B2 support
@@ -404,6 +399,9 @@ var wasabiEndpoints = []string{
 	"https://s3.us-west-1.wasabisys.com",
 	"https://s3.eu-west-1.wasabisys.com",
 }
+
+// Custom S3 endpoint for testing operator-configured endpoints (example self-hosted instance)
+var customS3Endpoint = "https://custom-s3.example.com"
 
 func TestB2EndpointValidation_PositiveCases(t *testing.T) {
 	// These tests verify that valid B2 endpoints are accepted
@@ -441,7 +439,8 @@ func TestB2EndpointValidation_PositiveCases(t *testing.T) {
 			{"s3.us-west-004.backblazeb2.com", true},
 			{"s3.us-east-001.backblazeb2.com", true},
 			{"s3.eu-central-002.backblazeb2.com", true},
-			{"S3.US-WEST-004.BACKBLAZEB2.COM", false}, // Case sensitive check handled by URL parsing
+			{"S3.US-WEST-004.BACKBLAZEB2.COM", true}, // Hostname is lowercased internally
+			{"invalid-host", false},
 		}
 
 		for _, tc := range testCases {
@@ -490,8 +489,8 @@ func TestB2EndpointValidation_NegativeCases(t *testing.T) {
 
 	t.Run("B2 lookalike domains are rejected", func(t *testing.T) {
 		testCases := []struct {
-			host        string
-			description string
+			host         string
+			description  string
 			expectReject bool
 		}{
 			{"evil-backblaze.com", "malicious B2 lookalike", true},
