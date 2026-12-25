@@ -50,7 +50,10 @@ var startReadiness = startedReadiness{operationType: "server.start", inspectStep
 //
 // Known limit: a repeated check is refused when its reply is recorded more
 // than readinessClockSkew after the evaluation, even if the evaluation is
-// fresh. That fails safely. Storing a dispatch time per attempt would remove it.
+// fresh. That holds for each check too: a check set that takes longer than
+// readinessClockSkew is refused because its first check is that much older than
+// the recorded reply. Both fail safely. Storing a dispatch time per attempt
+// would remove the limit.
 func readinessDispatch(step store.OperationStep) *time.Time {
 	if step.Attempt > 1 {
 		return step.CompletedAt

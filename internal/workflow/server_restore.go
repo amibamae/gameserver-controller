@@ -748,7 +748,7 @@ func checkRestoreStart(_ context.Context, w *ServerRestoreWorkflow, check restor
 	if !w.restoreReadinessDeclared(check.server, check.profile) {
 		return errors.New("runtime start requires the current trusted readiness policy")
 	}
-	return nil
+	return restoreReadiness.checkCapabilities(check.operation.Steps)
 }
 
 // restoreReadinessDeclared reports whether the game adapter declares the

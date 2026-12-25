@@ -177,7 +177,10 @@ var provisionPrerequisites = map[string]func(provisionPrerequisiteCheck) error{
 		return requirePrerequisite(!c.restoring || provisionRestoreSucceeded(c.operation), "execution unit creation requires verified completion of the requested backup restore")
 	},
 	provisionStartUnitStep: func(c provisionPrerequisiteCheck) error {
-		return requirePrerequisite(c.succeeded(provisionCreateUnitStep) && provisionUnitCreated(c.operation), "execution unit start requires a verified stopped or unchanged unit")
+		if !c.succeeded(provisionCreateUnitStep) || !provisionUnitCreated(c.operation) {
+			return errors.New("execution unit start requires a verified stopped or unchanged unit")
+		}
+		return provisionReadiness.checkCapabilities(c.operation.Steps)
 	},
 	provisionInspectUnitStep: func(c provisionPrerequisiteCheck) error {
 		return requirePrerequisite(c.succeeded(provisionStartUnitStep) && provisionUnitStarted(c.operation), "unit inspection requires a completed start")
