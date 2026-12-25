@@ -285,8 +285,8 @@ func (f *fixture) checkPendingInspect(t *testing.T, name string, expected wantPo
 type storeFaults struct {
 	*store.BoltStore
 	begin, record, settle error
-	// beginSaved fails a write that did reach the disk.
-	beginSaved error
+	// beginSaved and recordSaved fail a write that did reach the disk.
+	beginSaved, recordSaved error
 }
 
 func (s *storeFaults) BeginInstancePower(intent store.InstancePowerIntent, after uint64) (store.InstancePowerRecord, error) {
@@ -304,7 +304,11 @@ func (s *storeFaults) RecordInstancePowerTask(current store.InstancePowerRecord,
 	if s.record != nil {
 		return store.InstancePowerRecord{}, s.record
 	}
-	return s.BoltStore.RecordInstancePowerTask(current, taskID)
+	record, err := s.BoltStore.RecordInstancePowerTask(current, taskID)
+	if s.recordSaved != nil {
+		return store.InstancePowerRecord{}, s.recordSaved
+	}
+	return record, err
 }
 
 func (s *storeFaults) SettleInstancePower(current store.InstancePowerRecord, reason string) (store.InstancePowerRecord, error) {

@@ -93,13 +93,14 @@ func (a *Adapter) findLostTask(ctx context.Context) int {
 		}
 		return taskUnknown
 	}
+	// How long the task was missing says nothing about when it ended. Reset
+	// this first: a save that reports an error may still have reached the disk.
+	a.seen = evidence{generation: a.pending.record.Generation}
 	record, err := a.powers.RecordInstancePowerTask(a.pending.record, upid)
 	if err != nil {
 		return taskUnknown
 	}
 	a.pending.record = record
-	// How long the task was missing says nothing about when it ended.
-	a.seen = evidence{generation: record.Generation}
 	return taskRunning
 }
 

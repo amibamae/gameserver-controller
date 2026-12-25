@@ -69,6 +69,57 @@ func TestHoldRestartsWhenALostTaskAppears(t *testing.T) {
 	}
 }
 
+// TestHoldRestartsWhenSavingALostTaskReportsAnError: the task ID reached the
+// disk, so the next call no longer sees a lost task to adopt.
+func TestHoldRestartsWhenSavingALostTaskReportsAnError(t *testing.T) {
+	f := newFixture(t, testCredentials{}, map[string][]reply{
+		statusPath: {running}, stopPath: {lost}, stopTask: {taskReply(stopUPID, "101", "stopped", "VM quit/powerdown failed - got timeout")},
+	})
+	f.outcome(t, capabilityStop)
+	f.outcome(t, capabilityStop)
+	f.now = f.now.Add(unresolvedHold - time.Second)
+	f.proxmox.set(tasksPath, taskListReply(listed(stopUPID, false)))
+	f.faults.recordSaved = errors.New("disk full")
+	f.outcome(t, capabilityStop)
+	f.faults.recordSaved = nil
+	f.checkSaved(t, store.InstancePowerPending, "", stopUPID)
+	f.proxmox.takeCalls()
+	f.now = f.now.Add(time.Second)
+	f.outcome(t, capabilityStop)
+	if sent := f.sent(stopPath); sent != 0 {
+		t.Fatalf("requests = %d, want none inside the new hold", sent)
+	}
+	f.now = f.now.Add(unresolvedHold)
+	f.outcome(t, capabilityStop)
+	if sent := f.sent(stopPath); sent != 1 {
+		t.Fatalf("requests = %d, want 1 after the new hold", sent)
+	}
+}
+
+// TestAmbiguousLostReplyStaysPending: ended tasks that could be this request
+// or someone else's never release it, however long ago they were seen.
+func TestAmbiguousLostReplyStaysPending(t *testing.T) {
+	const secondStart = "UPID:pve01:00001A35:0012D695:5F8A1B34:qmstart:101:gsc@pve!controller:"
+	for name, entries := range map[string][]string{
+		"two of this token":    {listed(startUPID, false), listed(secondStart, false)},
+		"one of another token": {listed(siblingStart, false)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, testCredentials{}, map[string][]reply{statusPath: {stopped}, startPath: {lost}})
+			f.outcome(t, capabilityStart)
+			f.proxmox.set(tasksPath, taskListReply(entries...))
+			for range 3 {
+				f.now = f.now.Add(unresolvedHold)
+				f.outcome(t, capabilityStart)
+			}
+			f.checkSaved(t, store.InstancePowerPending, "", "")
+			if sent := f.sent(startPath); sent != 1 {
+				t.Fatalf("requests = %d, want 1", sent)
+			}
+		})
+	}
+}
+
 // TestIntentPreparedBeforeAnotherRequestIsRefused: a second adapter for the
 // same guest used the store between this one's preparation and its save.
 func TestIntentPreparedBeforeAnotherRequestIsRefused(t *testing.T) {
