@@ -23,6 +23,10 @@ const defaultGracefulStopTimeout = 2 * time.Minute
 type ServerStopProfile struct {
 	GameReleaseID string
 	UnitRef       json.RawMessage
+	// ProxyRouted reports that the controller configuration routes players to the
+	// server through a proxy, even if its stored definition names no network
+	// profile.
+	ProxyRouted bool
 }
 
 // ServerStopProfileResolver must resolve immutable trusted metadata. Client

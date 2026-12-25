@@ -55,6 +55,8 @@ func validateReferenceLifecycle(problems *[]string, label string, profile *Refer
 	requireConfig(problems, !profile.AllowDestroy || profile.Backup != nil, label+".allow_destroy requires backup")
 	validateReferenceRestore(problems, label, profile)
 	validateReferenceRecover(problems, label+".recover", profile.Recover)
+	requireConfig(problems, profile.Recover == nil || profile.Backup == nil, label+".recover cannot be combined with backup until proxy drain is integrated")
+	requireConfig(problems, profile.Recover == nil || profile.Restore == nil, label+".recover cannot be combined with restore until proxy drain is integrated")
 }
 
 func validateReferenceDeploymentNames(problems *[]string, label string, profile *ReferenceLifecycle) {

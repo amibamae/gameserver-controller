@@ -100,22 +100,86 @@ func TestReferenceControllerNeverRepeatsAnInterruptedRestart(t *testing.T) {
 	f.requireUnit(t, "running", 2)
 }
 
-// TestReferenceControllerHoldsARecoveryItNoLongerTrusts removes the recover
-// block while a save is unanswered. The step is not dispatched again and
-// nothing restarts.
+// TestReferenceControllerHoldsARecoveryItNoLongerTrusts changes the
+// configuration while a readiness check, which could safely be repeated, is
+// unanswered. The new controller neither repeats it nor registers the backend.
 func TestReferenceControllerHoldsARecoveryItNoLongerTrusts(t *testing.T) {
+	for name, change := range map[string]func(recoverFixture) string{
+		"recover block removed": func(f recoverFixture) string { return f.f.configText(t, false) },
+		"another backend": func(f recoverFixture) string {
+			return replaceReferenceConfig(t, f.text, "backends: [{id: "+recoverBackend, "backends: [{id: paper-other")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRecoverFixture(t)
+			controller := f.startReady(t)
+			f.setHealth(t, "fail")
+			interrupted := f.interrupt(t, controller, "game.readiness.check", recoverRequest("recover-1"))
+			checks := referenceCallCapabilities(t, f.f.dir, "game", "game.readiness.check")
+
+			f.text = change(f)
+			restarted := f.start(t)
+			waitRecoverNeedsOperator(t, f.ctx, restarted, interrupted.OperationID)
+			if again := referenceCallCapabilities(t, f.f.dir, "game", "game.readiness.check"); again != checks {
+				t.Fatalf("readiness checked %d times, want %d", again, checks)
+			}
+			f.requireBridge(t, "draining", recoverBridgeChange{"drain", 0, 0})
+			f.requireUnit(t, "running", 2)
+		})
+	}
+}
+
+// TestReferenceControllerFinishesARecoveryStoppedDuringReadiness stops the
+// controller during the readiness check after the restart. The next controller
+// repeats only that check and lets players back in.
+func TestReferenceControllerFinishesARecoveryStoppedDuringReadiness(t *testing.T) {
 	f := newRecoverFixture(t)
 	controller := f.startReady(t)
 	f.setHealth(t, "fail")
-	interrupted := f.interrupt(t, controller, "game.save.request", recoverRequest("recover-1"))
+	interrupted := f.interrupt(t, controller, "game.readiness.check", recoverRequest("recover-1"))
+	requireInterruptedRead(t, f.f.dir, interrupted.OperationID, "check-readiness")
 
-	f.text = f.f.configText(t, false)
 	restarted := f.start(t)
-	waitRecoverNeedsOperator(t, f.ctx, restarted, interrupted.OperationID)
-	if restarted.SupportsServerOperation("server.recover", referenceServer, referenceEnvironment) {
-		t.Fatal("server.recover is still offered without its block")
+	requireOnlyRepeat(t, waitReferenceOperation(t, f.ctx, restarted, interrupted.OperationID), "check-readiness")
+	requireReferenceServerState(t, restarted, protocolstate.ServerReady)
+	f.requireBridge(t, "registered", recoverBridgeChange{"drain", 0, 0}, recoverBridgeChange{"register", 1, 1})
+	f.requireUnit(t, "running", 2)
+}
+
+// TestReferenceControllerRecoversADegradedGame restarts a game whose health
+// check only warns.
+func TestReferenceControllerRecoversADegradedGame(t *testing.T) {
+	f := newRecoverFixture(t)
+	controller := f.startReady(t)
+	f.setHealth(t, "warn")
+	runKeyedReferenceOperation(t, f.ctx, controller, recoverRequest("recover-1"))
+	f.requireUnit(t, "running", 2)
+}
+
+// TestReferenceControllerNeverStopsARoutedServerAsUndrained stops a server
+// that has players routed to it. The default stop asks for a drain, which is
+// not integrated, so it is refused before any call. A stop without one runs
+// and leaves the backend alone.
+func TestReferenceControllerNeverStopsARoutedServerAsUndrained(t *testing.T) {
+	f := newRecoverFixture(t)
+	controller := f.startReady(t)
+	before := referenceCallCounts(t, f.f.dir)
+	_, _, err := acceptKeyedReferenceOperation(t, f.ctx, controller, referenceRequest{"server.stop", "stop-1", referenceDocument{}})
+	const want = "configured proxy drain requires a trusted proxy profile and adapter integration"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("stop with the default drain = %v, want %q", err, want)
+	}
+	if after := referenceCallCounts(t, f.f.dir); !reflect.DeepEqual(after, before) {
+		t.Fatalf("a refused stop reached adapters: %v -> %v", before, after)
 	}
 	f.requireUnit(t, "running", 1)
+
+	stopped := runKeyedReferenceOperation(t, f.ctx, controller, referenceRequest{"server.stop", "stop-2", referenceDocument{"drain": false}})
+	if !strings.Contains(string(stopped.Result), `"proxy_drain":{"outcome":"not_requested"}`) {
+		t.Fatalf("stop result = %s, want the drain reported as not requested", stopped.Result)
+	}
+	f.requireUnit(t, "stopped", 1)
+	f.requireBridge(t, "registered")
 }
 
 func waitRecoverNeedsOperator(t *testing.T, ctx context.Context, controller *Runtime, operationID string) {
@@ -143,19 +207,23 @@ func (f recoverFixture) requireUnit(t *testing.T, state string, starts int) {
 }
 
 // TestReferenceRecoverRefusesAnUntrustedStep provisions a server, then checks
-// a recovery step against profiles that no longer allow it. The wrapped
-// workflow is nil, so reaching it would panic.
+// a recorded drain against its own profile and against one that names another
+// backend. The wrapped workflow is nil, so reaching it would panic.
 func TestReferenceRecoverRefusesAnUntrustedStep(t *testing.T) {
 	f := newRecoverFixture(t)
 	controller := f.startReady(t)
-	profile := referenceRecoverTestProfile()
-	profile.unit = referenceResource{Kind: "execution_unit", Adapter: referenceExecution, Environment: referenceEnvironment, ID: "another-unit"}
-	guarded := referenceRecoverWorkflow{guard: referenceDispatchGuard{profiles: &referenceProfiles{
-		store: controller.Store, servers: map[string]referenceProfile{referenceServer: profile},
-	}}}
-	record := store.OperationRecord{OperationType: "server.recover", Target: store.OperationTarget{ServerID: referenceServer, EnvironmentID: referenceEnvironment}}
-	step := store.OperationStep{CapabilityName: "execution.unit.restart", AdapterID: referenceExecution}
+	profiles := f.referenceProfiles(t, controller, f.text)
+	guarded := referenceRecoverWorkflow{guard: referenceDispatchGuard{profiles: profiles}}
+	target := (&referenceProvider{}).gameTarget()
+	target["backend_id"] = recoverBackend
+	step := store.OperationStep{CapabilityName: "integration.proxy.backend.drain", AdapterID: recoverTestProxy, Input: referenceJSON(t, referenceDocument{"target": target})}
+	record := store.OperationRecord{OperationType: "server.recover", Steps: []store.OperationStep{step},
+		Target: store.OperationTarget{ServerID: referenceServer, EnvironmentID: referenceEnvironment}}
+	if err := profiles.checkRecordedStep(f.ctx, record, step); err != nil {
+		t.Fatalf("the exact recorded drain was refused: %v", err)
+	}
 
+	profiles.servers[referenceServer].recover.BackendID = "another-backend"
 	refusal := guarded.CheckPreconditions(f.ctx, record, step)
 	if !errors.Is(refusal, errReferenceDispatchRefused) {
 		t.Fatalf("dispatch check = %v, want a refusal", refusal)
@@ -169,6 +237,24 @@ func TestReferenceRecoverRefusesAnUntrustedStep(t *testing.T) {
 	}
 }
 
+// referenceProfiles builds the profiles a controller with text would use.
+func (f recoverFixture) referenceProfiles(t *testing.T, controller *Runtime, text string) *referenceProfiles {
+	t.Helper()
+	manifest, err := loadReleaseManifest(referenceManifestSettings(), f.f.configPath, referenceManifestSchemas(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := config.Parse(strings.NewReader(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := newReferenceProfiles(controller, value, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return profiles
+}
+
 // TestReferenceRecoverResolvesOnlyWithItsBlock resolves the policy of a
 // provisioned server with and without the recover block.
 func TestReferenceRecoverResolvesOnlyWithItsBlock(t *testing.T) {
@@ -178,23 +264,17 @@ func TestReferenceRecoverResolvesOnlyWithItsBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := loadReleaseManifest(referenceManifestSettings(), f.f.configPath, referenceManifestSchemas(t))
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, text := range []string{f.text, f.f.configText(t, false)} {
-		value, err := config.Parse(strings.NewReader(text))
-		if err != nil {
-			t.Fatal(err)
-		}
-		profiles, err := newReferenceProfiles(controller, value, manifest)
-		if err != nil {
-			t.Fatal(err)
-		}
+		profiles := f.referenceProfiles(t, controller, text)
 		recovery, err := profiles.ResolveServerRecover(f.ctx, stored.Record)
 		if strings.Contains(text, "recover:") {
 			if err != nil || recovery.BackendID != recoverBackend {
 				t.Fatalf("resolve with the block = %+v, %v", recovery, err)
+			}
+			undeployed := stored.Record
+			undeployed.LifecycleEvents = nil
+			if _, err := profiles.ResolveServerRecover(f.ctx, undeployed); err == nil || err.Error() != "reference runtime requires recorded successful provisioning for this server" {
+				t.Fatalf("resolve without provisioning evidence = %v", err)
 			}
 			continue
 		}

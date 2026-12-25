@@ -293,7 +293,8 @@ func (p *referenceProfiles) ResolveServerStop(ctx context.Context, server store.
 	if err != nil {
 		return workflow.ServerStopProfile{}, err
 	}
-	return workflow.ServerStopProfile{GameReleaseID: profile.provision.GameReleaseID, UnitRef: profile.provision.UnitRef}, nil
+	return workflow.ServerStopProfile{GameReleaseID: profile.provision.GameReleaseID, UnitRef: profile.provision.UnitRef,
+		ProxyRouted: ProfileFromConfig(profile.server).JoinMode != "none"}, nil
 }
 
 func (p *referenceProfiles) deployedProfile(ctx context.Context, server store.LogicalServer) (referenceProfile, error) {

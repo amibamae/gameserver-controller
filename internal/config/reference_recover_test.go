@@ -2,6 +2,7 @@ package config
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ const referenceRecoverYAML = `        recover:
 `
 
 func TestParseReferenceRecover(t *testing.T) {
-	base := referenceBackupConfig(backupStagingYAML)
+	base := validConfig + referenceLifecycleYAML
 	parsed, err := Parse(strings.NewReader(base))
 	if err != nil {
 		t.Fatal(err)
@@ -91,5 +92,26 @@ func TestReferenceRecoverLimits(t *testing.T) {
 				t.Fatalf("problems = %q, want %q", problems, tc.want)
 			}
 		})
+	}
+}
+
+// TestParseRefusesAnUnusableReferenceRecover parses whole files, so a check
+// that is not wired into the lifecycle validation is noticed.
+func TestParseRefusesAnUnusableReferenceRecover(t *testing.T) {
+	const label = "servers[1].lifecycle.reference."
+	for name, tc := range map[string]struct{ text, want string }{
+		"invalid limit": {validConfig + referenceLifecycleYAML + strings.Replace(referenceRecoverYAML, "max_attempts: 2", "max_attempts: 0", 1),
+			label + "recover.max_attempts must be 1-10"},
+		"with backup": {referenceBackupConfig(backupStagingYAML) + referenceRecoverYAML,
+			label + "recover cannot be combined with backup until proxy drain is integrated"},
+	} {
+		if _, err := Parse(strings.NewReader(tc.text)); err == nil || err.Error() != "configuration is invalid:\n - "+tc.want {
+			t.Errorf("%s: parse = %v, want only %q", name, err, tc.want)
+		}
+	}
+	var problems []string
+	validateReferenceLifecycle(&problems, "reference", &ReferenceLifecycle{Recover: &ReferenceRecover{}, Restore: &ReferenceRestore{}})
+	if want := "reference.recover cannot be combined with restore until proxy drain is integrated"; !slices.Contains(problems, want) {
+		t.Errorf("problems with restore = %q, want %q among them", problems, want)
 	}
 }

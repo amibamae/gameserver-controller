@@ -62,7 +62,7 @@ func (p *referenceProfile) bindReferenceRecover(runtime *Runtime, value config.C
 	}
 	network := p.server.Network
 	backendID := network.Backends[0].ID
-	if err := checkRecoverBackendUnshared(value.Servers, p.server.ID, network.Proxy, backendID); err != nil {
+	if err := checkRecoverBackendUnshared(value, p.server.ID, network.Proxy, backendID); err != nil {
 		return err
 	}
 	if err := checkRecoverGrace(value.Controller.Defaults, settings.GracePeriodSeconds); err != nil {
@@ -104,11 +104,12 @@ func (p *referenceProfile) checkRecoverAdapters(runtime *Runtime, value config.C
 }
 
 // checkRecoverBackendUnshared refuses a backend ID that another server uses on
-// the same proxy. The proxy drains by backend ID, so recovering one server
-// would drain the other's players.
-func checkRecoverBackendUnshared(servers []config.ServerProfile, serverID, proxy, backendID string) error {
-	for _, other := range servers {
-		if other.ID == serverID || other.Network == nil || other.Network.Proxy != proxy {
+// the same proxy, through this adapter or another one. The proxy drains by
+// backend ID, so recovering one server would drain the other's players.
+func checkRecoverBackendUnshared(value config.Config, serverID, proxy, backendID string) error {
+	identity := proxyIdentity(value.Adapters, proxy)
+	for _, other := range value.Servers {
+		if other.ID == serverID || other.Network == nil || proxyIdentity(value.Adapters, other.Network.Proxy) != identity {
 			continue
 		}
 		shares := func(backend config.NetworkBackend) bool { return backend.ID == backendID }
@@ -117,6 +118,18 @@ func checkRecoverBackendUnshared(servers []config.ServerProfile, serverID, proxy
 		}
 	}
 	return nil
+}
+
+// proxyIdentity names the proxy behind an adapter. A Velocity bridge must report
+// the configured proxy_instance_id, so two adapters with the same one reach the
+// same proxy. Any other adapter is identified by its own ID.
+func proxyIdentity(adapters []config.AdapterProfile, adapterID string) string {
+	for _, profile := range adapters {
+		if velocity, ok := profile.Settings.(*VelocitySettings); ok && profile.ID == adapterID {
+			return "velocity\x00" + velocity.ProxyInstanceID
+		}
+	}
+	return adapterID
 }
 
 // checkRecoverGrace refuses a grace period the adapter call cannot outlast.

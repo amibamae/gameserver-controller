@@ -36,8 +36,8 @@ func recoverTestConfig(servers ...config.ServerProfile) config.Config {
 }
 
 // referenceRecoverRuntime registers the adapters recovery needs, leaving out
-// the capability named omit.
-func referenceRecoverRuntime(t *testing.T, omit string) *Runtime {
+// the capability named omit and applying each change to the added ones.
+func referenceRecoverRuntime(t *testing.T, omit string, changes ...func(*adapter.Capability)) *Runtime {
 	t.Helper()
 	runtime := referenceGameRuntime(t, func(c adapter.Capability) bool { return c.Name != omit })
 	version := runtime.Schemas.ProtocolVersion()
@@ -63,6 +63,11 @@ func referenceRecoverRuntime(t *testing.T, omit string) *Runtime {
 		RequiredPermissions: []string{}, InputSchemaURI: prefix + "velocity-player-transfer-request", OutputSchemaURI: prefix + "velocity-player-transfer-result"})
 	for _, descriptor := range []adapter.Descriptor{execution, proxy} {
 		descriptor.Capabilities = slices.DeleteFunc(descriptor.Capabilities, func(c adapter.Capability) bool { return c.Name == omit })
+		for _, change := range changes {
+			for i := range descriptor.Capabilities {
+				change(&descriptor.Capabilities[i])
+			}
+		}
 		if err := runtime.Registry.Register(fakeadapter.New(descriptor)); err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +146,7 @@ func TestReferenceRecoverAllowsUnrelatedBackends(t *testing.T) {
 	}
 	servers := []config.ServerProfile{{ID: "self", Network: network("p", "b")}, {ID: "no-network"},
 		{ID: "other-proxy", Network: network("q", "b")}, {ID: "other-backend", Network: network("p", "c")}}
-	if err := checkRecoverBackendUnshared(servers, "self", "p", "b"); err != nil {
+	if err := checkRecoverBackendUnshared(config.Config{Servers: servers}, "self", "p", "b"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -222,14 +227,64 @@ func TestReferenceRecoverRecordedStepsKeepTheirPins(t *testing.T) {
 	}
 }
 
-// TestReferenceRecoverPinsEveryRestartInput names the pinned restart inputs, so
+// TestReferenceRecoverPinsEveryRecordedInput names every pinned input, so
 // dropping one is noticed.
-func TestReferenceRecoverPinsEveryRestartInput(t *testing.T) {
+func TestReferenceRecoverPinsEveryRecordedInput(t *testing.T) {
 	profile := referenceProfile{recover: &workflow.ServerRecoverProfile{}}
-	pins := profile.referenceRecoverPins(store.LogicalServer{})
-	got := slices.Sorted(maps.Keys(pins["execution.unit.restart"]))
-	if want := []string{"force", "grace_period_seconds", "release_id", "target", "unit_ref"}; !slices.Equal(got, want) {
-		t.Fatalf("restart pins = %v, want %v", got, want)
+	pinned := map[string][]string{}
+	for capability, fields := range profile.referenceRecoverPins(store.LogicalServer{}) {
+		pinned[capability] = slices.Sorted(maps.Keys(fields))
+	}
+	want := map[string][]string{
+		"hosting.instance.inspect":           {"instance_ref"},
+		"game.health.check":                  {"game_release_id", "instance_ref", "required_check_ids"},
+		"execution.unit.inspect":             {"unit_ref"},
+		"integration.proxy.backend.drain":    {"target"},
+		"game.save.request":                  {"release_id", "target"},
+		"execution.unit.restart":             {"force", "grace_period_seconds", "release_id", "target", "unit_ref"},
+		"game.readiness.check":               {"game_release_id", "instance_ref", "readiness_check_set_id", "required_checks"},
+		"integration.proxy.backend.register": {"target"},
+	}
+	if !reflect.DeepEqual(pinned, want) {
+		t.Fatalf("pins = %v, want %v", pinned, want)
+	}
+}
+
+// TestReferenceRecoverRefusesAReadOnlyDrain requires the proxy to declare the
+// drain as a change, so the engine never treats a drain as repeatable.
+func TestReferenceRecoverRefusesAReadOnlyDrain(t *testing.T) {
+	profile, runtime := referenceRecoverTestProfile(), referenceRecoverRuntime(t, "", func(c *adapter.Capability) {
+		c.Mutating = c.Mutating && c.Name != "integration.proxy.backend.drain"
+	})
+	err := profile.bindReferenceRecover(runtime, recoverTestConfig(profile.server))
+	if want := `reference adapter "integration.velocity" lacks compatible integration.proxy.backend.drain`; err == nil || err.Error() != want {
+		t.Fatalf("bind with a read-only drain = %v, want %q", err, want)
+	}
+}
+
+// TestReferenceRecoverRefusesABackendSharedThroughAnotherAdapter configures
+// two adapters. They reach the same proxy exactly when they name the same
+// proxy instance, whatever their bridge URLs are.
+func TestReferenceRecoverRefusesABackendSharedThroughAnotherAdapter(t *testing.T) {
+	velocity := func(id, instance string) config.AdapterProfile {
+		return config.AdapterProfile{ID: id, Settings: &VelocitySettings{BridgeURL: "https://" + id + ".example", ProxyInstanceID: instance}}
+	}
+	network := func(proxy string) *config.ServerNetwork {
+		return &config.ServerNetwork{Proxy: proxy, Backends: []config.NetworkBackend{{ID: "b"}}}
+	}
+	for instance, want := range map[string]string{
+		"proxy-1": `recover requires its own proxy backend; server other also uses backend "b"`,
+		"proxy-2": "",
+	} {
+		value := config.Config{Adapters: []config.AdapterProfile{velocity("p", "proxy-1"), velocity("q", instance)},
+			Servers: []config.ServerProfile{{ID: "self", Network: network("p")}, {ID: "other", Network: network("q")}}}
+		got := ""
+		if err := checkRecoverBackendUnshared(value, "self", "p", "b"); err != nil {
+			got = err.Error()
+		}
+		if got != want {
+			t.Errorf("second adapter on %s: %q, want %q", instance, got, want)
+		}
 	}
 }
 

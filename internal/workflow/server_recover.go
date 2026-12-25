@@ -101,6 +101,7 @@ var _ interface {
 	CompletionValidator
 	PreconditionFailureHandler
 	DispatchGuard
+	InterruptedReadRetrier
 } = (*ServerRecoverWorkflow)(nil)
 
 // NewServerRecoverWorkflow checks every dependency before the assertion TTL.

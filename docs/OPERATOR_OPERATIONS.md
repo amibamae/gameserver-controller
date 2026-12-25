@@ -115,6 +115,9 @@ stops the execution unit, and confirms termination.
   stop is **not** the default; when supported it needs a separate capability,
   permission, an explicit `force=true`, and a valid `approval_id` (the schema
   rejects `force=true` without an approval reference).
+- **Servers behind a proxy:** the proxy drain is not integrated yet, so the
+  controller refuses a stop that asks for one, which is the default. Drain the
+  backend at the proxy first (section 6), then send `drain=false`.
 - **Prerequisite:** the server has a running or recorded execution unit.
 - **Postcondition (must hold before `succeeded`):** the runtime is confirmed
   stopped and the save/flush result is recorded; server state is `stopped`.
@@ -126,9 +129,9 @@ then poll the operation. If you intentionally want a hard stop, that requires
 the force path and approval — treat it as an incident action, not a routine
 one.
 
-**This is the operation that "saves" and "drains" for you.** Most operators do
-not need to trigger save or drain separately; a normal `server.stop` already
-drains the backend and saves the world before stopping.
+**This is the operation that saves for you.** Most operators do
+not need to trigger the save separately. The drain step is not integrated yet;
+see above for servers behind a proxy.
 
 ## 5. Save — there is no standalone save
 
@@ -161,9 +164,8 @@ controller's operation catalog.
 
 Two ways an operator drains:
 
-1. **Implicitly, through `server.stop`.** When the configured proxy
-   integration supports draining, `server.stop` drains new-player routing as
-   its first step. This is the normal path for a planned shutdown.
+1. **Implicitly, through `server.stop`.** Not integrated yet: the controller
+   refuses a stop that asks for a drain on a server behind a proxy.
 2. **Directly, against the proxy bridge**, when you want to drain a backend
    without stopping the server (e.g. maintenance that should stop new players
    but keep the world running):
@@ -183,8 +185,7 @@ GET /v1/backends/{backend_id}
 
 `registration` will read `draining`. Connected sessions keep working; new ones
 go to the fallback. To stop the server after a manual drain, run `server.stop`
-(as configured it will attempt the drain again — a backend already draining
-simply stays draining).
+with `drain=false`.
 
 The full set of proxy-bridge routes (`GET/PUT/DELETE /v1/backends/...`,
 `POST .../drain`, session inspect/transfer, `GET /v1/info`) is in the
