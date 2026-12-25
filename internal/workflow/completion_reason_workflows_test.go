@@ -261,8 +261,8 @@ type completionCase struct {
 }
 
 // check interrupts one completion check, which must leave the operation, the
-// server and the capacity slots exactly as they were. The next run must then finish without
-// another adapter call.
+// server and the capacity slots exactly as they were. The next run must then
+// finish without another adapter call.
 func (tc completionCase) check(t *testing.T) {
 	run := tc.build(t)
 	run.finishSteps(t)
@@ -311,9 +311,9 @@ func TestServerWorkflowSurvivesAnInterruptedCompletionCheck(t *testing.T) {
 	}
 }
 
-// TestWorkflowServerReadErrorReachesTheEngine pins that each workflow returns
-// the cause of a failed logical-server read, so the engine recognises it. It
-// does not reproduce a false failure in production: there the engine reads
+// TestWorkflowServerReadErrorReachesTheEngine pins that start, stop and recover
+// return the cause of a failed logical-server read, so the engine recognises
+// it. It does not reproduce a false failure in production: there the engine reads
 // the same store, and it cannot record a failure while that server record is
 // damaged. Only the workflow's own read fails here.
 func TestWorkflowServerReadErrorReachesTheEngine(t *testing.T) {

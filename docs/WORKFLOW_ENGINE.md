@@ -112,8 +112,9 @@ stays `running`, and the next run repeats the check without calling an adapter.
 Suspending instead would strand the operation, because an operation without an
 unfinished step cannot be resumed.
 
-This hold has no time limit. It ignores the operation's deadline and keeps the
-server lock, and the API shows only `running`. The one sign of it is the runner's
+This hold has no time limit of its own, although a readiness result can expire
+meanwhile and fail the operation. It ignores the operation's deadline and keeps
+the server lock, and the API shows only `running`. The one sign of it is the runner's
 `operation run finished` log line with the error, repeated after each 5-second
 scan.
 
