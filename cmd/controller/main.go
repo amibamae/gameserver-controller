@@ -131,14 +131,15 @@ func serveHTTPS(parent context.Context, value config.Config, configPath string, 
 		return fmt.Errorf("start private Velocity route: %w", err)
 	}
 	defer stopWake()
-	server := newManagementServer(management.ListenAddress, handler)
+	log := controllerLog(stdout)
+	server := containedManagementServer(management.ListenAddress, handler, log)
 	// Start background work before serving: handlers read the runner to
 	// queue accepted operations, so it must exist before the first request.
-	runtime.StartMonitoring(ctx, controllerLog(stdout))
-	runtime.StartRunner(ctx, controllerLog(stdout))
+	runtime.StartMonitoring(ctx, log)
+	runtime.StartRunner(ctx, log)
 	serveResult := make(chan error, 1)
 	go func() {
-		serveResult <- server.Serve(tls.NewListener(listener, tlsConfig))
+		serveResult <- server.Serve(managementTLSListener(listener, tlsConfig, managementMaxConnections, log))
 	}()
 	reportStartup(stdout, runtime, management.ListenAddress)
 	err = awaitServerExit(ctx, server, serveResult)
