@@ -289,6 +289,9 @@ func (w *ServerBackupWorkflow) checkBackupStartRuntime(ctx context.Context, e *b
 	if !backupResumeAfterBackup(e.operation) || !lifecycleHeld || !backupValidationConfirmed(e.operation, e.profile) {
 		return errors.New("runtime resume requires a fully validated backup of the exact data generation")
 	}
+	if err := backupReadiness.checkCapabilities(e.operation.Steps); err != nil {
+		return err
+	}
 	return w.verifyBackupValidationStreams(ctx, e.operation, e.profile)
 }
 

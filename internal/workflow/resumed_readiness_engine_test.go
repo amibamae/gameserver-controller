@@ -26,12 +26,15 @@ var errControllerCrash = fmt.Errorf("controller crashed")
 // checks. The other fields falsify the readiness evidence or crash the run.
 type startedRuntimeReplies struct {
 	adapterRuntime
-	starts int
+	operations *store.BoltStore
+	id         string
+	starts     int
 	// previous makes readiness name the runtime before the last start.
 	previous bool
 	// unnamed omits runtime_id, as an adapter at capability version 1 may.
 	unnamed bool
-	// age is how long before its reply a readiness evaluation was made.
+	// age is how long before its recorded dispatch a readiness evaluation was
+	// made. A slow run cannot make such an evaluation look fresher.
 	age time.Duration
 	// crashAt is the step whose next call crashes the controller, before the
 	// adapter acts or, when acted is set, after it. The unit restarts before
@@ -94,7 +97,28 @@ func (r *startedRuntimeReplies) readiness(raw json.RawMessage) (json.RawMessage,
 	if err != nil {
 		return nil, err
 	}
-	return stampReadinessObservation(named, time.Now().UTC().Add(-r.age))
+	observed, err := r.observed()
+	if err != nil {
+		return nil, err
+	}
+	return stampReadinessObservation(named, observed)
+}
+
+// observed is now, or age before the recorded dispatch of the readiness step.
+func (r *startedRuntimeReplies) observed() (time.Time, error) {
+	if r.age == 0 {
+		return time.Now().UTC(), nil
+	}
+	operation, err := r.operations.GetOperation(r.id)
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, step := range operation.Record.Steps {
+		if step.CapabilityName == "game.readiness.check" && step.StartedAt != nil {
+			return step.StartedAt.Add(-r.age), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("the readiness check of %s has no recorded dispatch", r.id)
 }
 
 // startingRun is one accepted operation that starts a unit and then proves it
@@ -107,7 +131,7 @@ type startingRun struct {
 }
 
 func newStartingRun(operations *store.BoltStore, engine *Engine, id string) startingRun {
-	replies := &startedRuntimeReplies{adapterRuntime: engine.adapters}
+	replies := &startedRuntimeReplies{adapterRuntime: engine.adapters, operations: operations, id: id}
 	engine.adapters = replies
 	return startingRun{store: operations, engine: engine, id: id, replies: replies}
 }
@@ -197,7 +221,13 @@ func newStartingBackup(t *testing.T) startingRun {
 
 func newStartingRestore(t *testing.T) startingRun {
 	t.Helper()
+	return newEditedStartingRestore(t, nil)
+}
+
+func newEditedStartingRestore(t *testing.T, editPlan func([]store.OperationStep)) startingRun {
+	t.Helper()
 	f := newRestorePlanTestFixture(t)
+	f.editPlan = editPlan
 	operation, plan := f.defaultPlan(t)
 	f.verifyBackupStream(t, operation, plan)
 	accepted, engine := f.acceptRestore(t, `{"backup_id":"backup-1","replace_existing_data":true,"approval_id":"approval-1","start_after_restore":true}`)

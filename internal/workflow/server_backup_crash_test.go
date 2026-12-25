@@ -58,7 +58,7 @@ func (f *crashedBackup) restart(t *testing.T) {
 	f.openBackupEngine(t, template)
 	f.definition.transfers = &FileServerBackupTransferBroker{root: stage.root, maxStagingBytes: stage.maxStagingBytes,
 		transferLifetime: stage.transferLifetime, artifactLifetime: stage.artifactLifetime}
-	f.replies.adapterRuntime = f.engine.adapters
+	f.replies.adapterRuntime, f.replies.operations = f.engine.adapters, reopened
 	f.engine.adapters = f.replies
 	if _, err := f.engine.Recover(f.ctx); err != nil {
 		t.Fatal(err)

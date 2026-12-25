@@ -42,6 +42,7 @@ type restorePlanTestFixture struct {
 	backupBytes         string
 	observedAt          string
 	compatibilityOutput json.RawMessage
+	editPlan            func([]store.OperationStep) // changes the accepted restore plan
 }
 
 func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
@@ -246,6 +247,9 @@ func (f *restorePlanTestFixture) acceptRestore(t *testing.T, parameters string) 
 	e2e.Steps, err = f.workflow.BuildPlan(context.Background(), e2e)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if f.editPlan != nil {
+		f.editPlan(e2e.Steps)
 	}
 	_, _, err = f.operationStore.AcceptOperation(e2e, testProof(88), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)})
 	if err != nil {

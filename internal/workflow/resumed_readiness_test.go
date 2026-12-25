@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -96,36 +97,51 @@ func (f finishedRun) check(t *testing.T, operation store.OperationRecord, want s
 	}
 }
 
+// readinessClock is read again for every case, so a slow run cannot age the
+// evidence of a later one past its TTL.
+type readinessClock struct{ now, past, later, limit, tooEarly time.Time }
+
+func newReadinessClock() readinessClock {
+	now := time.Now().UTC()
+	limit := now.Add(-readinessClockSkew)
+	return readinessClock{now: now, past: now.Add(-10 * time.Minute), later: now.Add(10 * time.Minute), limit: limit, tooEarly: limit.Add(-time.Nanosecond)}
+}
+
+// evaluatedNow is a first attempt that was answered at once.
+func (c readinessClock) evaluatedNow() readinessTimes {
+	return readinessTimes{1, &c.now, &c.now, c.now, c.now}
+}
+
 // TestReadinessObservationLimit pins both sides of the 30 second allowance.
 // A first attempt is bounded by its dispatch, and a repeated one by the time
 // its reply was recorded, however long ago the first attempt was dispatched.
 func TestReadinessObservationLimit(t *testing.T) {
 	const early = "readiness observation predates its dispatch by more than the 30s clock-skew allowance"
-	now := time.Now().UTC()
-	past, later := now.Add(-10*time.Minute), now.Add(10*time.Minute)
-	limit := now.Add(-readinessClockSkew)
-	tooEarly := limit.Add(-time.Nanosecond)
 	for _, workflow := range startingWorkflows() {
 		finished := finishStartingRun(t, workflow)
 		earlyCheck := fmt.Sprintf("readiness check %q observation predates its dispatch by more than the 30s clock-skew allowance", finished.firstCheck())
 		for _, tc := range []struct {
 			name  string
-			times readinessTimes
+			times func(readinessClock) readinessTimes
 			want  string
 		}{
-			{"first attempt at the limit", readinessTimes{1, &now, &later, limit, limit}, ""},
-			{"first attempt past the limit", readinessTimes{1, &now, &later, tooEarly, tooEarly}, early},
-			{"first attempt with a check past the limit", readinessTimes{1, &now, &later, limit, tooEarly}, earlyCheck},
-			{"first attempt without a dispatch time", readinessTimes{1, nil, &now, now, now}, "readiness step has no recorded dispatch time"},
-			{"repeated attempt at the limit", readinessTimes{2, &past, &now, limit, limit}, ""},
-			{"repeated attempt past the limit", readinessTimes{2, &past, &now, tooEarly, tooEarly}, early},
-			{"repeated attempt with a check past the limit", readinessTimes{2, &past, &now, limit, tooEarly}, earlyCheck},
-			{"repeated attempt without a completion time", readinessTimes{2, &now, nil, now, now}, "readiness step has no recorded dispatch time"},
-			{"repeated attempt with a zero completion time", readinessTimes{2, &now, new(time.Time), now, now}, "readiness step has no recorded dispatch time"},
+			{"first attempt at the limit", func(c readinessClock) readinessTimes { return readinessTimes{1, &c.now, &c.later, c.limit, c.limit} }, ""},
+			{"first attempt past the limit", func(c readinessClock) readinessTimes {
+				return readinessTimes{1, &c.now, &c.later, c.tooEarly, c.tooEarly}
+			}, early},
+			{"first attempt with a check past the limit", func(c readinessClock) readinessTimes { return readinessTimes{1, &c.now, &c.later, c.limit, c.tooEarly} }, earlyCheck},
+			{"first attempt without a dispatch time", func(c readinessClock) readinessTimes { return readinessTimes{1, nil, &c.now, c.now, c.now} }, "readiness step has no recorded dispatch time"},
+			{"repeated attempt at the limit", func(c readinessClock) readinessTimes { return readinessTimes{2, &c.past, &c.now, c.limit, c.limit} }, ""},
+			{"repeated attempt past the limit", func(c readinessClock) readinessTimes {
+				return readinessTimes{2, &c.past, &c.now, c.tooEarly, c.tooEarly}
+			}, early},
+			{"repeated attempt with a check past the limit", func(c readinessClock) readinessTimes { return readinessTimes{2, &c.past, &c.now, c.limit, c.tooEarly} }, earlyCheck},
+			{"repeated attempt without a completion time", func(c readinessClock) readinessTimes { return readinessTimes{2, &c.now, nil, c.now, c.now} }, "readiness step has no recorded dispatch time"},
+			{"repeated attempt with a zero completion time", func(c readinessClock) readinessTimes { return readinessTimes{2, &c.now, new(time.Time), c.now, c.now} }, "readiness step has no recorded dispatch time"},
 		} {
 			t.Run(workflow.name+"/"+tc.name, func(t *testing.T) {
 				operation := provisionR3Clone(finished.operation)
-				tc.times.record(t, &operation, workflow.readiness)
+				tc.times(newReadinessClock()).record(t, &operation, workflow.readiness)
 				finished.check(t, operation, tc.want)
 			})
 		}
@@ -165,11 +181,32 @@ func TestReadinessRuntimeIsExact(t *testing.T) {
 		} {
 			t.Run(workflow.name+"/"+tc.name, func(t *testing.T) {
 				operation := provisionR3Clone(finished.operation)
+				newReadinessClock().evaluatedNow().record(t, &operation, workflow.readiness)
 				provisionR3Output(workflow.inspect, setRuntimeID(tc.inspected))(t, &operation)
 				provisionR3Output(workflow.readiness, setRuntimeID(tc.observed))(t, &operation)
 				finished.check(t, operation, tc.want)
 			})
 		}
+	}
+}
+
+// TestReadinessItselfIsCheckedBeforeItsStart pins the order of the messages:
+// a failed check is reported as such, also when the evidence would not prove
+// the start either.
+func TestReadinessItselfIsCheckedBeforeItsStart(t *testing.T) {
+	for _, workflow := range startingWorkflows() {
+		t.Run(workflow.name, func(t *testing.T) {
+			finished := finishStartingRun(t, workflow)
+			operation := provisionR3Clone(finished.operation)
+			clock := newReadinessClock()
+			readinessTimes{1, nil, &clock.now, clock.now, clock.now}.record(t, &operation, workflow.readiness)
+			provisionR3Output(workflow.readiness, func(output map[string]any) {
+				output["runtime_id"] = "other-runtime"
+				check := output["check_results"].([]any)[0].(map[string]any)
+				check["result"], check["reason_code"] = "fail", "not_ready"
+			})(t, &operation)
+			finished.check(t, operation, fmt.Sprintf("required readiness check %q did not pass at its declared version", finished.firstCheck()))
+		})
 	}
 }
 
@@ -208,8 +245,16 @@ func (o oldRuntimeIdentity) Descriptor(adapterID string) (adapter.Descriptor, er
 
 var runtimeIdentityCapabilities = map[string]bool{"execution.unit.inspect": true, "game.readiness.check": true}
 
-// newVersionOneProvision is a provision that was planned and stored before
-// plans had to pin version 2.
+// planVersionOne makes a plan one that was stored before plans had to pin
+// version 2.
+func planVersionOne(steps []store.OperationStep) {
+	for i := range steps {
+		if runtimeIdentityCapabilities[steps[i].CapabilityName] {
+			steps[i].CapabilityVersion = "1"
+		}
+	}
+}
+
 func newVersionOneProvision(t *testing.T) startingRun {
 	t.Helper()
 	f := newProvisionPlanFixture(t)
@@ -217,42 +262,155 @@ func newVersionOneProvision(t *testing.T) startingRun {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range steps {
-		if runtimeIdentityCapabilities[steps[i].CapabilityName] {
-			steps[i].CapabilityVersion = "1"
-		}
-	}
+	planVersionOne(steps)
 	return scriptStartingProvision(t, f, acceptProvisionSteps(t, f, steps))
 }
 
-// TestStoredVersionOnePlanIsJudgedByItsEvidence pins what happens to an
-// operation that was planned with version 1. It is never refused for its
-// version, only for evidence that does not name the runtime.
-func TestStoredVersionOnePlanIsJudgedByItsEvidence(t *testing.T) {
-	provision := startingWorkflows()[0]
-	t.Run("adapters report the runtime", func(t *testing.T) {
-		run := newVersionOneProvision(t)
-		run.engine.adapters = oldRuntimeIdentity{adapterRuntime: run.engine.adapters, capabilities: runtimeIdentityCapabilities}
-		provision.checkReady(t, run)
-	})
-	t.Run("adapters do not report the runtime", func(t *testing.T) {
-		run := newVersionOneProvision(t)
-		run.engine.adapters = oldRuntimeIdentity{adapterRuntime: run.engine.adapters, capabilities: runtimeIdentityCapabilities}
-		run.replies.unnamed = true
-		provision.checkRefused(t, run)
-	})
-	// This hold does not come from the readiness check: the engine never
-	// dispatches a recorded version that the adapter no longer offers.
-	t.Run("adapters were upgraded", func(t *testing.T) {
-		run := newVersionOneProvision(t)
-		held := run.run(t)
-		if held.Status != protocolstate.OperationNeedsOperator || errorCode(held.Error) != "core.compatibility.capability_unavailable" {
-			t.Fatalf("operation %s, want needs_operator with core.compatibility.capability_unavailable: %s", held.Status, held.Error)
+const versionOneBackupID = "backup-version-one"
+
+// newVersionOneBackup finishes one resuming backup and accepts a second one
+// with a version 1 plan.
+func newVersionOneBackup(t *testing.T) (resumedBackupFixture, startingRun) {
+	t.Helper()
+	f := newResumedBackupFixture(t, true)
+	next := f.run(t)
+	if next.Status != protocolstate.OperationSucceeded {
+		t.Fatalf("first backup ended %s: %s", next.Status, next.Error)
+	}
+	f.backupID = versionOneBackupID
+	next = store.OperationRecord{OperationID: f.backupID, OperationType: next.OperationType, ProtocolVersion: next.ProtocolVersion, Target: next.Target,
+		ActorID: next.ActorID, IdempotencyKey: f.backupID, RequestFingerprint: next.RequestFingerprint, RequestSnapshot: next.RequestSnapshot}
+	var err error
+	if next.Steps, err = f.definition.BuildPlan(f.ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	planVersionOne(next.Steps)
+	if _, _, err := f.durable.AcceptOperation(next, testProof(85), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)}); err != nil {
+		t.Fatal(err)
+	}
+	return f, newStartingRun(f.durable, f.engine, f.backupID)
+}
+
+// useVersionOneAdapters runs the operation with adapters that were not upgraded.
+func (r startingRun) useVersionOneAdapters() {
+	r.engine.adapters = oldRuntimeIdentity{adapterRuntime: r.engine.adapters, capabilities: runtimeIdentityCapabilities}
+}
+
+// versionOneOutcome is how a stored version 1 plan ended.
+type versionOneOutcome struct {
+	operation  protocolstate.OperationStatus
+	code       string
+	server     protocolstate.ServerState
+	generation string
+}
+
+// checkNeverStarted requires the outcome, the instance to be kept and the unit
+// start never to have been dispatched.
+func (want versionOneOutcome) checkNeverStarted(t *testing.T, run startingRun, startStep string) store.OperationRecord {
+	t.Helper()
+	ended, server := run.run(t), run.server(t)
+	got := versionOneOutcome{ended.Status, errorCode(ended.Error), server.LifecycleState, server.DataGenerationStatus}
+	if got != want {
+		t.Fatalf("version 1 plan ended %+v, want %+v: %s", got, want, ended.Error)
+	}
+	if attempt := operationStep(ended, startStep).Attempt; attempt != 0 || run.replies.starts != 0 {
+		t.Errorf("the unit start ran %d attempts and %d calls, want none", attempt, run.replies.starts)
+	}
+	if len(server.InstanceRef) == 0 {
+		t.Error("the server lost its provider instance")
+	}
+	return ended
+}
+
+// TestStoredVersionOnePlanNeverStartsTheUnit pins that a plan stored before
+// version 2 was required is refused before its unit start, whatever the
+// adapters report by now, and that it does not keep the server locked.
+func TestStoredVersionOnePlanNeverStartsTheUnit(t *testing.T) {
+	const unmet = "core.safety.precondition_unmet"
+	checkMessage := func(t *testing.T, ended store.OperationRecord) {
+		t.Helper()
+		if message := stepFieldString(ended.Error, "message"); message != startWithoutRuntimeIdentity {
+			t.Errorf("message = %q, want %q", message, startWithoutRuntimeIdentity)
 		}
-		if step := operationStep(held, provisionInspectUnitStep); step.Attempt != 0 {
-			t.Errorf("unit inspection ran %d attempts, want none", step.Attempt)
+	}
+	t.Run("provision", func(t *testing.T) {
+		run := newVersionOneProvision(t)
+		run.useVersionOneAdapters()
+		checkMessage(t, versionOneOutcome{protocolstate.OperationFailed, unmet, protocolstate.ServerFailed, "unknown"}.checkNeverStarted(t, run, provisionStartUnitStep))
+	})
+	// No earlier step of a provision uses the changed capabilities, so it also
+	// gets this far with upgraded adapters.
+	t.Run("provision with upgraded adapters", func(t *testing.T) {
+		run := newVersionOneProvision(t)
+		checkMessage(t, versionOneOutcome{protocolstate.OperationFailed, unmet, protocolstate.ServerFailed, "unknown"}.checkNeverStarted(t, run, provisionStartUnitStep))
+	})
+	t.Run("backup", func(t *testing.T) {
+		f, run := newVersionOneBackup(t)
+		adapters := run.engine.adapters
+		run.useVersionOneAdapters()
+		checkMessage(t, versionOneOutcome{protocolstate.OperationFailed, "core.safety.backup_precondition_unmet", protocolstate.ServerStopped, "known"}.checkNeverStarted(t, run, backupStartRuntimeStep))
+		run.engine.adapters = adapters
+		f.accept(t, followUpBackupID, false, 84)
+		if followUp := f.run(t); followUp.Status != protocolstate.OperationSucceeded {
+			t.Fatalf("follow-up backup ended %s: %s", followUp.Status, followUp.Error)
 		}
 	})
+	t.Run("restore", func(t *testing.T) {
+		run := newEditedStartingRestore(t, planVersionOne)
+		run.useVersionOneAdapters()
+		checkMessage(t, versionOneOutcome{protocolstate.OperationFailed, unmet, protocolstate.ServerFailed, "known"}.checkNeverStarted(t, run, restoreStartStep))
+	})
+}
+
+// TestStoredVersionOneInspectionIsHeldByUpgradedAdapters pins that a backup
+// or restore is held at its first unit inspection, before it changes anything,
+// when the adapters no longer offer the planned version.
+func TestStoredVersionOneInspectionIsHeldByUpgradedAdapters(t *testing.T) {
+	const unavailable = "core.compatibility.capability_unavailable"
+	t.Run("backup", func(t *testing.T) {
+		_, run := newVersionOneBackup(t)
+		versionOneOutcome{protocolstate.OperationNeedsOperator, unavailable, protocolstate.ServerReady, "known"}.checkNeverStarted(t, run, backupStartRuntimeStep)
+	})
+	t.Run("restore", func(t *testing.T) {
+		run := newEditedStartingRestore(t, planVersionOne)
+		versionOneOutcome{protocolstate.OperationNeedsOperator, unavailable, protocolstate.ServerStopped, "unknown"}.checkNeverStarted(t, run, restoreStartStep)
+	})
+}
+
+// TestVersionOneStartThatRanIsNotReportedAsNeverIssued pins that the refusal is
+// definitive only for the unit start, only for its planned versions, and only
+// while it was never dispatched.
+func TestVersionOneStartThatRanIsNotReportedAsNeverIssued(t *testing.T) {
+	type handler interface {
+		HandlePreconditionFailure(context.Context, store.OperationRecord, store.OperationStep, error) (Resolution, error)
+	}
+	for _, tc := range []struct {
+		workflow handler
+		proof    startedReadiness
+		start    string
+	}{
+		{&ServerProvisionWorkflow{}, provisionReadiness, provisionStartUnitStep},
+		{&ServerBackupWorkflow{}, backupReadiness, backupStartRuntimeStep},
+		{&ServerRestoreWorkflow{}, restoreReadiness, restoreStartStep},
+	} {
+		steps := []store.OperationStep{{StepID: tc.proof.inspectStep, CapabilityVersion: "1"}, {StepID: tc.proof.readinessStep, CapabilityVersion: "1"}}
+		operation, versionOne := store.OperationRecord{OperationID: "version-one", Steps: steps}, tc.proof.checkCapabilities(steps)
+		for _, refused := range []struct {
+			step  store.OperationStep
+			cause error
+			want  ResolutionState
+		}{
+			{store.OperationStep{StepID: tc.start}, versionOne, ResolutionDefinitiveError},
+			{store.OperationStep{StepID: tc.start, Attempt: 1}, versionOne, ResolutionNeedsOperator},
+			{store.OperationStep{StepID: tc.start}, errors.New("another reason"), ResolutionNeedsOperator},
+			{store.OperationStep{StepID: tc.proof.inspectStep}, versionOne, ResolutionNeedsOperator},
+		} {
+			got, err := tc.workflow.HandlePreconditionFailure(context.Background(), operation, refused.step, refused.cause)
+			if err != nil || got.State != refused.want {
+				t.Errorf("%s: %s after %d attempts with %v = %s, %v; want %s", tc.proof.operationType, refused.step.StepID, refused.step.Attempt, refused.cause, got.State, err, refused.want)
+			}
+		}
+	}
 }
 
 // planWithVersionOne plans one operation type while the named capability is

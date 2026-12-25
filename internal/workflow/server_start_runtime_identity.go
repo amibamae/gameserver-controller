@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -23,6 +24,23 @@ func checkRuntimeIdentityCapabilities(steps []store.OperationStep) error {
 	return startReadiness.checkCapabilities(steps)
 }
 
+// startWithoutRuntimeIdentity reports a unit start that was refused because the
+// planned evidence could not name the runtime.
+const startWithoutRuntimeIdentity = "The selected execution or game capability does not report runtime identity; no runtime start was issued."
+
+// runtimeIdentityError is a plan whose evidence cannot name the started runtime.
+type runtimeIdentityError struct{ message string }
+
+func (e runtimeIdentityError) Error() string { return e.message }
+
+// startNeverIssued reports whether a unit start was refused with cause because
+// its plan cannot name the started runtime, before it was ever dispatched. The
+// planned versions never change, so such an operation can only fail.
+func startNeverIssued(start store.OperationStep, cause error) bool {
+	var refused runtimeIdentityError
+	return start.Attempt == 0 && errors.As(cause, &refused)
+}
+
 // checkCapabilities requires both steps that prove the started unit ready to
 // record the runtime-identity capability version in steps.
 func (r startedReadiness) checkCapabilities(steps []store.OperationStep) error {
@@ -40,8 +58,8 @@ func checkRuntimeIdentityVersions(steps []store.OperationStep, required []runtim
 	for _, step := range required {
 		version := operationStep(planned, step.stepID).CapabilityVersion
 		if version != runtimeIdentityCapabilityVersion {
-			return fmt.Errorf("%s requires %s capability version %s, which reports runtime_id; step %q uses version %q",
-				operationType, step.capability, runtimeIdentityCapabilityVersion, step.stepID, version)
+			return runtimeIdentityError{fmt.Sprintf("%s requires %s capability version %s, which reports runtime_id; step %q uses version %q",
+				operationType, step.capability, runtimeIdentityCapabilityVersion, step.stepID, version)}
 		}
 	}
 	return nil
