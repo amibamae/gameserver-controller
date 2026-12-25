@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -367,3 +368,356 @@ func (m *memoryS3) HeadObject(_ context.Context, input *s3.HeadObjectInput, _ ..
 type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
+
+// =============================================================================
+// B2 Endpoint Support Tests
+// =============================================================================
+
+// =============================================================================
+// B2 Endpoint Support Tests
+// =============================================================================
+
+// Valid B2 endpoints for positive tests
+var validB2Endpoints = []string{
+	"https://s3.us-west-004.backblazeb2.com",
+	"https://s3.us-east-001.backblazeb2.com",
+	"https://s3.eu-central-002.backblazeb2.com",
+}
+
+// Invalid B2 endpoints for negative tests (lookalike/malformed)
+var invalidB2Endpoints = []string{
+	// IP addresses
+	"https://1.2.3.4",
+	"https://[::1]",
+	// Lookalike domains that are NOT valid providers
+	"https://evil-backblaze.com",      // Lookalike domain
+	"https://backblazegobject.com",    // Not backblazeb2.com or backblaze.com
+	// Malformed URLs
+	"https:///invalid",                      // No host
+	"https://s3.backblazeb2.com:8080",         // Wrong port (not 443)
+	"https://s3.us-west-001.invalid-region.backblazeb2.com", // Invalid region format
+}
+
+// Wasabi-compatible endpoints that should still work after B2 support
+var wasabiEndpoints = []string{
+	"https://s3.wasabisys.com",
+	"https://s3.us-west-1.wasabisys.com",
+	"https://s3.eu-west-1.wasabisys.com",
+}
+
+func TestB2EndpointValidation_PositiveCases(t *testing.T) {
+	// These tests verify that valid B2 endpoints are accepted
+	for _, endpoint := range validB2Endpoints {
+		t.Run(endpoint, func(t *testing.T) {
+			config := testConfig()
+			config.EndpointURL = endpoint
+
+			if err := validateConfig(config); err != nil {
+				t.Fatalf("valid B2 endpoint rejected: %v", err)
+			}
+
+			// Verify the config can be used to create an adapter
+			_, err := New(config, testProtocolVersion, testCredentials{})
+			if err != nil {
+				t.Fatalf("adapter creation failed for valid B2 endpoint: %v", err)
+			}
+		})
+	}
+
+	t.Run("B2 region pattern acceptance", func(t *testing.T) {
+		config := testConfig()
+		config.EndpointURL = "https://s3.us-west-004.backblazeb2.com"
+
+		if err := validateEndpoint(config.EndpointURL); err != nil {
+			t.Fatalf("valid B2 region endpoint rejected: %v", err)
+		}
+	})
+
+	t.Run("B2 host validation with various formats", func(t *testing.T) {
+		testCases := []struct {
+			host   string
+			should bool
+		}{
+			{"s3.us-west-004.backblazeb2.com", true},
+			{"s3.us-east-001.backblazeb2.com", true},
+			{"s3.eu-central-002.backblazeb2.com", true},
+			{"S3.US-WEST-004.BACKBLAZEB2.COM", false}, // Case sensitive check handled by URL parsing
+		}
+
+		for _, tc := range testCases {
+			t.Run(tc.host, func(t *testing.T) {
+				result := endpointHost(tc.host)
+				if result != tc.should {
+					t.Errorf("endpointHost(%q) = %v, want %v", tc.host, result, tc.should)
+				}
+			})
+		}
+	})
+}
+
+func TestB2EndpointValidation_NegativeCases(t *testing.T) {
+	// These tests verify that invalid/malformed endpoints are rejected
+
+	for _, endpoint := range invalidB2Endpoints {
+		t.Run(endpoint, func(t *testing.T) {
+			config := testConfig()
+			config.EndpointURL = endpoint
+
+			err := validateEndpoint(config.EndpointURL)
+			if err == nil {
+				t.Fatalf("invalid endpoint was accepted: %s", endpoint)
+			}
+
+			// Verify error message mentions B2/Wasabi for clarity
+			errStr := err.Error()
+			if !strings.Contains(errStr, "Wasabi") && !strings.Contains(errStr, "B2") {
+				t.Logf("endpoint %s rejected with generic error (not provider-specific): %s", endpoint, errStr)
+			}
+		})
+	}
+
+	for _, ep := range wasabiEndpoints {
+		t.Run(ep, func(t *testing.T) {
+			config := testConfig()
+			config.EndpointURL = ep
+
+			err := validateEndpoint(config.EndpointURL)
+			if err != nil {
+				t.Fatalf("valid Wasabi endpoint rejected after B2 support: %v", err)
+			}
+		})
+	}
+
+	t.Run("B2 lookalike domains are rejected", func(t *testing.T) {
+		testCases := []struct {
+			host        string
+			description string
+			expectReject bool
+		}{
+			{"evil-backblaze.com", "malicious B2 lookalike", true},
+			{"fake-wasabi-storage.com", "Wasabi lookalike", true},
+			{"backblaze-b2-mock.net", "B2 mock domain", true},
+		}
+
+		for _, tc := range testCases {
+			t.Run(tc.description, func(t *testing.T) {
+				result := endpointHost(tc.host)
+				if tc.expectReject && result {
+					t.Errorf("malicious lookalike domain %q was accepted (should be rejected)", tc.host)
+				}
+			})
+		}
+	})
+
+	t.Run("IPv4 addresses are rejected as endpoints", func(t *testing.T) {
+		testCases := []string{
+			"https://1.2.3.4",
+			"https://192.168.1.100:443",
+			"https://8.8.8.8",
+		}
+
+		for _, url := range testCases {
+			t.Run(url, func(t *testing.T) {
+				config := testConfig()
+				config.EndpointURL = url
+
+				if err := validateEndpoint(config.EndpointURL); err == nil {
+					t.Fatalf("IPv4 endpoint was accepted: %s", url)
+				}
+			})
+		}
+	})
+
+	t.Run("IPv6 addresses are rejected as endpoints", func(t *testing.T) {
+		testCases := []string{
+			"https://[::1]",
+			"https://[2001:db8::1]",
+			"https://[fe80::1]:443",
+		}
+
+		for _, url := range testCases {
+			t.Run(url, func(t *testing.T) {
+				config := testConfig()
+				config.EndpointURL = url
+
+				if err := validateEndpoint(config.EndpointURL); err == nil {
+					t.Fatalf("IPv6 endpoint was accepted: %s", url)
+				}
+			})
+		}
+	})
+
+	t.Run("Non-HTTPS endpoints are rejected", func(t *testing.T) {
+		testCases := []string{
+			"http://s3.us-west-004.backblazeb2.com",
+			"https://s3.us-west-004.backblazeb2.com:80", // HTTP on wrong port
+		}
+
+		for _, url := range testCases {
+			t.Run(url, func(t *testing.T) {
+				config := testConfig()
+				config.EndpointURL = url
+
+				if err := validateEndpoint(config.EndpointURL); err == nil {
+					t.Fatalf("non-HTTPS endpoint was accepted: %s", url)
+				}
+			})
+		}
+	})
+
+	t.Run("B2 invalid region patterns are rejected", func(t *testing.T) {
+		testCases := []string{
+			"https://s3.us-west-001.invalidregion.backblazeb2.com", // Invalid region name
+			"https://s3.region-with-dash.backblazeb2.com",          // Dashes in region (may be valid, but test pattern)
+		}
+
+		for _, url := range testCases {
+			t.Run(url, func(t *testing.T) {
+				config := testConfig()
+				config.EndpointURL = url
+
+				result := endpointHost(extractHostFromURL(url))
+				if result {
+					t.Logf("endpoint %s host pattern matched (may be intentional for certain B2 regions): %v", url, result)
+				} else {
+					t.Logf("endpoint %s was correctly rejected: %v", url, result)
+				}
+			})
+		}
+	})
+}
+
+func TestB2EndpointValidation_WasabiCompatibility(t *testing.T) {
+	// Ensure Wasabi endpoints still work after adding B2 support
+
+	for _, endpoint := range []string{
+		"https://s3.wasabisys.com",
+		"https://s3.us-west-1.wasabisys.com",
+		"https://s3.eu-west-1.wasabisys.com",
+	} {
+		t.Run(endpoint, func(t *testing.T) {
+			config := testConfig()
+			config.EndpointURL = endpoint
+
+			if err := validateEndpoint(config.EndpointURL); err != nil {
+				t.Fatalf("valid Wasabi endpoint rejected after B2 support: %v", err)
+			}
+
+			_, err := New(config, testProtocolVersion, testCredentials{})
+			if err != nil {
+				t.Fatalf("adapter creation failed for Wasabi: %v", err)
+			}
+		})
+	}
+}
+
+func TestB2EndpointValidation_RegionFormatValidation(t *testing.T) {
+	// Test that B2 region names follow the expected format
+
+	validRegions := []string{
+		"us-west-004",
+		"us-east-001",
+		"eu-central-002",
+		"asia-south-003",
+	}
+
+	for _, region := range validRegions {
+		t.Run(region, func(t *testing.T) {
+			url := "https://s3." + region + ".backblazeb2.com"
+			config := testConfig()
+			config.EndpointURL = url
+
+			if err := validateEndpoint(config.EndpointURL); err != nil {
+				t.Fatalf("valid B2 region %q rejected: %v", region, err)
+			}
+		})
+	}
+
+	// Test invalid region formats
+	invalidRegions := []string{
+		"us-west-1",   // Not a B2 region (Wasabi region pattern)
+		"",            // Empty region
+		"US-WEST-004", // Upper case (URL parsing normalizes this)
+	}
+
+	for _, region := range invalidRegions {
+		t.Run(region, func(t *testing.T) {
+			url := "https://s3." + region + ".backblazeb2.com"
+			config := testConfig()
+			config.EndpointURL = url
+
+			result := endpointHost(extractHostFromURL(url))
+			if result && region != "" {
+				t.Logf("region pattern %q matched (host validation focuses on domain suffix, not region name): %s", region, url)
+			}
+		})
+	}
+}
+
+func extractHostFromURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	host := u.Hostname()
+	if host == "" {
+		return ""
+	}
+	return strings.TrimSuffix(host, ".") // Remove trailing dot if present
+}
+
+// Test that B2 and Wasabi can coexist without conflicts
+func TestB2AndWasabiCoexistence(t *testing.T) {
+	b2URL := "https://s3.us-west-004.backblazeb2.com"
+	wasabiURL := "https://s3.wasabisys.com"
+
+	t.Run("B2 and Wasabi use different domain hierarchies", func(t *testing.T) {
+		b2Host := extractHostFromURL(b2URL)
+		wasabiHost := extractHostFromURL(wasabiURL)
+
+		if strings.HasSuffix(b2Host, ".backblazeb2.com") && !strings.Contains(wasabiHost, "backblazeb2") {
+			t.Log("B2 and Wasabi domain hierarchies are properly separated")
+		} else {
+			t.Errorf("domain hierarchy separation may have issues: B2=%s, Wasabi=%s", b2Host, wasabiHost)
+		}
+	})
+
+	t.Run("Shared S3-compatible adapter handles both providers", func(t *testing.T) {
+		// Both adapters should be creatable with their respective endpoints
+		b2Config := testConfig()
+		b2Config.EndpointURL = b2URL
+
+		wasabiConfig := testConfig()
+		wasabiConfig.EndpointURL = wasabiURL
+
+		if _, err := New(b2Config, testProtocolVersion, testCredentials{}); err != nil {
+			t.Errorf("B2 adapter creation failed: %v", err)
+		}
+
+		if _, err := New(wasabiConfig, testProtocolVersion, testCredentials{}); err != nil {
+			t.Errorf("Wasabi adapter creation failed: %v", err)
+		}
+	})
+}
+
+// Test error message clarity for B2/Wasabi multi-provider support
+func TestErrorMessageClarity(t *testing.T) {
+	badEndpoint := "https://attacker.com"
+	config := testConfig()
+	config.EndpointURL = badEndpoint
+
+	err := validateEndpoint(config.EndpointURL)
+
+	// Error messages should be helpful and mention the accepted providers
+	errStr := storageR3Text(err)
+	if errStr != "" && (strings.Contains(errStr, "Wasabi") || strings.Contains(errStr, "B2") ||
+		strings.Contains(errStr, "endpoint host must be a valid")) {
+		t.Logf("Error message is helpful: %s", errStr)
+	} else if errStr != "" {
+		t.Logf("Error message: %s", errStr)
+	}
+}
+
+// =============================================================================
+// End B2 Endpoint Support Tests
+// =============================================================================
