@@ -1,6 +1,7 @@
 package adapterprocess
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -33,7 +34,9 @@ func TestSameDescriptorIgnoresOnlyInsignificantOrder(t *testing.T) {
 		change(&descriptor)
 		return descriptor
 	}
-	registered := wide(func(*adapter.Descriptor) {})
+	// Not in name order, so that sorting it in place would show below.
+	reversed := func(d *adapter.Descriptor) { slices.Reverse(d.Capabilities) }
+	registered := wide(reversed)
 	for name, test := range map[string]struct {
 		change func(*adapter.Descriptor)
 		same   bool
@@ -53,7 +56,7 @@ func TestSameDescriptorIgnoresOnlyInsignificantOrder(t *testing.T) {
 			t.Errorf("%s: same = %t, want %t", name, got, test.same)
 		}
 	}
-	if registered.Capabilities[0].Name != capabilityRef || registered.ProtocolVersions[0] != "1.0.0" {
+	if !reflect.DeepEqual(registered, wide(reversed)) {
 		t.Fatal("the comparison reordered the registered descriptor")
 	}
 }
