@@ -2,9 +2,12 @@ package controllerruntime
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
+	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/panicguard"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -29,7 +32,7 @@ type runner struct {
 	// interval is the pause between scans; newRunner sets runnerScanInterval
 	// and tests shorten it before startScan.
 	interval time.Duration
-	// log receives dropped hints and scan failures. Workers never read it.
+	// log receives dropped hints, scan failures and contained panics.
 	log func(string, map[string]any)
 }
 
@@ -45,6 +48,10 @@ func (r *Runtime) StartRunner(ctx context.Context, log func(string, map[string]a
 	if log == nil {
 		log = func(string, map[string]any) {}
 	}
+	r.Registry.ReportPanics(func(call adapter.CallPanic) {
+		log("adapter call panicked", map[string]any{"adapter_id": call.AdapterID, "capability": call.Capability,
+			"panic_type": call.Panic.Kind, "stack": call.Panic.Stack})
+	})
 	r.applyOperatorResumes(ctx, log)
 	ctx, cancel := context.WithCancel(ctx)
 	run := func(ctx context.Context, operationID string) {
@@ -52,6 +59,7 @@ func (r *Runtime) StartRunner(ctx context.Context, log func(string, map[string]a
 		fields := map[string]any{"operation_id": operationID, "status": string(finished.Record.Status)}
 		if err != nil && ctx.Err() == nil {
 			fields["error"] = err.Error()
+			addPanic(fields, err)
 		}
 		log("operation run finished", fields)
 	}
@@ -64,11 +72,23 @@ func (r *Runtime) StartRunner(ctx context.Context, log func(string, map[string]a
 func newRunner(ctx context.Context, cancel context.CancelFunc, run func(context.Context, string)) *runner {
 	w := &runner{run: run, queue: make(chan string, 1024), cancel: cancel, queued: map[string]bool{},
 		interval: runnerScanInterval, log: func(string, map[string]any) {}}
+	w.startWorkers(ctx)
+	return w
+}
+
+func (w *runner) startWorkers(ctx context.Context) {
 	for range runnerWorkers {
 		w.wg.Add(1)
 		go w.work(ctx)
 	}
-	return w
+}
+
+// addPanic adds the type and stack of a contained panic in err, if any.
+func addPanic(fields map[string]any, err error) {
+	var contained *panicguard.Error
+	if errors.As(err, &contained) {
+		fields["panic_type"], fields["stack"] = contained.Kind, contained.Stack
+	}
 }
 
 func (w *runner) work(ctx context.Context) {
@@ -79,11 +99,24 @@ func (w *runner) work(ctx context.Context) {
 			return
 		case operationID := <-w.queue:
 			if ctx.Err() == nil {
-				w.run(ctx, operationID)
+				w.runContained(ctx, operationID)
 			}
 			w.release(operationID)
 		}
 	}
+}
+
+// runContained keeps the worker alive if a run panics outside the engine's own
+// containment. The operation is released, so the next scan retries it.
+func (w *runner) runContained(ctx context.Context, operationID string) {
+	defer func() {
+		if cause := recover(); cause != nil {
+			fields := map[string]any{"operation_id": operationID}
+			addPanic(fields, panicguard.New("operation run", cause))
+			w.log("operation run panicked", fields)
+		}
+	}()
+	w.run(ctx, operationID)
 }
 
 func (w *runner) reserve(operationID string) bool {
