@@ -711,7 +711,7 @@ func TestAdvanceRefactorPreconditionFailureHandler(t *testing.T) {
 		{name: "safe retry fails definitively", seed: advanceRefactorSeed(protocolstate.OperationRunning, "step-1", protocolstate.StepOutcomeUnknown), setup: func(env *advanceRefactorEnv) {
 			handler(env)
 			env.fixture.definition.resolution = Resolution{State: ResolutionSafeToRetry}
-		}, wantStatus: "failed", wantWrites: []string{"failed cur=- err=" + rejected + " result | step-1:outcome_unknown#1"}},
+		}, wantStatus: "failed", wantWrites: []string{"failed cur=- err=" + rejected + " result | step-1:failed#1 err=" + rejected}},
 	} {
 		t.Run(tc.name, func(t *testing.T) { advanceRefactorRun(t, tc) })
 	}
