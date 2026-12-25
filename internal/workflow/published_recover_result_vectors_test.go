@@ -279,6 +279,8 @@ func TestServerRecoverFailureSummaryDoesNotClaimAnUnconfirmedDrain(t *testing.T)
 	}{
 		{"drain rejected", "integration.proxy.backend.drain", func() fakeadapter.Reply { return recoverProxyReply("rejected", "registered", "routable") },
 			`"Server recovery did not complete, and the proxy did not confirm the backend drained; check whether the proxy still routes players to it."`},
+		{"drain rejected but reported draining", "integration.proxy.backend.drain", func() fakeadapter.Reply { return recoverProxyReply("rejected", "draining", "not_routable") },
+			`"Server recovery did not complete, and the proxy did not confirm the backend drained; check whether the proxy still routes players to it."`},
 		{"registration rejected", "integration.proxy.backend.register", func() fakeadapter.Reply { return recoverProxyReply("rejected", "registered", "routable") },
 			`"Server recovery did not complete, and the proxy did not confirm the backend registration it was sent; check whether the proxy routes players to the backend."`},
 	} {
