@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/amibamae/gameserver-controller/internal/fakeadapter"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -110,20 +111,43 @@ func TestPublishedHealthVectorDoesNotStartARecovery(t *testing.T) {
 	requireRecoveryNeeded(t, healthOperation(vector.Input.Asked, mustJSON(claimed)), recoverHealthMismatch)
 }
 
-// TestServerRecoverIgnoresAnUnsupportedUnhealthyVerdict runs the whole
-// recovery: an unhealthy verdict over a passing check drains nothing.
-func TestServerRecoverIgnoresAnUnsupportedUnhealthyVerdict(t *testing.T) {
-	f := newRecoverFixture(t)
-	f.script(t, f.game, "game.health.check", recoverHealthReply("unhealthy", "pass"))
-	settled := f.run(t)
-	if settled.Record.Status != protocolstate.OperationFailed {
-		t.Fatalf("status = %s, want failed; calls = %v", settled.Record.Status, f.log.snapshot())
+// TestServerRecoverIgnoresUnsupportedHealthVerdicts runs the whole recovery.
+// A verdict that is not supported ends it definitively: nothing is drained,
+// the server keeps its state, no recovery attempt is spent, and no operator
+// has to release the server.
+func TestServerRecoverIgnoresUnsupportedHealthVerdicts(t *testing.T) {
+	unrequested := recoverHealthReply("unhealthy", "fail")
+	output := decodeObject(unrequested.Output)
+	output["check_results"].([]any)[0].(map[string]any)["check_id"] = "never-requested"
+	unrequested.Output = mustJSON(output)
+	for _, test := range []struct {
+		name  string
+		reply fakeadapter.Reply
+		want  string
+	}{
+		{"unhealthy over a passing check", recoverHealthReply("unhealthy", "pass"), recoverHealthMismatch},
+		{"unhealthy without the requested check", unrequested, recoverHealthIncomplete},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newRecoverFixture(t)
+			f.script(t, f.game, "game.health.check", test.reply)
+			settled := f.run(t)
+			if settled.Record.Status != protocolstate.OperationFailed {
+				t.Fatalf("status = %s, want failed; calls = %v", settled.Record.Status, f.log.snapshot())
+			}
+			if code, message := operationError(t, settled.Record.Error); code != "core.safety.precondition_unmet" || message != test.want {
+				t.Fatalf("code/message = %s/%q", code, message)
+			}
+			if got := f.log.count("integration.proxy.backend.drain"); got != 0 {
+				t.Fatalf("drain calls = %d, want 0", got)
+			}
+			if state := f.server(t).LifecycleState; state != protocolstate.ServerReady {
+				t.Fatalf("server state = %s, want ready", state)
+			}
+			if attempts, err := f.store.RecoveryAttempts(startTestEnvID, startTestServerID); err != nil || len(attempts) != 0 {
+				t.Fatalf("recovery attempts = %#v, %v; want none", attempts, err)
+			}
+			requireFailureResultUnchanged(t, f, settled.Record.Result, test.want)
+		})
 	}
-	if code, message := operationError(t, settled.Record.Error); code != "core.safety.precondition_unmet" || message != recoverHealthMismatch {
-		t.Fatalf("code/message = %s/%q", code, message)
-	}
-	if got := f.log.count("integration.proxy.backend.drain"); got != 0 {
-		t.Fatalf("drain calls = %d, want 0", got)
-	}
-	requireFailureResultUnchanged(t, f, settled.Record.Result, recoverHealthMismatch)
 }

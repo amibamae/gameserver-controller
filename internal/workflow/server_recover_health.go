@@ -50,7 +50,9 @@ func knownHealthResult(result string) bool {
 
 // derivedHealth is the health a complete set of check results supports, by
 // the protocol's rule: a failure is unhealthy, otherwise an unknown result is
-// unknown, otherwise a warning is degraded.
+// unknown, otherwise a warning is degraded. An incomplete set never gets here,
+// even with a failure in it, because the protocol requires one result for
+// every requested check.
 func derivedHealth(results map[string]string) string {
 	seen := make(map[string]bool, len(results))
 	for _, result := range results {
