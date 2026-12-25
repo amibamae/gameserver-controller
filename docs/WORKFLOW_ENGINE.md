@@ -105,17 +105,33 @@ controllers or remote workers need a different transactional locking design.
 When every step has succeeded, the engine checks the operation's postconditions
 and builds its typed result. An unmet postcondition fails the operation with
 `core.workflow.postcondition_unmet`, and an unusable result suspends it with
-`core.workflow.result_invalid`. A check that proves nothing does neither: if the
-run ended, or if an error shows that evidence could not be read (a corrupt store
-record, a lookup that timed out, or a file that could not be accessed), the
-engine writes nothing and the run returns an error. The operation stays
-`running` with its server lock, so the next run repeats only the check and calls
-no adapter. The controller's runner does this once per scan, every 5 seconds,
-and logs the error, until the evidence can be read. Suspending instead would
-strand the operation, because an operation without an unfinished step cannot be
-resumed. A record or file that is absent still counts as an unmet postcondition,
-as does a read failure that the workflow reports without its cause. A readiness
-result that has expired by the next run also fails the operation.
+`core.workflow.result_invalid`. A check that proves nothing does neither. This
+applies when the run ended, or when the error shows a damaged store record, a
+lookup that timed out, or a file that could not be accessed. The operation then
+stays `running`, and the next run repeats the check without calling an adapter.
+Suspending instead would strand the operation, because an operation without an
+unfinished step cannot be resumed.
+
+This hold has no time limit. It ignores the operation's deadline and keeps the
+server lock, and the API shows only `running`. The one sign of it is the runner's
+`operation run finished` log line with the error, repeated after each 5-second
+scan.
+
+A damaged operation record affects every server. The scan fails on the first one
+and queues nothing, which is logged as `durable operation scan failed`, and the
+controller refuses to open the store at its next start. Unfinished operations
+are not picked up again until the store is repaired.
+
+Some read failures still count as an unmet postcondition, because the engine
+cannot recognise them:
+
+- `server.backup`: the stream broker reports an error reading a staged stream
+  record or its bytes without the cause.
+- `server.provision` and `server.restore`: any profile error is reported without
+  the cause.
+
+A record or file that is absent, and a readiness result that has expired by the
+next run, are also unmet postconditions.
 
 ## Limits
 
