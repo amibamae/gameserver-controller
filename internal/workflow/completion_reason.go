@@ -16,9 +16,11 @@ var (
 
 // completionNotChecked returns the error to end this run with when a failed
 // completion check proves nothing: the run ended, or evidence could not be
-// read. The caller then writes nothing. Every step already succeeded, so the
-// next run only repeats the check and calls no adapter. It returns nil when
-// err must be treated as the check's answer.
+// read. The caller then leaves the operation and server records unchanged.
+// Every step already succeeded, so the next run repeats the check and calls no
+// adapter. A check may have effects of its own, which must be safe to repeat:
+// provision's records capacity evidence and backup's sweeps expired staging.
+// It returns nil when err must be treated as the check's answer.
 func completionNotChecked(ctx context.Context, err error) error {
 	if err == nil {
 		return nil

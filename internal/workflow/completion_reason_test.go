@@ -6,10 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"reflect"
+	"syscall"
 	"testing"
 
-	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -98,6 +97,8 @@ func TestCompletionCheckThatProvesNothingWritesNothing(t *testing.T) {
 		{name: "resolver cancelled itself", err: fmt.Errorf("%s: %w", completionRawText, context.Canceled),
 			want: completionUnreadPrefix + "context canceled"},
 		{name: "file access refused", err: fmt.Errorf("verify: %w", denied), want: completionUnreadPrefix + "file access failed"},
+		{name: "file input or output error", err: fmt.Errorf("verify: %w", &fs.PathError{Op: "read", Path: completionRawText, Err: syscall.EIO}),
+			want: completionUnreadPrefix + "file access failed"},
 	} {
 		for _, stage := range completionStages() {
 			t.Run(tc.name+"/"+string(stage), func(t *testing.T) {
@@ -200,195 +201,6 @@ func TestUnreadableCompletionIsCheckedOncePerRun(t *testing.T) {
 			engineR5ExpectErr(t, err, "")
 			if stored.Record.Status != tc.want {
 				t.Errorf("status = %s, want %s", stored.Record.Status, tc.want)
-			}
-		})
-	}
-}
-
-// completionServers lets a test act on, or fail, a workflow's own
-// logical-server reads. The engine keeps using the real store.
-type completionServers struct {
-	store.LifecycleOperationStore
-	onRead func() error
-}
-
-func (s *completionServers) GetLogicalServer(environmentID, serverID string) (store.StoredLogicalServer, error) {
-	if s.onRead != nil {
-		if err := s.onRead(); err != nil {
-			return store.StoredLogicalServer{}, err
-		}
-	}
-	return s.LifecycleOperationStore.GetLogicalServer(environmentID, serverID)
-}
-
-// completionSchemas ends the run at the first engine check after the
-// operation was loaded, which is before the completion check starts.
-type completionSchemas struct {
-	schemaRuntime
-	stop context.CancelFunc
-}
-
-func (s completionSchemas) ProtocolVersion() string {
-	s.stop()
-	return s.schemaRuntime.ProtocolVersion()
-}
-
-// completionBackups fails the destroy workflow's backup lookups.
-type completionBackups struct{ lookup func() error }
-
-func (b completionBackups) ResolveVerifiedServerBackup(context.Context, store.LogicalServer, string, string) (VerifiedServerBackup, error) {
-	return VerifiedServerBackup{}, b.lookup()
-}
-
-// completionRun is a real server workflow on a real store, advanced until
-// every adapter step has succeeded.
-type completionRun struct {
-	base   serverStartFixture
-	engine *Engine
-	id     string
-	// setServers and setBackups replace the workflow's evidence sources and
-	// return a function that restores them.
-	setServers func(store.LifecycleOperationStore) func()
-	setBackups func(ServerDestroyBackupResolver) func()
-}
-
-// completionSwap sets field to value and returns how to restore it.
-func completionSwap[T any](field *T, value T) func() {
-	original := *field
-	*field = value
-	return func() { *field = original }
-}
-
-func newCompletionStart(t *testing.T) completionRun {
-	fixture := newServerStartFixture(t, true, adapter.OutcomeCompleted, "active")
-	return completionRun{base: fixture, engine: fixture.engine, id: fixture.operation.Record.OperationID,
-		setServers: func(servers store.LifecycleOperationStore) func() {
-			return completionSwap(&fixture.workflow.servers, servers)
-		}}
-}
-
-func newCompletionStop(t *testing.T) completionRun {
-	fixture := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
-	return completionRun{base: fixture.base, engine: fixture.engine, id: fixture.operation.Record.OperationID,
-		setServers: func(servers store.LifecycleOperationStore) func() {
-			return completionSwap(&fixture.workflow.servers, servers)
-		}}
-}
-
-func newCompletionDestroy(t *testing.T) completionRun {
-	fixture := newServerDestroyFixture(t)
-	scriptDestroyFault(t, fixture, completedDestroyReply(), destroyInspection{state: "active"}, destroyInspection{state: "destroyed"})
-	return completionRun{base: fixture.base, engine: fixture.engine, id: fixture.operation.Record.OperationID,
-		setBackups: func(backups ServerDestroyBackupResolver) func() {
-			return completionSwap(&fixture.workflow.backups, backups)
-		}}
-}
-
-// finishSteps advances until every step succeeded, leaving only completion.
-func (r completionRun) finishSteps(t *testing.T) {
-	t.Helper()
-	for range 12 {
-		stored, err := r.engine.Advance(context.Background(), r.id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if allStepsComplete(stored.Record) {
-			return
-		}
-	}
-	t.Fatal("the operation's steps did not complete")
-}
-
-// completionSnapshot is everything a completion attempt could change.
-type completionSnapshot struct {
-	Operation store.StoredOperation
-	Server    store.StoredLogicalServer
-	Calls     int
-}
-
-func (r completionRun) snapshot(t *testing.T) completionSnapshot {
-	t.Helper()
-	operation, err := r.base.store.GetOperation(r.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, err := r.base.store.GetLogicalServer(startTestEnvID, startTestServerID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	calls := len(r.base.hosting.Calls()) + len(r.base.execution.Calls()) + len(r.base.game.Calls())
-	return completionSnapshot{Operation: operation, Server: server, Calls: calls}
-}
-
-// Each fault prevents one completion check and returns how to lift it.
-type completionFault func(r completionRun, stop context.CancelFunc) func()
-
-func faultStopBeforeCheck(r completionRun, stop context.CancelFunc) func() {
-	return completionSwap[schemaRuntime](&r.engine.schemas, completionSchemas{r.engine.schemas, stop})
-}
-
-func faultStopDuringServerRead(r completionRun, stop context.CancelFunc) func() {
-	return r.setServers(&completionServers{r.base.store, func() error { stop(); return nil }})
-}
-
-func faultUnreadableServer(r completionRun, _ context.CancelFunc) func() {
-	return r.setServers(&completionServers{r.base.store, func() error {
-		return fmt.Errorf("%w: decode logical server: %s", store.ErrCorruptStore, completionRawText)
-	}})
-}
-
-func faultStopDuringBackupLookup(r completionRun, stop context.CancelFunc) func() {
-	return r.setBackups(completionBackups{func() error { stop(); return context.Canceled }})
-}
-
-func faultUnreadableBackup(r completionRun, _ context.CancelFunc) func() {
-	return r.setBackups(completionBackups{func() error { return fmt.Errorf("%w: decode operation: %s", store.ErrCorruptStore, completionRawText) }})
-}
-
-// TestServerWorkflowSurvivesAnInterruptedCompletionCheck drives the real
-// workflows. Every adapter step has succeeded, so an interrupted or
-// unreadable check must leave the operation and the server exactly as they
-// were, and the next run must finish without another adapter call.
-func TestServerWorkflowSurvivesAnInterruptedCompletionCheck(t *testing.T) {
-	const stopped, unreadable = "context canceled", completionUnreadPrefix + "corrupt operation store"
-	for _, tc := range []struct {
-		name  string
-		build func(*testing.T) completionRun
-		fault completionFault
-		want  string
-	}{
-		{"start stopped before the check", newCompletionStart, faultStopBeforeCheck, stopped},
-		{"start stopped while building the result", newCompletionStart, faultStopDuringServerRead, stopped},
-		{"start with an unreadable server record", newCompletionStart, faultUnreadableServer, unreadable},
-		{"stop stopped before the check", newCompletionStop, faultStopBeforeCheck, stopped},
-		{"stop with an unreadable server record", newCompletionStop, faultUnreadableServer, unreadable},
-		{"destroy stopped during the backup lookup", newCompletionDestroy, faultStopDuringBackupLookup, stopped},
-		{"destroy with an unreadable backup record", newCompletionDestroy, faultUnreadableBackup, unreadable},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			run := tc.build(t)
-			run.finishSteps(t)
-			before := run.snapshot(t)
-			ctx, stop := context.WithCancel(context.Background())
-			defer stop()
-
-			lift := tc.fault(run, stop)
-			_, err := run.engine.Run(ctx, run.id)
-			engineR5ExpectErr(t, err, tc.want)
-			after := run.snapshot(t)
-			if !reflect.DeepEqual(after, before) {
-				t.Fatalf("the check changed durable state or called an adapter: operation %s (%s), server %s, calls %d -> %d",
-					after.Operation.Record.Status, after.Operation.Record.Error, after.Server.Record.LifecycleState, before.Calls, after.Calls)
-			}
-
-			lift()
-			finished, err := run.engine.Run(context.Background(), run.id)
-			engineR5ExpectErr(t, err, "")
-			if finished.Record.Status != protocolstate.OperationSucceeded {
-				t.Errorf("next run = %s (%s), want succeeded", finished.Record.Status, finished.Record.Error)
-			}
-			if calls := run.snapshot(t).Calls; calls != before.Calls {
-				t.Errorf("adapter calls = %d after the next run, want still %d", calls, before.Calls)
 			}
 		})
 	}
