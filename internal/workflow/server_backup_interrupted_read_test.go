@@ -2,6 +2,8 @@ package workflow
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -272,7 +274,6 @@ func (f *crashedBackup) stagedAttempt(t *testing.T, step string, attempt int) (s
 // evidence, and the repeat moves and measures all bytes again.
 func TestStoppedBackupStreamNeverCountsAsVerified(t *testing.T) {
 	readback := backupDataStepID("readback", "world")
-	exact := backupEngineChecksum()["digest"]
 	for _, step := range []string{readback, backupValidateStep} {
 		t.Run(step, func(t *testing.T) {
 			f := newCrashedBackup(t, true)
@@ -281,27 +282,47 @@ func TestStoppedBackupStreamNeverCountsAsVerified(t *testing.T) {
 			if err := cut.use(); !errors.Is(err, os.ErrClosed) {
 				t.Errorf("the adapter's end after the stop = %v, want it closed", err)
 			}
-			partial, _, err := f.stagedAttempt(t, step, 1)
-			if err != nil || partial.Complete || partial.ActualSize != int64(cut.bytes) {
-				t.Errorf("stopped stream record = %+v, %v; want %d bytes and not complete", partial, err, cut.bytes)
-			}
+			f.checkStreamRecord(t, step, 1, backupEngineWorld[:cut.bytes])
 			f.checkRefusedAsEvidence(t, left, step)
 
 			f.restart(t)
 			finished := f.run(t)
 			f.check(t, step, crashedBackupOutcome{protocolstate.OperationSucceeded, protocolstate.ServerReady, 2})
-			whole, data, err := f.stagedAttempt(t, step, 2)
-			if err != nil || !whole.Complete || whole.ActualSize != int64(len(backupEngineWorld)) || whole.ActualSHA256 != exact {
-				t.Errorf("repeated stream record = %+v, %v; want all bytes measured", whole, err)
-			}
-			if step == readback && string(data) != backupEngineWorld {
-				t.Errorf("repeated readback staged %q", data)
-			}
-			if _, _, err := f.stagedAttempt(t, step, 1); step == readback && err == nil {
-				t.Error("the stopped readback is still staged")
-			}
+			f.checkStreamRecord(t, step, 2, backupEngineWorld)
 			f.checkOnlyRepeat(t, finished, step)
+			if step == readback {
+				f.checkOnlyRepeatStaged(t, step)
+			}
 		})
+	}
+}
+
+// checkStreamRecord requires the attempt to have measured exactly the moved
+// bytes, and to count as complete only when they are all of the world.
+func (f *crashedBackup) checkStreamRecord(t *testing.T, step string, attempt int, moved string) {
+	t.Helper()
+	record, _, err := f.stagedAttempt(t, step, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte(moved))
+	if record.ActualSize != int64(len(moved)) || record.ActualSHA256 != hex.EncodeToString(digest[:]) {
+		t.Errorf("attempt %d measured %d bytes with digest %s, want %d", attempt, record.ActualSize, record.ActualSHA256, len(moved))
+	}
+	if whole := moved == backupEngineWorld; record.Complete != whole {
+		t.Errorf("attempt %d complete = %t, want %t", attempt, record.Complete, whole)
+	}
+}
+
+// checkOnlyRepeatStaged requires the repeated readback to have staged all
+// bytes and the stopped one to be gone.
+func (f *crashedBackup) checkOnlyRepeatStaged(t *testing.T, step string) {
+	t.Helper()
+	if _, data, err := f.stagedAttempt(t, step, 2); err != nil || string(data) != backupEngineWorld {
+		t.Errorf("repeated readback staged %q, %v", data, err)
+	}
+	if _, _, err := f.stagedAttempt(t, step, 1); err == nil {
+		t.Error("the stopped readback is still staged")
 	}
 }
 
