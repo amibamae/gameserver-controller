@@ -56,13 +56,13 @@ var drainUnregisterEnvelope = map[string]adapter.Outcome{
 }
 
 // drainUnregisterInvalidCaseResults is the request outcome, registration
-// state and routability the adapter reports for each invalid case. A drain
-// shown for another instance, or a drain or unregister whose state does not
-// hold, is only accepted. Unregistered is instance-independent: once the
-// backend name is unregistered no instance can be routed to, so that
-// postcondition is confirmed for the requested target.
+// state and routability the adapter reports for each invalid case. A drain of a
+// backend shown for another instance is refused before it is sent. A drain or
+// unregister whose state does not hold is only accepted. Unregistered is
+// instance-independent: once the backend name is unregistered no instance can
+// be routed to, so that postcondition is confirmed for the requested target.
 var drainUnregisterInvalidCaseResults = map[string][3]string{
-	"drain-confirmed-wrong-instance":      {"accepted", "unknown", "not_routable"},
+	"drain-confirmed-wrong-instance":      {"rejected", "unknown", "not_routable"},
 	"unregister-confirmed-wrong-instance": {"confirmed", "unregistered", "not_routable"},
 	"drain-confirmed-wrong-state":         {"accepted", "registered", "unknown"},
 	"unregister-confirmed-wrong-state":    {"accepted", "draining", "not_routable"},
