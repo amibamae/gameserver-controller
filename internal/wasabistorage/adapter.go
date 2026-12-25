@@ -354,6 +354,12 @@ func sideEffectError(message string) error {
 	return &adapter.InvocationError{MayHaveSideEffects: true, Cause: errors.New(message)}
 }
 
+// sendOnce turns off the client's own retries for a write that creates an object
+// version. Its first attempt may have succeeded, so repeating it is the
+// controller's decision. Reads keep their retries. So does a delete, because it
+// names one version, which can only be removed once.
+func sendOnce(options *s3.Options) { options.Retryer = aws.NopRetryer{} }
+
 func newS3Client(region, endpoint, accessKeyID, secretAccessKey string) s3Client {
 	configuration := aws.Config{
 		Region:      region,
