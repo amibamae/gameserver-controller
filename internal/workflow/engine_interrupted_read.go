@@ -22,10 +22,10 @@ type InterruptedLastReadFailer interface {
 	FailInterruptedLastRead() bool
 }
 
-// leaveInterruptedRead reports whether a failed call is a read-only step that
-// the run's end cut short and that the definition keeps for the next run. A
-// failure while the run is still live, such as the step deadline, does not
-// qualify.
+// leaveInterruptedRead reports whether a call that failed, or was refused
+// before dispatch, is a read-only step that the run's end cut short and that
+// the definition keeps for the next run. A failure while the run is still
+// live, such as the step deadline, does not qualify.
 func (e *Engine) leaveInterruptedRead(ctx context.Context, record store.OperationRecord, step store.OperationStep, definition Definition, capability adapter.Capability) bool {
 	retrier, ok := definition.(InterruptedReadRetrier)
 	if !ok || capability.Mutating || ctx.Err() == nil {

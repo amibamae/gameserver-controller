@@ -20,6 +20,10 @@ func (e *Engine) dispatch(ctx context.Context, running store.StoredOperation, st
 	}
 	secretRefs, streams, refusal := prepareDispatch(ctx, running.Record, step, definition, deadline)
 	if refusal != nil {
+		// A check that the run's end cut short refused nothing.
+		if e.leaveInterruptedRead(ctx, running.Record, step, definition, capability) {
+			return running, ctx.Err()
+		}
 		return e.failBeforeDispatch(ctx, running, stepIndex, definition, refusal)
 	}
 	defer func() {

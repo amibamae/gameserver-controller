@@ -421,3 +421,52 @@ func TestKeptReadAfterItsStagingExpired(t *testing.T) {
 		f.checkStopped(t, f.run(t), read.step, want)
 	})
 }
+
+// stoppingTransfers ends the run when a step asks for its streams, after the
+// step was claimed and before its adapter is called.
+type stoppingTransfers struct {
+	ServerBackupTransferBroker
+	step string
+	stop func()
+}
+
+func (s stoppingTransfers) IssueStepStreamTransfers(ctx context.Context, operation store.OperationRecord, step store.OperationStep, expectations []ServerBackupStreamExpectation, direction string) ([]adapter.StreamTransfer, error) {
+	if step.StepID == s.step {
+		s.stop()
+	}
+	return s.ServerBackupTransferBroker.IssueStepStreamTransfers(ctx, operation, step, expectations, direction)
+}
+
+// TestBackupStoppedWhileAStepsStreamsAreIssued pins the moment between the
+// claim and the call: a read is kept, and an upload fails as before.
+func TestBackupStoppedWhileAStepsStreamsAreIssued(t *testing.T) {
+	uploadFailed := stoppedState{protocolstate.OperationFailed, protocolstate.StepFailed, 1, protocolstate.ServerStopped, "known", ""}
+	for step, want := range map[string]stoppedState{
+		readsBeforeStart[3].step:            readsBeforeStart[3].left(),
+		readsBeforeStart[4].step:            readsBeforeStart[4].left(),
+		backupDataStepID("upload", "world"): uploadFailed,
+	} {
+		t.Run(step, func(t *testing.T) {
+			f := newCrashedBackup(t, true)
+			ctx, stop := context.WithCancel(f.ctx)
+			defer stop()
+			broker := f.definition.transfers
+			f.definition.transfers = stoppingTransfers{broker, step, stop}
+			left, err := f.engine.Run(ctx, resumedBackupID)
+			f.checkStopped(t, left.Record, step, want)
+			if want == uploadFailed {
+				if code := errorCode(left.Record.Error); err != nil || code != "core.workflow.stream_transfer_failed" {
+					t.Errorf("upload ended with %v, code %s", err, code)
+				}
+				return
+			}
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("run error = %v, want the cancellation", err)
+			}
+			f.definition.transfers = broker
+			f.restart(t)
+			f.run(t)
+			f.check(t, step, crashedBackupOutcome{protocolstate.OperationSucceeded, protocolstate.ServerReady, 2})
+		})
+	}
+}
