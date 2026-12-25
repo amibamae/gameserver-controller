@@ -228,28 +228,27 @@ func TestServerRecoverOrderRequiresASentAssertion(t *testing.T) {
 	requireErrorText(t, checkRecoverOrder(store.OperationRecord{}, time.Now()), "registration carries no readiness assertion")
 }
 
-// TestServerRecoverChecksOrderBeforeEachMutation gives one stage a time
-// behind the stage before it. The recovery must stop at the first gate that
-// can see it, not after the restart or after routing has returned.
-func TestServerRecoverChecksOrderBeforeEachMutation(t *testing.T) {
+// TestServerRecoverChecksOrderBeforeRegistration gives one stage a time
+// behind the stage before it. The recovery must stop before routing returns,
+// and leave a degraded server that a later recovery accepts.
+func TestServerRecoverChecksOrderBeforeRegistration(t *testing.T) {
 	const drained = `"Server recovery did not complete; the backend stays drained until fresh readiness of a new runtime is proven."`
 	ahead := map[string]any{"observed_at": time.Now().UTC().Add(time.Minute).Format(time.RFC3339Nano)}
 	for _, test := range []struct {
-		name     string
-		script   func(*testing.T, *recoverFixture)
-		restarts int
-		message  string
+		name    string
+		script  func(*testing.T, *recoverFixture)
+		message string
 	}{
 		{"drain ahead of the save", func(t *testing.T, f *recoverFixture) {
 			reply := recoverProxyReply("confirmed", "draining", "not_routable")
 			reply.Output = withJSONFields(t, reply.Output, ahead)
 			f.script(t, f.proxy, "integration.proxy.backend.drain", reply)
-		}, 0, "The recovery evidence is out of order (game save was observed before the backend drain); no restart was issued and the backend stays drained."},
+		}, "The recovery evidence is out of order (game save was observed before the backend drain); the backend stays drained."},
 		{"restart ahead of the readiness", func(t *testing.T, f *recoverFixture) {
 			reply := recoverRestartReply()
 			reply.Output = withJSONFields(t, reply.Output, ahead)
 			f.script(t, f.execution, "execution.unit.restart", reply)
-		}, 1, "The recovery evidence is out of order (readiness of the new runtime was observed before the clean restart); the backend stays drained."},
+		}, "The recovery evidence is out of order (readiness of the new runtime was observed before the clean restart); the backend stays drained."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newRecoverFixture(t)
@@ -259,10 +258,10 @@ func TestServerRecoverChecksOrderBeforeEachMutation(t *testing.T) {
 			if settled.Record.Status != protocolstate.OperationFailed || code != "core.safety.precondition_unmet" || message != test.message {
 				t.Fatalf("status/code/message = %s/%s/%q", settled.Record.Status, code, message)
 			}
-			if got := f.log.count("execution.unit.restart"); got != test.restarts {
-				t.Fatalf("restart calls = %d, want %d", got, test.restarts)
+			requireRestartedOnceNeverRegistered(t, f, protocolstate.ServerDegraded)
+			if attempts, err := f.store.RecoveryAttempts(startTestEnvID, startTestServerID); err != nil || len(attempts) != 1 {
+				t.Fatalf("recovery attempts = %#v, %v; want 1", attempts, err)
 			}
-			f.requireNotRegistered(t)
 			if got := string(stepField(settled.Record.Result, "outcome_summary")); got != drained {
 				t.Fatalf("failure summary = %s", got)
 			}

@@ -179,9 +179,6 @@ func checkRecoverRestart(c recoverCheck) error {
 	if observedBefore(save.SavedAt, mustParseTime(expected.ObservedAt)) {
 		return errors.New("restart requires the game save to follow the inspection of the runtime it replaces")
 	}
-	if err := checkEventOrder(recoverEvents(c.operation)[:eventsBeforeRestart]); err != nil {
-		return refuseRecovery("The recovery evidence is out of order (" + err.Error() + "); no restart was issued and the backend stays drained.")
-	}
 	return checkRestartInputBound(c.operation, c.step, expected.RuntimeID)
 }
 

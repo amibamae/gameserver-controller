@@ -14,11 +14,9 @@ type recoverEvent struct {
 	name, at string
 }
 
-// Number of recoverEvents whose evidence exists before each gated dispatch.
-const (
-	eventsBeforeRestart  = 2
-	eventsBeforeRegister = 4
-)
+// eventsBeforeRegister is the number of recoverEvents whose evidence exists
+// before the registration is sent.
+const eventsBeforeRegister = 4
 
 // recoverEvents lists the evidence times a server.recover result publishes, in
 // the only order that proves a recovery. An unreadable output leaves an empty
@@ -52,9 +50,10 @@ func sentAssertion(operation store.OperationRecord) (registeredAssertion, error)
 // still answer with an old observation. The comparison is exact, because the
 // protocol's typed-recover vectors accept no clock-skew allowance between
 // stages. So a good recovery is refused when one stage's clock runs behind
-// the clock of the stage before it. The restart and registration gates check
-// the stages they can already see, so such a refusal comes before the restart
-// or before routing returns.
+// the clock of the stage before it. The registration gate checks the stages it
+// can already see, so routing does not return first. The restart gate does not:
+// a refusal there would leave the server failed, which server.recover cannot
+// leave, while a refusal after the restart leaves it degraded.
 func checkEventOrder(events []recoverEvent) error {
 	var last time.Time
 	previous := ""
