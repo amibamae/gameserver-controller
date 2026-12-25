@@ -100,7 +100,9 @@ func init() {
 				return builtAdapter{}, err
 			}
 			built := builtAdapter{implementation: process, process: process}
-			// A configured executable is not automatically trusted.
+			// A configured executable is not automatically trusted. This check
+			// also covers later relaunches: Process accepts a relaunched child
+			// only if it reports exactly this descriptor again.
 			descriptor := process.Descriptor()
 			if descriptor.AdapterID != b.profile.ID || string(descriptor.Category) != b.profile.Category {
 				return built, fmt.Errorf("process reported identity %q (%s), not the configured one", descriptor.AdapterID, descriptor.Category)
