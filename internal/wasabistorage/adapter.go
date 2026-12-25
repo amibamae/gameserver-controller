@@ -366,10 +366,14 @@ func sendOnce(options *s3.Options) { options.Retryer = aws.NopRetryer{} }
 func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func newS3Client(region, endpoint, accessKeyID, secretAccessKey string) s3Client {
+	// A copy keeps the transport of the default client, which tests replace to
+	// stay off the network.
+	client := *http.DefaultClient
+	client.CheckRedirect = refuseRedirect
 	configuration := aws.Config{
 		Region:      region,
 		Credentials: aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider(accessKeyID, secretAccessKey, "")),
-		HTTPClient:  &http.Client{CheckRedirect: refuseRedirect},
+		HTTPClient:  &client,
 	}
 	return s3.NewFromConfig(configuration, func(options *s3.Options) {
 		options.BaseEndpoint = aws.String(endpoint)

@@ -245,8 +245,8 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 			_, err := client.CopyObject(t.Context(), &s3.CopyObjectInput{Bucket: bucket, Key: key, CopySource: aws.String("backups/a")}, sendOnce)
 			return err
 		},
-		"upload": func() error {
-			_, err := client.PutObject(t.Context(), &s3.PutObjectInput{Bucket: bucket, Key: key, Body: strings.NewReader("world")}, sendOnce)
+		"delete": func() error {
+			_, err := client.DeleteObject(t.Context(), &s3.DeleteObjectInput{Bucket: bucket, Key: key, VersionId: aws.String("v1")})
 			return err
 		},
 	} {
@@ -258,4 +258,26 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 			t.Errorf("%s reached the other host %d times", name, elsewhere)
 		}
 	}
+}
+
+type transportFunc func(*http.Request) (*http.Response, error)
+
+func (f transportFunc) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
+
+// TestClientUsesTheDefaultTransport protects the controller's own tests, which
+// replace the default client to keep backup tests off the network. Those tests
+// run only on Linux, so this one fails everywhere.
+func TestClientUsesTheDefaultTransport(t *testing.T) {
+	original := http.DefaultClient
+	t.Cleanup(func() { http.DefaultClient = original })
+	sent := 0
+	http.DefaultClient = &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+		sent++
+		return httpReply(200, "")
+	})}
+	client := newS3Client("us-west-1", "https://unreachable.invalid", "test-access-key", "test-secret-key")
+	if _, err := client.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: aws.String("backups"), Key: aws.String("a")}); err != nil {
+		t.Fatal(err)
+	}
+	storageR3Equal(t, "requests through the replaced client", sent, 1)
 }
