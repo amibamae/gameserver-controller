@@ -33,6 +33,16 @@ type refusedRetry struct {
 	locked    bool
 }
 
+// refusedRetryLocked reports whether the operation's server is still locked.
+func refusedRetryLocked(t *testing.T, f engineFixture) bool {
+	t.Helper()
+	_, err := f.store.GetResourceLock(store.LogicalServerLockScope("staging", "server-1"))
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
 // TestEngineSettlesARefusedRetryInTheRealStore runs one changing step on the
 // bolt store, whose first call has an unknown outcome. The definition would
 // refuse the step in each case. Only a step that was proven not to have taken
@@ -74,12 +84,8 @@ func TestEngineSettlesARefusedRetryInTheRealStore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, lockErr := f.store.GetResourceLock(store.LogicalServerLockScope("staging", "server-1"))
-			if lockErr != nil && !errors.Is(lockErr, store.ErrNotFound) {
-				t.Fatal(lockErr)
-			}
 			step := ended.Record.Steps[0]
-			got := refusedRetry{ended.Record.Status, step.Status, step.Attempt, errorCode(ended.Record.Error), lockErr == nil}
+			got := refusedRetry{ended.Record.Status, step.Status, step.Attempt, errorCode(ended.Record.Error), refusedRetryLocked(t, f)}
 			if got != tc.want {
 				t.Errorf("got %+v, want %+v", got, tc.want)
 			}
