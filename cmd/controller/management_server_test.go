@@ -211,13 +211,13 @@ func TestManagementServerContainsAHandlerPanic(t *testing.T) {
 
 	status, body, err := s.get(client, "/v1/operations/do-not-log-this")
 	requireStatus(t, http.StatusInternalServerError, status, err)
-	if !strings.Contains(body, `"code":"core.workflow.internal_error"`) || strings.Contains(body, "do-not-log-this") {
+	if body != `{"type":"about:blank","title":"Internal Server Error","status":500}`+"\n" {
 		t.Fatalf("body = %s", body)
 	}
 	requirePanicLine(t, s.lines, "/v1/operations/{value}", "*errors.errorString")
 
 	status, body, err = s.get(client, "/v1/servers")
-	if status != http.StatusOK || err == nil || strings.Contains(body, "core.workflow") {
+	if status != http.StatusOK || err == nil || strings.Contains(body, "about:blank") {
 		t.Fatalf("started response = %d, error %v, body %d bytes; want an aborted 200", status, err, len(body))
 	}
 	requirePanicLine(t, s.lines, "/v1/servers", "string")

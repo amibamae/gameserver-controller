@@ -7,8 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
 )
 
 // panicSecret stands for a credential that a panic value quotes.
@@ -54,7 +52,7 @@ func requirePanicEvent(t *testing.T, events []loggedEvent, method, path, kind st
 
 func panicInHandler(value any) { panic(value) }
 
-func TestContainPanicsAnswersWithOneProtocolError(t *testing.T) {
+func TestContainPanicsAnswersWithOneProblem(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/v1/servers/"+"do-not-log-this"+"/operations?token=do-not-log-this", nil)
 	response, events, escaped := servePanicking(request, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Location", "/v1/operations/op-1")
@@ -69,28 +67,9 @@ func TestContainPanicsAnswersWithOneProtocolError(t *testing.T) {
 		response.Header().Get("Content-Type") != "application/problem+json" || response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("status %d, headers %v", response.Code, response.Header())
 	}
-	want := `{"type":"about:blank","title":"Internal Server Error","status":500,"protocol_error":{"code":"core.workflow.internal_error","category":"internal",` +
-		`"message":"The controller failed unexpectedly while handling this request. The request may have taken effect.","retryable":false}}` + "\n"
+	want := `{"type":"about:blank","title":"Internal Server Error","status":500}` + "\n"
 	if response.Body.String() != want {
 		t.Fatalf("body = %s, want %s", response.Body, want)
-	}
-	requireSchemaValidProtocolError(t, response.Body.Bytes())
-}
-
-func requireSchemaValidProtocolError(t *testing.T, problem []byte) {
-	t.Helper()
-	var body struct {
-		ProtocolError json.RawMessage `json:"protocol_error"`
-	}
-	if err := json.Unmarshal(problem, &body); err != nil {
-		t.Fatal(err)
-	}
-	schemas, err := schemaregistry.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := schemas.ValidateJSON("urn:gameserver-controller:1.0.0:common:protocol-error", body.ProtocolError); err != nil {
-		t.Fatalf("protocol_error is not schema-valid: %v", err)
 	}
 }
 

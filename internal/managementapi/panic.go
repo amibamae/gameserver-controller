@@ -7,13 +7,9 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/panicguard"
 )
 
-// problemInternal answers a request whose handler panicked. The panic can
-// come after an operation was durably accepted, so the message does not claim
-// that nothing happened.
-var problemInternal = protocolError{Code: "core.workflow.internal_error", Category: "internal", Message: "The controller failed unexpectedly while handling this request. The request may have taken effect."}
-
-// ContainPanics answers a panic in next with a protocol error and logs its
-// type and stack, never its value, which can quote a credential. Without it,
+// ContainPanics answers a panic in next with the same plain 500 problem as any
+// other internal error, and logs the panic's type and stack, never its value,
+// which can quote a credential. Without it,
 // net/http would log the value and drop the connection. If the response has
 // already started, the connection is aborted, so the client cannot mistake a
 // cut-off answer for a complete one. http.ErrAbortHandler passes through.
@@ -36,7 +32,7 @@ func ContainPanics(next http.Handler, log func(string, map[string]any)) http.Han
 			}
 			// Headers set for the abandoned answer do not describe this one.
 			clear(w.Header())
-			writeProtocolProblem(w, http.StatusInternalServerError, "Internal Server Error", problemInternal)
+			writeProblem(w, http.StatusInternalServerError, "Internal Server Error")
 		}()
 		next.ServeHTTP(response, r)
 	})
