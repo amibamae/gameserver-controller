@@ -326,3 +326,46 @@ func TestPlanWithoutAStartAcceptsVersionOne(t *testing.T) {
 		})
 	}
 }
+
+// TestRestoreStartMustBeConfirmedOnTheExactUnit pins that readiness of a
+// restored runtime counts only after its start and the inspection after it.
+func TestRestoreStartMustBeConfirmedOnTheExactUnit(t *testing.T) {
+	const unconfirmed = "server.restore runtime start was not confirmed on the exact unit"
+	finished := finishStartingRun(t, startingWorkflows()[2])
+	otherUnit := decodeObject(json.RawMessage(startTestUnit))
+	otherUnit["external_id"] = "other-unit"
+	for name, change := range map[string]func(*testing.T, *store.OperationRecord){
+		"start did not succeed": provisionR3Step(restoreStartStep, func(step *store.OperationStep) { step.Status = protocolstate.StepFailed }),
+		"inspection missing":    provisionR3Step(restoreVerifyRuntimeStep, func(step *store.OperationStep) { step.Status = protocolstate.StepFailed }),
+		"unit stopped":          provisionR3Output(restoreVerifyRuntimeStep, provisionR3Set("state", "stopped")),
+		"other unit":            provisionR3Output(restoreVerifyRuntimeStep, provisionR3Set("unit_ref", otherUnit)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			operation := provisionR3Clone(finished.operation)
+			change(t, &operation)
+			finished.check(t, operation, unconfirmed)
+		})
+	}
+}
+
+// TestCompletedBackupValidationFailsClosed pins the branches that the success
+// result cannot reach after completion validated the same step.
+func TestCompletedBackupValidationFailsClosed(t *testing.T) {
+	for _, tc := range []struct{ name, output, input, want string }{
+		{"valid", `{"backup_id":"backup-1"}`, `{"manifest":{"backup_id":"backup-1"}}`, ""},
+		{"undecodable output", `[]`, `{"manifest":{}}`, "decode completed backup validation output"},
+		{"undecodable input", `{}`, `[]`, "completed backup validation has no resolved manifest"},
+		{"no manifest", `{}`, `{}`, "completed backup validation has no resolved manifest"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			step := store.OperationStep{StepID: backupValidateStep, Input: json.RawMessage(tc.input), Output: json.RawMessage(tc.output)}
+			validation, manifest, err := completedBackupValidation(store.OperationRecord{Steps: []store.OperationStep{step}})
+			if provisionErrText(err) != tc.want {
+				t.Fatalf("error = %q, want %q", provisionErrText(err), tc.want)
+			}
+			if err == nil && (validation.BackupID != "backup-1" || manifest["backup_id"] != "backup-1") {
+				t.Errorf("validation %+v with manifest %v, want both for backup-1", validation, manifest)
+			}
+		})
+	}
+}
