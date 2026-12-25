@@ -9,10 +9,29 @@ A hosting adapter for one enrolled Proxmox VE guest. It implements `hosting.inst
 - **Stop is a graceful shutdown.** A guest that does not stop in time keeps running. There is no hard stop, reboot, create or destroy.
 - **No HA guests.** Proxmox's high-availability manager only queues a power change, so a guest it manages can be inspected but not started or stopped.
 - **Tasks.** A power request returns a task ID (UPID), which must name this guest and the expected task type. The adapter follows that task and then reads the guest. `completed` means the guest was seen in the requested state. `accepted` means the task was seen running and the guest was seen in its old state. Anything else is `outcome_unknown`.
-- **One request at a time.** Until a request settles, no other start or stop is sent. A request whose task is still running is never settled. Otherwise it settles when the guest is seen in the requested state, or is still in its old state after a 10-minute hold. The hold starts when the request was sent if its reply was lost, or else the first time the adapter finds the task no longer running or cannot read it. Inspect, start and stop all check for this. A finished task alone does not settle a request, because its effect can follow later. Meanwhile inspect reports the pending request and its task ID.
+
+## One request at a time, across restarts
+
+Before a request is sent, it is saved in the controller's state database with the operation and step, the exact target (endpoint, node/VMID, guest name, adapter and environment), the token's user, and the guest's tasks that already exist. The task ID is added when the reply arrives. Every call reads this record first, so a restarted controller continues where the last one stopped. Each request has a generation, and a change to an older one is refused.
+
+While a request is pending, no other start or stop is sent. Inspect, start and stop all check whether it is over:
+
+| Proxmox's answer | Guest in the requested state | Guest in its old state |
+| --- | --- | --- |
+| The task is running | pending | pending |
+| The task ended, or the task list no longer holds it | over | over after a 10-minute hold, or at once if the guest was seen in the requested state before |
+| No answer, or an unclear one | over | **pending, however long it takes** |
+
+- **Lost reply.** Proxmox adds a task to its list before it answers, so the list shows whether the request arrived. The adapter adopts a task only if it is the one new task of the same token. Another new task of the same account is ambiguous, and the request stays pending.
+- **Missing task.** This counts only if the list was read with the token that sent the request, because a token without `Sys.Audit` sees only its own tasks.
+- **Hold.** It starts when this process first sees the task ended or missing, and is not saved. A restart starts it again, so a clock change or a long outage cannot shorten it.
+- **Nothing to compare with.** If the task list cannot be read, the record cannot be saved, or a task of the same type is already running, nothing is sent.
 
 ## Known limits
 
-- **A restart forgets a pending request.** The record is in memory only. If the controller restarts before a request settles, inspect reports a plain `stopped` while the start may still be running, and another start sends a second request. The caller must hold its retry after a restart; this adapter does not protect it. Close this gap before registering the adapter in the runtime.
-- **The 10-minute hold is not proof.** Proxmox gives an ordinary guest about 30 seconds to start, but a guest with very large memory or PCI passthrough can take longer than the hold. A guest can also finish a graceful shutdown after it. Check the hold against the real guest before live use.
+- **A request can stay pending until an operator helps.** This happens if Proxmox never answers about the task, or if the token, endpoint, guest name, adapter ID or environment changed while the request was pending. Restore the old value or bring the guest into the requested state by hand. There is no command to clear the record.
+- **Same node name and VMID on two Proxmox installations.** The record is keyed by `node/vmid` alone, so renaming the endpoint cannot hide a pending request. While one installation's request is pending, an adapter for the same `node/vmid` on another one refuses all calls.
+- **An older state database.** Restoring a snapshot loses requests made after it. The adapter then refuses to send while a task of the same type is still running, but it cannot see a request that has not become a task yet.
+- **A guest that was replaced.** A new guest with the same VMID and name is not told apart from the old one.
+- **The 10-minute hold is not proof.** A guest can finish a graceful shutdown after its task and the hold have ended. Check the hold against the real guest before live use.
 - **Calls take turns.** A start or stop can follow its task for up to the configured wait (at most 5 minutes), and an inspection waits behind it. Keep that wait shorter than the caller's step deadline: if the deadline ends first, the guest cannot be read and the result is `outcome_unknown`.

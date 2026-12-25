@@ -62,7 +62,7 @@ func (a *Adapter) inspect(ctx context.Context) (result, error) {
 	}
 	output := inspectOutput{InstanceRef: a.ref(resourceKind, a.config.externalID()), State: state, ObservedAt: a.observedAt()}
 	if a.pending != nil {
-		output.ProviderOperationRef = a.taskRef(a.pending.upid)
+		output.ProviderOperationRef = a.taskRef(a.pending.record.TaskID)
 		output.SafeDiagnostics = []string{unresolvedDiagnostic(a.pending)}
 	}
 	return result{outcome: adapter.OutcomeCompleted, output: output}, nil

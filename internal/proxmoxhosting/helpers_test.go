@@ -1,6 +1,7 @@
 package proxmoxhosting
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,7 +9,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +19,7 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/proxmoxapi"
 	"github.com/amibamae/gameserver-controller/internal/schemaregistry"
+	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
 const (
@@ -31,6 +35,7 @@ const (
 	stopPath   = "POST /api2/json/nodes/pve01/qemu/101/status/shutdown"
 	startTask  = "GET /api2/json/nodes/pve01/tasks/" + startUPID + "/status"
 	stopTask   = "GET /api2/json/nodes/pve01/tasks/" + stopUPID + "/status"
+	tasksPath  = "GET /api2/json/nodes/pve01/tasks"
 )
 
 var testClock = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
@@ -66,8 +71,10 @@ type proxmox struct {
 	calls  []string
 	// onFinish becomes the guest's status once a scripted task has finished.
 	onFinish *reply
-	bodies   map[string]string
-	auth     map[string]bool
+	// onRequest, if set, sees each route before it is answered.
+	onRequest func(route string)
+	bodies    map[string]string
+	auth      map[string]bool
 }
 
 func (p *proxmox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +91,9 @@ func (p *proxmox) next(r *http.Request) reply {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	route := r.Method + " " + r.URL.Path
+	if p.onRequest != nil {
+		p.onRequest(route)
+	}
 	p.calls = append(p.calls, route)
 	p.bodies[route] = string(body)
 	p.auth[r.Header.Get("Authorization")] = true
@@ -116,6 +126,7 @@ func (p *proxmox) takeCalls() []string {
 }
 
 type testCredentials struct {
+	token    string
 	err      error
 	afterUse error
 }
@@ -127,13 +138,17 @@ func (c testCredentials) WithCredential(reference string, use func([]byte) error
 	if reference != testTokenRef {
 		return errors.New("unexpected credential reference " + reference)
 	}
-	return errors.Join(use([]byte(testToken+"\n")), c.afterUse)
+	return errors.Join(use([]byte(cmp.Or(c.token, testToken)+"\n")), c.afterUse)
 }
 
 type fixture struct {
 	proxmox  *proxmox
 	adapter  *Adapter
 	registry *adapter.Registry
+	store    *store.BoltStore
+	faults   *storeFaults
+	path     string
+	start    func(*testing.T)
 	now      time.Time
 }
 
@@ -143,34 +158,6 @@ func testConfig() Config {
 		Node: "pve01", VMID: 101, VMName: "paper-staging",
 		ShutdownTimeout: 75 * time.Second, TaskWait: 5 * time.Second, PollInterval: time.Millisecond,
 	}
-}
-
-// newFixture registers the adapter in the schema-validating registry, so
-// every output is checked against the protocol schemas.
-func newFixture(t *testing.T, credentials CredentialResolver, script map[string][]reply) *fixture {
-	t.Helper()
-	f := &fixture{now: testClock, proxmox: &proxmox{script: script, bodies: map[string]string{}, auth: map[string]bool{}}}
-	server := httptest.NewTLSServer(f.proxmox)
-	t.Cleanup(server.Close)
-	client, err := proxmoxapi.NewClient(server.URL, server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	schemas, err := schemaregistry.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.registry, err = adapter.NewRegistry(schemas); err != nil {
-		t.Fatal(err)
-	}
-	if f.adapter, err = New(testConfig(), schemas.ProtocolVersion(), credentials, client); err != nil {
-		t.Fatal(err)
-	}
-	f.adapter.now = func() time.Time { return f.now }
-	if err := f.registry.Register(f.adapter); err != nil {
-		t.Fatal(err)
-	}
-	return f
 }
 
 func inputFor(id string) string {
@@ -291,4 +278,106 @@ func (f *fixture) checkPendingInspect(t *testing.T, name string, expected wantPo
 		t.Fatalf("%s: output = %+v, want %+v", name, got, want)
 	}
 	f.checkCalls(t, name, expected.calls...)
+}
+
+// storeFaults fails chosen writes of the real store, as if the process ended
+// or the disk filled up at that point.
+type storeFaults struct {
+	*store.BoltStore
+	begin, record, settle error
+	// beginSaved fails a write that did reach the disk.
+	beginSaved error
+}
+
+func (s *storeFaults) BeginInstancePower(intent store.InstancePowerIntent) (store.InstancePowerRecord, error) {
+	if s.begin != nil {
+		return store.InstancePowerRecord{}, s.begin
+	}
+	record, err := s.BoltStore.BeginInstancePower(intent)
+	if s.beginSaved != nil {
+		return store.InstancePowerRecord{}, s.beginSaved
+	}
+	return record, err
+}
+
+func (s *storeFaults) RecordInstancePowerTask(current store.InstancePowerRecord, taskID string) (store.InstancePowerRecord, error) {
+	if s.record != nil {
+		return store.InstancePowerRecord{}, s.record
+	}
+	return s.BoltStore.RecordInstancePowerTask(current, taskID)
+}
+
+func (s *storeFaults) SettleInstancePower(current store.InstancePowerRecord, reason string) (store.InstancePowerRecord, error) {
+	if s.settle != nil {
+		return store.InstancePowerRecord{}, s.settle
+	}
+	return s.BoltStore.SettleInstancePower(current, reason)
+}
+
+// newFixture starts a scripted Proxmox host and the first controller process.
+// Unless scripted, the host's task list is empty.
+func newFixture(t *testing.T, credentials CredentialResolver, script map[string][]reply) *fixture {
+	t.Helper()
+	if _, scripted := script[tasksPath]; !scripted {
+		script[tasksPath] = []reply{taskListReply()}
+	}
+	f := &fixture{now: testClock, path: filepath.Join(t.TempDir(), "state.db"),
+		proxmox: &proxmox{script: script, bodies: map[string]string{}, auth: map[string]bool{}}}
+	server := httptest.NewTLSServer(f.proxmox)
+	t.Cleanup(server.Close)
+	client, err := proxmoxapi.NewClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.start = func(t *testing.T) { f.open(t, testConfig(), credentials, client) }
+	f.start(t)
+	t.Cleanup(func() { _ = f.store.Close() }) // The test is over; only Windows needs the file closed.
+	return f
+}
+
+// open opens the state database and registers a new adapter on it in the
+// schema-validating registry, so every output is checked against the protocol
+// schemas.
+func (f *fixture) open(t *testing.T, config Config, credentials CredentialResolver, client *proxmoxapi.Client) {
+	t.Helper()
+	schemas, err := schemaregistry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.store, err = store.OpenBolt(f.path); err != nil {
+		t.Fatal(err)
+	}
+	f.faults = &storeFaults{BoltStore: f.store}
+	if f.registry, err = adapter.NewRegistry(schemas); err != nil {
+		t.Fatal(err)
+	}
+	if f.adapter, err = New(config, schemas.ProtocolVersion(), credentials, client, f.faults); err != nil {
+		t.Fatal(err)
+	}
+	f.adapter.now = func() time.Time { return f.now }
+	if err := f.registry.Register(f.adapter); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// restart ends the controller process and starts another one on the same
+// database. Only what was saved survives.
+func (f *fixture) restart(t *testing.T) {
+	t.Helper()
+	if err := f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.start(t)
+}
+
+// listed is one entry of Proxmox's task list; a running task has no end time.
+func listed(upid string, running bool) string {
+	if running {
+		return fmt.Sprintf(`{"upid":%q,"status":"RUNNING"}`, upid)
+	}
+	return fmt.Sprintf(`{"upid":%q,"endtime":1767000000,"status":"OK"}`, upid)
+}
+
+func taskListReply(entries ...string) reply {
+	return ok(`{"data":[` + strings.Join(entries, ",") + `]}`)
 }
