@@ -42,8 +42,8 @@ func (w *ServerStopWorkflow) handleLifecycleReady(next store.LogicalServer, oper
 
 // stopFoundServerHealthy reports whether a failed stop gave no reason to doubt
 // the server: the save was never sent, and each inspection that was sent saw
-// the instance active and the unit running. Such a server stays ready, because
-// no operation could bring a healthy server back from degraded.
+// the instance active and the unit running. Such a server stays ready: with
+// recovery enabled, no operation brings a healthy server back from degraded.
 func stopFoundServerHealthy(operation store.OperationRecord, instanceRef json.RawMessage) bool {
 	if operationStep(operation, stopSaveGameStep).Attempt > 0 {
 		return false
