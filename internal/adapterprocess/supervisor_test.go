@@ -14,11 +14,22 @@ import (
 )
 
 const (
-	crashedCall    = "adapter process failed: adapter output stopped: EOF"
-	closedCall     = "adapter process failed: closed"
-	changedCall    = "adapter process failed: the relaunched adapter reported a different descriptor than the registered one; restart the controller to register it"
-	hungLaunchCall = "adapter process failed: relaunch failed: adapter initialize failed: adapter process failed: deadline reached before the adapter responded"
+	crashedCall = "adapter process failed: adapter output stopped: EOF"
+	closedCall  = "adapter process failed: closed"
+	changedCall = "adapter process failed: the relaunched adapter reported a different descriptor than the registered one; restart the controller to register it"
 )
+
+// assertHungLaunch checks the error of a relaunch that was ended while the
+// child did not answer. On a slow machine the request may still be on its way.
+func assertHungLaunch(t *testing.T, err error) {
+	t.Helper()
+	want := "adapter process failed: relaunch failed: adapter initialize failed: adapter process failed: deadline reached before the adapter responded"
+	const sending = "adapter process failed: relaunch failed: adapter initialize failed: adapter process failed: deadline reached while sending to the adapter process"
+	if err != nil && err.Error() == sending {
+		want = sending
+	}
+	assertRelaunchError(t, err, want)
+}
 
 func TestCrashedAdapterIsRelaunchedByALaterCall(t *testing.T) {
 	t.Setenv(relaunchLeakEnv, "controller-only")
@@ -134,13 +145,17 @@ func TestChildThatExitedBetweenCallsIsReplacedBeforeSending(t *testing.T) {
 	f.assertLaunches(t, 2)
 }
 
+// brokenStdin fails every write, as the pipe of a dying child does.
+type brokenStdin struct{}
+
+func (brokenStdin) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+func (brokenStdin) Close() error              { return nil }
+
 func TestFailedHealthCheckAllowsARelaunch(t *testing.T) {
 	f := startRelaunchFixture(t, "ok")
-	expired, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := f.process.Health(expired); !errors.Is(err, ErrProcessFailed) {
-		t.Fatalf("health with an expired context = %v", err)
-	}
+	f.process.current.Load().stdin = brokenStdin{}
+	_, err := f.process.Health(t.Context())
+	assertRelaunchError(t, err, "adapter process failed: could not write to the adapter process")
 	if f.process.failures != 1 {
 		t.Fatalf("recorded %d failures, want 1", f.process.failures)
 	}
@@ -235,7 +250,7 @@ func TestRelaunchHonorsTheCallersContext(t *testing.T) {
 	go func() { result <- f.invoke(ctx, "second") }()
 	f.awaitLaunches(t, 2)
 	cancel()
-	assertRelaunchError(t, <-result, hungLaunchCall)
+	assertHungLaunch(t, <-result)
 	awaitChildExit(t, f.process.current.Load())
 	f.clock = f.clock.Add(time.Second)
 	if err := f.invoke(t.Context(), "third"); err != nil {
@@ -250,7 +265,7 @@ func TestRelaunchHonorsTheStartTimeout(t *testing.T) {
 	awaitChildExit(t, f.process.current.Load())
 	f.process.config.StartTimeout = 500 * time.Millisecond
 	started := time.Now()
-	assertRelaunchError(t, f.invoke(t.Context(), "second"), hungLaunchCall)
+	assertHungLaunch(t, f.invoke(t.Context(), "second"))
 	if elapsed := time.Since(started); elapsed > 30*time.Second {
 		t.Fatalf("relaunch took %s, so only the call's own deadline ended it", elapsed)
 	}
@@ -341,6 +356,24 @@ func TestNewStreamSessionRefusesTransfersOfTheEarlierOne(t *testing.T) {
 	(*localStreamSession)(nil).refuseUsedBy(previous)
 	if len(next.used) != 2 {
 		t.Fatalf("used transfers = %v, want them unchanged", next.used)
+	}
+}
+
+// Every launch goes through replaceCurrent, so this covers the call that hands
+// the used IDs over on platforms without local streams too.
+func TestReplacingTheChildKeepsUsedTransfersRefused(t *testing.T) {
+	expiry := time.Now().Add(time.Minute)
+	first := &child{streams: &localStreamSession{used: map[string]time.Time{"old": expiry}}}
+	second := &child{streams: &localStreamSession{used: map[string]time.Time{}}}
+	process := &Process{}
+	for _, next := range []*child{first, second} {
+		process.replaceCurrent(next)
+		if process.current.Load() != next {
+			t.Fatal("the new child is not the current one")
+		}
+	}
+	if !second.streams.used["old"].Equal(expiry) {
+		t.Fatalf("used transfers = %v, want the ID used by the first child", second.streams.used)
 	}
 }
 

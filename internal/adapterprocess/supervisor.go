@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -132,6 +131,11 @@ func (p *Process) usableChild(ctx context.Context) (*child, error) {
 	if p.refused != nil {
 		return nil, p.refused
 	}
+	if err := ctx.Err(); err != nil {
+		// The call expired while it waited for mu. Sending it would only fail
+		// and cost the adapter a healthy child.
+		return nil, fmt.Errorf("the call was not sent to the adapter process: %w", err)
+	}
 	current := p.current.Load()
 	if current.failed == nil && current.hasExited() {
 		current.markFailed(errors.New("the process exited between calls"))
@@ -147,9 +151,6 @@ func (p *Process) usableChild(ctx context.Context) (*child, error) {
 }
 
 func (p *Process) relaunch(ctx context.Context) (*child, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err // an expired call must not count as a failed launch
-	}
 	next, err := p.launch(ctx)
 	if p.lifetime.Err() != nil {
 		return nil, errProcessClosed // Close stops the launched child, if any
@@ -158,7 +159,7 @@ func (p *Process) relaunch(ctx context.Context) (*child, error) {
 		p.delayRelaunch()
 		return nil, fmt.Errorf("%w: relaunch failed: %v", ErrProcessFailed, err)
 	}
-	if !reflect.DeepEqual(next.descriptor, p.descriptor) {
+	if !sameDescriptor(next.descriptor, p.descriptor) {
 		next.markFailed(errDescriptorChanged)
 		p.refused = errDescriptorChanged
 		return nil, p.refused
@@ -173,24 +174,38 @@ func (p *Process) launch(ctx context.Context) (*child, error) {
 	startContext, cancel := context.WithTimeout(ctx, orDefault(p.config.StartTimeout))
 	defer cancel()
 	defer context.AfterFunc(p.lifetime, cancel)()
-	previous := p.current.Load()
-	if err := awaitExit(startContext, previous); err != nil {
+	if err := awaitExit(startContext, p.current.Load()); err != nil {
+		return nil, err
+	}
+	// Close or the caller may have ended this while the previous child exited.
+	// startContext follows Close with a delay, so ask lifetime itself as well.
+	if p.lifetime.Err() != nil {
+		return nil, errProcessClosed
+	}
+	if err := startContext.Err(); err != nil {
 		return nil, err
 	}
 	next, err := launchChild(p.schemas, p.config)
 	if err != nil {
 		return nil, err
 	}
-	if previous != nil {
-		next.streams.refuseUsedBy(previous.streams)
-	}
-	p.current.Store(next)
+	p.replaceCurrent(next)
 	if err := next.handshake(startContext, p.config); err != nil {
 		next.markFailed(err)
 		return nil, err
 	}
 	p.readySince = p.now()
 	return next, nil
+}
+
+// replaceCurrent makes next the latest child. It is the only place that does,
+// so that no child can be used before its stream session refuses the transfer
+// IDs of the earlier ones.
+func (p *Process) replaceCurrent(next *child) {
+	if previous := p.current.Load(); previous != nil {
+		next.streams.refuseUsedBy(previous.streams)
+	}
+	p.current.Store(next)
 }
 
 func awaitExit(ctx context.Context, previous *child) error {

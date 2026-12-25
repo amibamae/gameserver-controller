@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,12 +82,42 @@ var descriptorChanges = map[string]func(*adapter.Descriptor){
 	},
 }
 
+// wideDescriptors are the plan entries that report lists of several entries.
+var wideDescriptors = map[string]func(*adapter.Descriptor){
+	"wide": func(*adapter.Descriptor) {},
+	"wide-reordered": func(d *adapter.Descriptor) {
+		slices.Reverse(d.ProtocolVersions)
+		slices.Reverse(d.ContractVersions)
+		slices.Reverse(d.RequiredPermissions)
+		slices.Reverse(d.Capabilities)
+		slices.Reverse(d.Capabilities[0].RequiredPermissions)
+	},
+	"wide-duplicate": func(d *adapter.Descriptor) { d.Capabilities = append(d.Capabilities, d.Capabilities[0]) },
+	"wide-changed":   func(d *adapter.Descriptor) { d.RequiredPermissions[0] = "hosting:other" },
+}
+
+// widenDescriptor gives every list whose order is not significant several
+// entries. The last capability has several permissions of its own.
+func widenDescriptor(d *adapter.Descriptor) {
+	second := d.Capabilities[0]
+	second.Name = "hosting.fake.second"
+	second.RequiredPermissions = []string{"hosting:read", "hosting:write"}
+	d.Capabilities = append(d.Capabilities, second)
+	d.ProtocolVersions = append(d.ProtocolVersions, "0.0.1-draft")
+	d.ContractVersions = []string{"1", "2"}
+	d.RequiredPermissions = []string{"hosting:read", "hosting:write"}
+}
+
 func (a relaunchedAdapter) Descriptor() adapter.Descriptor {
 	descriptor := a.Scripted.Descriptor()
 	if a.mode == "refuse-protocol" {
 		descriptor.ProtocolVersions = []string{"0.0.1-draft"}
 	}
 	if change := descriptorChanges[a.mode]; change != nil {
+		change(&descriptor)
+	}
+	if change := wideDescriptors[a.mode]; change != nil {
+		widenDescriptor(&descriptor)
 		change(&descriptor)
 	}
 	return descriptor
@@ -99,6 +130,9 @@ func (a relaunchedAdapter) Invoke(_ context.Context, request adapter.InvokeReque
 	if a.mode == "crash" {
 		fmt.Fprintln(os.Stderr, stderrSecret)
 		os.Exit(3)
+	}
+	if request.ID == "slow" {
+		waitForRelaunchFile(a.directory, "finish-slow")
 	}
 	return adapter.InvokeResponse{JSONRPC: "2.0", ID: request.ID, Result: adapter.InvokeResult{Outcome: adapter.OutcomeCompleted,
 		Output: json.RawMessage(instanceRef), ObservedAt: time.Now().UTC()}}, nil
@@ -114,6 +148,16 @@ func startLingeringOrphan(t *testing.T, directory string) {
 	orphan.Stdout, orphan.Stderr = os.Stdout, os.Stderr
 	if err := orphan.Start(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// waitForRelaunchFile returns once the test creates name, or after two minutes.
+func waitForRelaunchFile(directory, name string) {
+	for range 6000 {
+		if _, err := os.Stat(filepath.Join(directory, name)); err == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
@@ -229,6 +273,16 @@ func (f *relaunchFixture) assertLaunches(t *testing.T, want int) {
 	t.Helper()
 	if got := len(readRelaunchLines(t, f.directory, "launches")); got != want {
 		t.Fatalf("adapter was launched %d times, want %d", got, want)
+	}
+}
+
+func (f *relaunchFixture) awaitCall(t *testing.T, id string) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !slices.Contains(readRelaunchLines(t, f.directory, "calls"), id); {
+		if time.Now().After(deadline) {
+			t.Fatalf("call %q did not reach the adapter", id)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
