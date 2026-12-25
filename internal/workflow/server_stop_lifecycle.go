@@ -26,6 +26,9 @@ func (w *ServerStopWorkflow) ProjectLifecycle(operation store.OperationRecord, c
 // handleLifecycleReady handles the ready state for server stop.
 func (w *ServerStopWorkflow) handleLifecycleReady(next store.LogicalServer, operation store.OperationRecord, saveStep store.OperationStep) (store.LogicalServer, bool, error) {
 	if operation.Status == protocolstate.OperationFailed {
+		if stopFoundServerHealthy(operation, next.InstanceRef) {
+			return next, false, nil
+		}
 		next.LifecycleState = protocolstate.ServerDegraded
 		return next, true, nil
 	}
@@ -35,6 +38,20 @@ func (w *ServerStopWorkflow) handleLifecycleReady(next store.LogicalServer, oper
 		return next, true, nil
 	}
 	return next, false, nil
+}
+
+// stopFoundServerHealthy reports whether a failed stop gave no reason to doubt
+// the server: the save was never sent, and each inspection that was sent saw
+// the instance active and the unit running. Such a server stays ready, because
+// no operation could bring a healthy server back from degraded.
+func stopFoundServerHealthy(operation store.OperationRecord, instanceRef json.RawMessage) bool {
+	if operationStep(operation, stopSaveGameStep).Attempt > 0 {
+		return false
+	}
+	if operationStep(operation, stopInspectInstanceStep).Attempt > 0 && !instanceObservedActive(operation, stopInspectInstanceStep, instanceRef) {
+		return false
+	}
+	return operationStep(operation, stopInspectUnitStep).Attempt == 0 || stopUnitObservedRunning(operation)
 }
 
 // handleLifecycleStopping handles the stopping state for server stop.

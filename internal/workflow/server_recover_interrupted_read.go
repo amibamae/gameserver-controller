@@ -29,6 +29,8 @@ func recoverReadAfterRestart(stepID string) bool {
 // before the clock-skew allowance. A step keeps the start time of its first
 // attempt only. A repeated check was dispatched after that but before its reply
 // was recorded, so the recording time is a stricter bound that is always known.
+// It also refuses a repeat whose reply is recorded more than readinessClockSkew
+// after the observation, even when that observation is fresh.
 func recoverReadinessDispatch(step store.OperationStep) *time.Time {
 	if step.Attempt > 1 {
 		return step.CompletedAt

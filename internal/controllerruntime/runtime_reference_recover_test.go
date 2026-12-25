@@ -286,7 +286,8 @@ func TestReferenceRecoverResolvesOnlyWithItsBlock(t *testing.T) {
 
 // TestReferenceControllerNeverStopsAServerThatMovedBehindAProxy accepts a
 // default stop while the server has no proxy, then restarts the controller with
-// one before the stop runs. The stop ends without a save or a stop.
+// one before the stop runs. The stop ends without a save or a stop, and the
+// operator can then stop the still ready server without a drain.
 func TestReferenceControllerNeverStopsAServerThatMovedBehindAProxy(t *testing.T) {
 	f := newRecoverFixture(t)
 	routed := f.text
@@ -301,7 +302,8 @@ func TestReferenceControllerNeverStopsAServerThatMovedBehindAProxy(t *testing.T)
 	}
 
 	f.text = routed
-	failed := waitReferenceOperationState(t, f.ctx, f.start(t), accepted.Record.OperationID, protocolstate.OperationFailed)
+	controller := f.start(t)
+	failed := waitReferenceOperationState(t, f.ctx, controller, accepted.Record.OperationID, protocolstate.OperationFailed)
 	const want = "The server is now behind a proxy whose drain is not integrated; no game save or stop call was issued."
 	if !strings.Contains(string(failed.Error), want) {
 		t.Fatalf("failure = %s, want %q", failed.Error, want)
@@ -311,4 +313,7 @@ func TestReferenceControllerNeverStopsAServerThatMovedBehindAProxy(t *testing.T)
 	}
 	f.requireUnit(t, "running", 1)
 	f.requireBridge(t, "registered")
+	requireReferenceServerState(t, controller, protocolstate.ServerReady)
+	runKeyedReferenceOperation(t, f.ctx, controller, referenceRequest{"server.stop", "stop-2", referenceDocument{"drain": false}})
+	requireReferenceServerState(t, controller, protocolstate.ServerStopped)
 }
