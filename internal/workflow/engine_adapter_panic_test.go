@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
-	"github.com/amibamae/gameserver-controller/internal/panicguard"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -105,113 +104,48 @@ func TestReadOnlyAdapterPanicFailsTheOperation(t *testing.T) {
 	requireNoPanicText(t, stored)
 }
 
-// TestWorkflowPanicHoldsTheOperationForAnOperator pins that a panic in a
-// definition ends in a durable hold, so it is not retried forever.
-func TestWorkflowPanicHoldsTheOperationForAnOperator(t *testing.T) {
+// TestWorkflowPanicOnceIsRecoveredLikeACrash pins what makes it safe to keep
+// running after a panic in workflow code: the panic releases the operation,
+// writes nothing, and the next run reconciles the claimed step before it
+// dispatches anything.
+func TestWorkflowPanicOnceIsRecoveredLikeACrash(t *testing.T) {
 	fixture := newEngineFixture(t, "definition-panic", "1", nil)
+	panicked := false
 	fixture.definition.dispatchGuard = func(context.Context, store.OperationRecord, store.OperationStep) error {
-		panic(workflowPanicCanary)
+		if !panicked {
+			panicked = true
+			panic(workflowPanicCanary)
+		}
+		return nil
+	}
+	reconciled := 0
+	fixture.definition.reconcileFn = func(context.Context, store.OperationRecord, store.OperationStep) (Resolution, error) {
+		reconciled++
+		return Resolution{State: ResolutionSafeToRetry}, nil
 	}
 	operationID := fixture.operation.Record.OperationID
-	stored, err := fixture.engine.Run(context.Background(), operationID)
-	var contained *panicguard.Error
-	if !errors.As(err, &contained) || err.Error() != "workflow panicked (string)" {
-		t.Fatalf("run error = %v, want the contained panic", err)
+	runAndRecover(t, fixture.engine, operationID)
+	stored, err := fixture.store.GetOperation(operationID)
+	if err != nil || stored.Record.Status != protocolstate.OperationRunning || stored.Record.Steps[0].Status != protocolstate.StepRunning {
+		t.Fatalf("stored state = %q/%q, err = %v, want running/running", stored.Record.Status, stored.Record.Steps[0].Status, err)
 	}
-	if stored.Record.Status != protocolstate.OperationNeedsOperator || stored.Record.Steps[0].Status != protocolstate.StepOutcomeUnknown {
-		t.Fatalf("state = %q/%q, want needs_operator/outcome_unknown", stored.Record.Status, stored.Record.Steps[0].Status)
-	}
-	requireErrorCode(t, stored.Record.Error, "core.workflow.internal_error")
 	requireNoPanicText(t, stored)
-	if len(fixture.adapter.Calls()) != 0 {
-		t.Fatalf("the adapter was called %d times", len(fixture.adapter.Calls()))
-	}
-	durable, err := fixture.store.GetOperation(operationID)
-	if err != nil || durable.Record.Status != protocolstate.OperationNeedsOperator {
-		t.Fatalf("durable status = %q, err = %v", durable.Record.Status, err)
-	}
-	if _, err := fixture.engine.Advance(context.Background(), operationID); !errors.Is(err, ErrNeedsOperator) {
-		t.Fatalf("advance after the hold = %v, want ErrNeedsOperator", err)
-	}
-}
-
-// panickingStore panics on writes, or on the reads after the first failAfter.
-type panickingStore struct {
-	store.OperationStore
-	reads     int
-	failAfter int
-}
-
-func (s *panickingStore) GetOperation(operationID string) (store.StoredOperation, error) {
-	s.reads++
-	if s.reads > s.failAfter {
-		return store.StoredOperation{}, errors.New("store unavailable")
-	}
-	return s.OperationStore.GetOperation(operationID)
-}
-
-func (s *panickingStore) UpdateOperation(uint64, store.OperationRecord) (store.StoredOperation, error) {
-	panic("write failed")
-}
-
-// TestWorkflowPanicBeforeStartLeavesTheOperationPending pins that a panic
-// before the first durable write leaves the operation to be retried, since a
-// pending operation cannot be held, and that its reservation is released.
-func TestWorkflowPanicBeforeStartLeavesTheOperationPending(t *testing.T) {
-	fixture := newEngineFixture(t, "pending-panic", "1", nil)
-	healthy := fixture.engine.store
-	fixture.engine.store = &panickingStore{OperationStore: healthy, failAfter: 10}
-	operationID := fixture.operation.Record.OperationID
-	stored, err := fixture.engine.Advance(context.Background(), operationID)
-	if !errors.Is(err, ErrNotRecoverable) || stored.Record.Status != protocolstate.OperationPending {
-		t.Fatalf("status = %q, err = %v, want pending and ErrNotRecoverable", stored.Record.Status, err)
-	}
-	want := "workflow panicked (string)\n" + ErrNotRecoverable.Error() + ": pending operation cannot be suspended without starting"
-	if err.Error() != want {
-		t.Fatalf("advance error = %q, want %q", err, want)
-	}
-	fixture.engine.store = healthy
 	stored, err = fixture.engine.Run(context.Background(), operationID)
 	if err != nil || stored.Record.Status != protocolstate.OperationSucceeded {
-		t.Fatalf("rerun status = %q, err = %v, want succeeded", stored.Record.Status, err)
+		t.Fatalf("next run = %q, err = %v, want succeeded", stored.Record.Status, err)
+	}
+	if reconciled != 1 || len(fixture.adapter.Calls()) != 1 {
+		t.Fatalf("reconciled %d times with %d adapter calls, want 1 and 1", reconciled, len(fixture.adapter.Calls()))
 	}
 }
 
-func TestWorkflowPanicReportsAnUnreadableOperation(t *testing.T) {
-	fixture := newEngineFixture(t, "unreadable-panic", "1", nil)
-	fixture.engine.store = &panickingStore{OperationStore: fixture.engine.store, failAfter: 1}
-	stored, err := fixture.engine.Advance(context.Background(), fixture.operation.Record.OperationID)
-	if err == nil || err.Error() != "workflow panicked (string)\nstore unavailable" {
-		t.Fatalf("advance error = %v", err)
-	}
-	if stored.Record.OperationID != "" {
-		t.Fatalf("returned an operation that could not be read: %q", stored.Record.OperationID)
-	}
-}
-
-// panicAfterCompletion panics while releasing resources of a finished
-// operation, after its final record has committed.
-type panicAfterCompletion struct{ *projectingTestDefinition }
-
-func (panicAfterCompletion) cleanupTerminalOperation(store.OperationRecord) {
-	panic(workflowPanicCanary)
-}
-
-// TestWorkflowPanicAfterCompletionKeepsTheFinalResult pins that a decided
-// operation is returned as it is, with only the contained panic as the error.
-func TestWorkflowPanicAfterCompletionKeepsTheFinalResult(t *testing.T) {
-	fixture := newLifecycleEngineFixture(t)
-	definitions := NewDefinitions()
-	projecting := &projectingTestDefinition{testDefinition: fixture.definition}
-	if err := definitions.Register(fixture.operation.Record.OperationType, panicAfterCompletion{projecting}); err != nil {
-		t.Fatal(err)
-	}
-	fixture.engine.definitions = definitions
-	stored, err := fixture.engine.Run(context.Background(), fixture.operation.Record.OperationID)
-	if err == nil || err.Error() != "workflow panicked (string)" {
-		t.Fatalf("run error = %v, want only the contained panic", err)
-	}
-	if stored.Record.Status != protocolstate.OperationSucceeded {
-		t.Fatalf("status = %q, want succeeded", stored.Record.Status)
-	}
+// runAndRecover runs an operation that must panic, as the runner would.
+func runAndRecover(t *testing.T, engine *Engine, operationID string) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("the run did not panic")
+		}
+	}()
+	_, _ = engine.Run(context.Background(), operationID)
 }

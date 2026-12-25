@@ -1,6 +1,8 @@
 // Package panicguard describes a recovered panic without its value. A panic
 // value can quote a credential or provider response, so only its type and the
-// stack are kept; a Go stack trace prints arguments as addresses, not text.
+// stack are kept. A Go stack trace prints strings, slices and pointers as
+// addresses, but numbers and small arrays passed by value as their contents,
+// so never pass key material by value in an array.
 package panicguard
 
 import (

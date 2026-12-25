@@ -2,7 +2,6 @@ package controllerruntime
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"time"
 
@@ -14,6 +13,10 @@ import (
 
 // runnerWorkers bounds how many operations run at once.
 const runnerWorkers = 4
+
+// runnerPanicLimit is how many times a run of one operation may panic before
+// the runner leaves that operation alone until the controller restarts.
+const runnerPanicLimit = 3
 
 // runnerScanInterval is the production pause between durable store scans.
 // The workflow engine retains responsibility for safe retries and reconciliation.
@@ -29,6 +32,8 @@ type runner struct {
 	wg     sync.WaitGroup
 	mu     sync.Mutex
 	queued map[string]bool
+	// panics counts the panicked runs of each operation; mu guards it.
+	panics map[string]int
 	// interval is the pause between scans; newRunner sets runnerScanInterval
 	// and tests shorten it before startScan.
 	interval time.Duration
@@ -59,7 +64,6 @@ func (r *Runtime) StartRunner(ctx context.Context, log func(string, map[string]a
 		fields := map[string]any{"operation_id": operationID, "status": string(finished.Record.Status)}
 		if err != nil && ctx.Err() == nil {
 			fields["error"] = err.Error()
-			addPanic(fields, err)
 		}
 		log("operation run finished", fields)
 	}
@@ -70,7 +74,7 @@ func (r *Runtime) StartRunner(ctx context.Context, log func(string, map[string]a
 }
 
 func newRunner(ctx context.Context, cancel context.CancelFunc, run func(context.Context, string)) *runner {
-	w := &runner{run: run, queue: make(chan string, 1024), cancel: cancel, queued: map[string]bool{},
+	w := &runner{run: run, queue: make(chan string, 1024), cancel: cancel, queued: map[string]bool{}, panics: map[string]int{},
 		interval: runnerScanInterval, log: func(string, map[string]any) {}}
 	w.startWorkers(ctx)
 	return w
@@ -83,14 +87,6 @@ func (w *runner) startWorkers(ctx context.Context) {
 	}
 }
 
-// addPanic adds the type and stack of a contained panic in err, if any.
-func addPanic(fields map[string]any, err error) {
-	var contained *panicguard.Error
-	if errors.As(err, &contained) {
-		fields["panic_type"], fields["stack"] = contained.Kind, contained.Stack
-	}
-}
-
 func (w *runner) work(ctx context.Context) {
 	defer w.wg.Done()
 	for {
@@ -98,25 +94,39 @@ func (w *runner) work(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case operationID := <-w.queue:
-			if ctx.Err() == nil {
-				w.runContained(ctx, operationID)
+			if ctx.Err() == nil && !w.runContained(ctx, operationID) {
+				continue
 			}
 			w.release(operationID)
 		}
 	}
 }
 
-// runContained keeps the worker alive if a run panics outside the engine's own
-// containment. The operation is released, so the next scan retries it.
-func (w *runner) runContained(ctx context.Context, operationID string) {
+// runContained runs an operation and keeps the worker and every other
+// operation alive if the run panics. Nothing is written for the panic, so the
+// stored operation is as a crash would leave it: a claimed step is reconciled
+// before anything is repeated. It returns false once the operation has reached
+// runnerPanicLimit; the caller then keeps it reserved, which stops both hints
+// and scans from running it again in this process.
+func (w *runner) runContained(ctx context.Context, operationID string) (release bool) {
 	defer func() {
 		if cause := recover(); cause != nil {
-			fields := map[string]any{"operation_id": operationID}
-			addPanic(fields, panicguard.New("operation run", cause))
-			w.log("operation run panicked", fields)
+			contained := panicguard.New("operation run", cause)
+			count := w.countPanic(operationID)
+			release = count < runnerPanicLimit
+			w.log("operation run panicked", map[string]any{"operation_id": operationID, "panic_type": contained.Kind,
+				"stack": contained.Stack, "panic_count": count, "stopped_until_restart": !release})
 		}
 	}()
 	w.run(ctx, operationID)
+	return true
+}
+
+func (w *runner) countPanic(operationID string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.panics[operationID]++
+	return w.panics[operationID]
 }
 
 func (w *runner) reserve(operationID string) bool {

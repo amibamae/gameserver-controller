@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,36 +72,77 @@ func TestRunnerWorkersSurvivePanickingRuns(t *testing.T) {
 	}
 }
 
-// panickingCompletion panics while completing "panics" and completes the rest.
-type panickingCompletion struct{ saturationDefinition }
+// TestRunnerStopsRunningAnOperationThatKeepsPanicking pins the bound on
+// retries: scans run the operation until the limit and then leave it alone,
+// while they still run other operations.
+func TestRunnerStopsRunningAnOperationThatKeepsPanicking(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	recorder := &runnerLogRecorder{}
+	var healthyRuns atomic.Int32
+	w := idleRunner(16, recorder)
+	w.cancel = cancel
+	w.run = func(_ context.Context, id string) {
+		if id == "panics" {
+			panic(runnerPanicCanary)
+		}
+		healthyRuns.Add(1)
+	}
+	w.startWorkers(ctx)
+	defer w.stop()
+	w.startScan(ctx, func() ([]store.StoredOperation, error) {
+		return []store.StoredOperation{runnerRecord("panics", protocolstate.OperationRunning), runnerRecord("healthy", protocolstate.OperationWaiting)}, nil
+	})
+	awaitRunnerCondition(ctx, t, "the panic limit", func() bool { return len(recorder.snapshot()) == runnerPanicLimit })
+	seen := healthyRuns.Load()
+	awaitRunnerCondition(ctx, t, "more scans to run the healthy operation", func() bool { return healthyRuns.Load() >= seen+5 })
+	w.submit("panics")
+	lines := recorder.snapshot()
+	if len(lines) != runnerPanicLimit || !w.isReserved("panics") {
+		t.Fatalf("%d panics logged, reserved %v; want %d and still reserved", len(lines), w.isReserved("panics"), runnerPanicLimit)
+	}
+	for i, line := range lines {
+		want := fmt.Sprintf("%d %v", i+1, i+1 == runnerPanicLimit)
+		if got := fmt.Sprint(line.fields["panic_count"], " ", line.fields["stopped_until_restart"]); got != want {
+			t.Fatalf("log line %d = %q, want %q", i, got, want)
+		}
+	}
+}
 
-func (d panickingCompletion) ValidateCompletion(_ context.Context, operation store.OperationRecord) error {
-	if operation.OperationID == "panics" {
+// panickingOnce panics on the first completion of "panics" and then works.
+type panickingOnce struct {
+	saturationDefinition
+	panicked *atomic.Bool
+}
+
+func (d panickingOnce) ValidateCompletion(_ context.Context, operation store.OperationRecord) error {
+	if operation.OperationID == "panics" && d.panicked.CompareAndSwap(false, true) {
 		panic(runnerPanicCanary)
 	}
 	return nil
 }
 
-// TestFaultWorkflowPanicHoldsOnlyItsOwnOperation runs a real runtime: one
-// operation panics and is held, and an operation accepted afterwards succeeds
-// in the same process.
-func TestFaultWorkflowPanicHoldsOnlyItsOwnOperation(t *testing.T) {
+// TestFaultWorkflowPanicLeavesTheControllerRunning runs a real runtime: one
+// operation panics once, another accepted afterwards succeeds in the same
+// process, and the first one then succeeds without a restart.
+func TestFaultWorkflowPanicLeavesTheControllerRunning(t *testing.T) {
 	recorder := &runnerLogRecorder{}
-	runtime := saturationRuntime(t, panickingCompletion{})
+	runtime := saturationRuntime(t, panickingOnce{panicked: new(atomic.Bool)})
 	runtime.StartRunner(context.Background(), recorder.log)
 	acceptAndSubmit(t, runtime, "panics")
-	if status, err := awaitStatus(runtime, "panics", protocolstate.OperationNeedsOperator, 10*time.Second); err != nil {
-		t.Fatalf("panicking operation is %q (%v), want needs_operator", status, err)
-	}
 	acceptAndSubmit(t, runtime, "healthy")
-	if status, err := awaitStatus(runtime, "healthy", protocolstate.OperationSucceeded, 10*time.Second); err != nil {
-		t.Fatalf("later operation is %q (%v), want succeeded", status, err)
+	for _, operationID := range []string{"healthy", "panics"} {
+		if status, err := awaitStatus(runtime, operationID, protocolstate.OperationSucceeded, 15*time.Second); err != nil {
+			t.Fatalf("operation %s is %q (%v), want succeeded", operationID, status, err)
+		}
 	}
-	line := recorder.snapshot()[0]
-	requirePanicLogged(t, line, "operation run finished", "ValidateCompletion")
-	if line.fields["error"] != "workflow panicked (string)" {
-		t.Fatalf("log line = %+v", line)
+	for _, line := range recorder.snapshot() {
+		if line.message == "operation run panicked" {
+			requirePanicLogged(t, line, "operation run panicked", "ValidateCompletion")
+			return
+		}
 	}
+	t.Fatalf("the panic was not logged: %+v", recorder.snapshot())
 }
 
 // panickingInspector is a read-only hosting adapter that panics when called.

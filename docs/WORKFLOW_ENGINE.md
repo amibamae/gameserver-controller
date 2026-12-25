@@ -97,13 +97,15 @@ than the limit allows, the operation instead suspends for an operator with
 `core.operation.retry_limit`, still holding the VM. A mutating call is never
 kept this way.
 
-A panic is contained to the operation that caused it; other operations keep
-running. A panicking adapter call is an ordinary failed call: a mutating step
-becomes `outcome_unknown` and is reconciled, and a read-only step fails. A
-panic in workflow code suspends the operation for an operator with
-`core.workflow.internal_error`, unless the operation is still `pending`, which
-the next scan retries. The controller log gets the panic's type and stack. The
-panic value is never logged or stored, because it can contain a credential.
+A panic in an adapter call or an operation run is contained to that operation;
+other operations keep running. A panicking adapter call is an ordinary failed
+call: a mutating step becomes `outcome_unknown` and is reconciled, and a
+read-only step fails. A panic in workflow code leaves the stored operation as a
+crash would, so the next scan continues it: a step that was already claimed is
+reconciled, not repeated. After three panics the controller stops running that
+operation until it restarts; the operation keeps its state and its locks. For
+these panics the controller log gets the type and stack but not the value,
+which can contain a credential. A panic elsewhere still stops the controller.
 
 The current bbolt deployment supports one controller process per database
 file. The engine has an in-process dispatcher guard and the store uses

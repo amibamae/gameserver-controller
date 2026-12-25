@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
-	"github.com/amibamae/gameserver-controller/internal/panicguard"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -85,9 +84,8 @@ func stepAttemptsInRange(attempts int) bool {
 
 // Advance advances one durable workflow boundary. An uncertain step is
 // reconciled before it can be retried; dispatch after reconciliation is allowed
-// only when the definition explicitly reports that retry is safe. A panic in
-// workflow code is contained: see holdAfterPanic.
-func (e *Engine) Advance(ctx context.Context, operationID string) (stored store.StoredOperation, err error) {
+// only when the definition explicitly reports that retry is safe.
+func (e *Engine) Advance(ctx context.Context, operationID string) (store.StoredOperation, error) {
 	if ctx == nil || operationID == "" {
 		return store.StoredOperation{}, errors.New("context and operation ID are required")
 	}
@@ -95,11 +93,6 @@ func (e *Engine) Advance(ctx context.Context, operationID string) (stored store.
 		return store.StoredOperation{}, ErrOperationInProgress
 	}
 	defer e.end(operationID)
-	defer func() {
-		if cause := recover(); cause != nil {
-			stored, err = e.holdAfterPanic(operationID, panicguard.New("workflow", cause))
-		}
-	}()
 	return e.advanceLocked(ctx, operationID)
 }
 
