@@ -98,9 +98,11 @@ type Adapter struct {
 
 	// turn holds one token. A call owns it while it reads or changes the
 	// guest, so power requests never overlap. It guards pending, which is
-	// reloaded from powers by every call, and seen.
+	// reloaded from powers by every call, latest and seen. latest is the
+	// generation of the last saved request, or zero.
 	turn    chan struct{}
 	pending *pendingPower
+	latest  uint64
 	seen    evidence
 }
 

@@ -112,8 +112,8 @@ func TestLostRequestIsRetriedOnlyAfterTheHold(t *testing.T) {
 		calls: []string{tasksPath, statusPath, statusPath, tasksPath, startPath, startTask, statusPath}})
 }
 
-// TestInspectionSettlesAStart pins that an earlier start never blocks a stop
-// once the guest is seen running, whether or not its task is known.
+// TestInspectionSettlesAStart pins that an earlier start stops blocking a stop
+// once the guest is seen running and Proxmox shows that its task is over.
 func TestInspectionSettlesAStart(t *testing.T) {
 	forbidden := reply{http.StatusForbidden, ""}
 	tests := map[string]struct {
@@ -135,7 +135,14 @@ func TestInspectionSettlesAStart(t *testing.T) {
 			f.checkPower(t, "start", capabilityStart, tt.first)
 			f.checkError(t, "stop while the start is unresolved", capabilityStop, startBlocksStop, tt.inspections...)
 			f.proxmox.set(statusPath, running)
-			f.checkPendingInspect(t, "inspection", wantPower{state: "active", calls: tt.inspections})
+			settling := tt.inspections
+			if name == "lost reply" {
+				f.proxmox.set(tasksPath, taskListReply(listed(startUPID, false)))
+				f.proxmox.set(startTask, finished(startUPID))
+				settling = []string{tasksPath, startTask, statusPath}
+			}
+			f.checkPendingInspect(t, "inspection", wantPower{state: "active", calls: settling})
+			f.proxmox.set(tasksPath, taskListReply())
 			f.proxmox.set(statusPath, running, stopped)
 			f.checkPower(t, "stop", capabilityStop, wantPower{outcome: "completed", state: "stopped", upid: stopUPID,
 				calls: []string{statusPath, tasksPath, stopPath, stopTask, statusPath}})

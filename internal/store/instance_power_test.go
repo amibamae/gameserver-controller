@@ -28,9 +28,9 @@ func openPowerStore(t *testing.T, path string) *BoltStore {
 	return opened
 }
 
-func beginPower(t *testing.T, s *BoltStore) InstancePowerRecord {
+func beginPower(t *testing.T, s *BoltStore, after uint64) InstancePowerRecord {
 	t.Helper()
-	record, err := s.BeginInstancePower(powerIntent())
+	record, err := s.BeginInstancePower(powerIntent(), after)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestInstancePowerSurvivesReopening(t *testing.T) {
 	if _, err := s.GetInstancePower("proxmox-ve", "pve01/101"); !errors.Is(err, ErrInstancePowerNotFound) {
 		t.Fatalf("before any request: %v", err)
 	}
-	began := beginPower(t, s)
+	began := beginPower(t, s, 0)
 	want, err := s.RecordInstancePowerTask(began, "task-1")
 	if err != nil {
 		t.Fatal(err)
@@ -66,17 +66,22 @@ func TestInstancePowerSurvivesReopening(t *testing.T) {
 
 func TestInstancePowerAllowsOnePendingRequest(t *testing.T) {
 	s := openPowerStore(t, filepath.Join(t.TempDir(), "state.db"))
-	first := beginPower(t, s)
+	first := beginPower(t, s, 0)
 	other := powerIntent()
 	other.AdapterID, other.EnvironmentID, other.Endpoint = "hosting.other", "production", "other:8006"
-	if _, err := s.BeginInstancePower(other); !errors.Is(err, ErrInstancePowerPending) {
+	if _, err := s.BeginInstancePower(other, 0); !errors.Is(err, ErrInstancePowerPending) {
 		t.Fatalf("second request = %v, want ErrInstancePowerPending", err)
 	}
 	settled, err := s.SettleInstancePower(first, "reached")
 	if err != nil || settled.State != InstancePowerSettled || settled.SettledReason != "reached" {
 		t.Fatalf("settled = %+v, %v", settled, err)
 	}
-	if second := beginPower(t, s); second.Generation != 2 || second.TaskID != "" {
+	for _, after := range []uint64{0, 2} {
+		if _, err := s.BeginInstancePower(powerIntent(), after); !errors.Is(err, ErrInstancePowerStale) {
+			t.Fatalf("request prepared after generation %d = %v, want ErrInstancePowerStale", after, err)
+		}
+	}
+	if second := beginPower(t, s, 1); second.Generation != 2 || second.TaskID != "" {
 		t.Fatalf("next request = %+v, want generation 2 without a task", second)
 	}
 }
@@ -94,12 +99,12 @@ func refuseStalePower(t *testing.T, s *BoltStore, name string, seen InstancePowe
 func TestInstancePowerRefusesStaleChanges(t *testing.T) {
 	s := openPowerStore(t, filepath.Join(t.TempDir(), "state.db"))
 	refuseStalePower(t, s, "no request", InstancePowerRecord{InstancePowerIntent: powerIntent()}, ErrInstancePowerNotFound)
-	first := beginPower(t, s)
+	first := beginPower(t, s, 0)
 	if _, err := s.SettleInstancePower(first, "reached"); err != nil {
 		t.Fatal(err)
 	}
 	refuseStalePower(t, s, "already settled", first, ErrInstancePowerStale)
-	second := beginPower(t, s)
+	second := beginPower(t, s, 1)
 	refuseStalePower(t, s, "older generation", first, ErrInstancePowerStale)
 	renamed := second
 	renamed.InstanceName = "paper-new"
@@ -111,7 +116,7 @@ func TestInstancePowerRefusesStaleChanges(t *testing.T) {
 
 func TestInstancePowerTaskNeverChanges(t *testing.T) {
 	s := openPowerStore(t, filepath.Join(t.TempDir(), "state.db"))
-	record := beginPower(t, s)
+	record := beginPower(t, s, 0)
 	for _, step := range []struct {
 		task string
 		want error
@@ -146,7 +151,7 @@ func TestInstancePowerRejectsIncompleteRequests(t *testing.T) {
 	} {
 		intent := powerIntent()
 		change(&intent)
-		if _, err := s.BeginInstancePower(intent); !errors.Is(err, ErrInvalidRecord) || err.Error() != ErrInvalidRecord.Error()+": invalid instance power request" {
+		if _, err := s.BeginInstancePower(intent, 0); !errors.Is(err, ErrInvalidRecord) || err.Error() != ErrInvalidRecord.Error()+": invalid instance power request" {
 			t.Fatalf("%s: error = %v", name, err)
 		}
 	}
@@ -157,7 +162,7 @@ func TestInstancePowerRejectsIncompleteRequests(t *testing.T) {
 
 func TestInstancePowerRefusesCorruptRecords(t *testing.T) {
 	s := openPowerStore(t, filepath.Join(t.TempDir(), "state.db"))
-	record := beginPower(t, s)
+	record := beginPower(t, s, 0)
 	put := func(instance string, value func([]byte) []byte) {
 		t.Helper()
 		err := s.db.Update(func(tx *bolt.Tx) error {
@@ -175,7 +180,7 @@ func TestInstancePowerRefusesCorruptRecords(t *testing.T) {
 	for _, value := range []string{"{", `{}`, `{"state":"settled"}`} {
 		put("pve01/101", func([]byte) []byte { return []byte(value) })
 		_, getErr := s.GetInstancePower("proxmox-ve", "pve01/101")
-		_, beginErr := s.BeginInstancePower(powerIntent())
+		_, beginErr := s.BeginInstancePower(powerIntent(), 0)
 		_, settleErr := s.SettleInstancePower(record, "reached")
 		for _, err := range []error{getErr, beginErr, settleErr} {
 			if !errors.Is(err, ErrCorruptStore) {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/proxmoxapi"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
@@ -26,7 +27,7 @@ const (
 
 // PowerStore durably keeps the guest's latest power request.
 type PowerStore interface {
-	BeginInstancePower(store.InstancePowerIntent) (store.InstancePowerRecord, error)
+	BeginInstancePower(intent store.InstancePowerIntent, after uint64) (store.InstancePowerRecord, error)
 	GetInstancePower(provider, instanceID string) (store.InstancePowerRecord, error)
 	RecordInstancePowerTask(current store.InstancePowerRecord, taskID string) (store.InstancePowerRecord, error)
 	SettleInstancePower(current store.InstancePowerRecord, reason string) (store.InstancePowerRecord, error)
@@ -47,7 +48,8 @@ type evidence struct {
 	// overSince is the first look at which the task was over or missing. It
 	// is zero while the task may be running.
 	overSince time.Time
-	// reached is set once the guest was seen in the requested state.
+	// reached is set once the guest was seen in the requested state while
+	// this request's task was known.
 	reached bool
 }
 
@@ -68,24 +70,30 @@ func (a *Adapter) binding() store.InstancePowerBinding {
 	}
 }
 
+var errUnreadableRecord = errors.New("the saved power request of this Proxmox guest could not be read; no request was sent")
+
 // loadPending reads the saved request at the start of every call, so a new
 // process sees exactly what the last one left. A request saved for another
 // binding is refused, because this adapter cannot tell what it did.
 func (a *Adapter) loadPending() error {
-	a.pending = nil
+	a.pending, a.latest = nil, 0
 	record, err := a.powers.GetInstancePower(powerProvider, a.config.externalID())
 	if errors.Is(err, store.ErrInstancePowerNotFound) {
 		return nil
 	}
 	if err != nil {
-		return errors.New("the saved power request of this Proxmox guest could not be read; no request was sent")
+		return errUnreadableRecord
 	}
+	a.latest = record.Generation
 	if record.State != store.InstancePowerPending {
 		return nil
 	}
 	action := map[string]*powerAction{startAction.name: startAction, stopAction.name: stopAction}[record.Action]
 	if action == nil || record.InstancePowerBinding != a.binding() {
 		return errors.New("an unresolved power request was saved for another adapter, environment, endpoint or name of this Proxmox guest; no request was sent")
+	}
+	if record.TaskID != "" && !proxmoxapi.IsGuestTask(record.TaskID, a.guest(), action.taskType) {
+		return errUnreadableRecord
 	}
 	a.pending = &pendingPower{action: action, record: record}
 	if a.seen.generation != record.Generation {
@@ -104,7 +112,7 @@ func (a *Adapter) settle(ctx context.Context, wait bool) observation {
 	if seen.err != nil {
 		return seen
 	}
-	a.seen.reached = a.seen.reached || seen.state == a.pending.action.to
+	a.noteState(seen.state)
 	if reason := a.settledReason(seen); reason != "" {
 		seen.unsaved = a.release(reason) != nil
 	}
@@ -122,28 +130,32 @@ func (a *Adapter) noteTask(task int) {
 	}
 }
 
+// noteState remembers that a known task's request reached its state.
+func (a *Adapter) noteState(state string) {
+	if a.pending.record.TaskID != "" && state == a.pending.action.to {
+		a.seen.reached = true
+	}
+}
+
 // settledReason says why the pending request can have no further effect, or
-// "" while it still may. A guest in the requested state settles it unless the
-// task still runs. A guest in its old state settles it only if Proxmox also
-// answers now that the task is over or missing, and then only after the hold
-// or if this request was seen to take effect before.
+// "" while it still may. Every release needs Proxmox's answer, in this look,
+// that the task is over. The guest's state alone proves nothing: someone else
+// may have changed it while this request is still on its way.
 func (a *Adapter) settledReason(seen observation) string {
-	action := a.pending.action
+	action, known := a.pending.action, a.pending.record.TaskID != ""
 	switch {
-	case seen.task == taskRunning:
+	case !taskOver(seen.task):
 		return ""
-	case seen.state == action.to:
-		return settledReached
-	case seen.state != action.from || !taskOver(seen.task):
+	case seen.state != action.from && seen.state != action.to:
 		return ""
-	case a.seen.reached:
+	case known && a.seen.reached:
 		return settledReached
 	case a.now().Sub(a.seen.overSince) < unresolvedHold:
 		return ""
-	case a.pending.record.TaskID == "":
-		return settledNeverSeen
+	case known:
+		return settledTaskEnded
 	}
-	return settledTaskEnded
+	return settledNeverSeen
 }
 
 // release records that the pending request is over. If that fails the request

@@ -92,7 +92,7 @@ func (a *Adapter) dispatch(ctx context.Context, action *powerAction, by origin) 
 	if err != nil {
 		return result{}, err
 	}
-	record, err := a.powers.BeginInstancePower(intent)
+	record, err := a.powers.BeginInstancePower(intent, a.latest)
 	if err != nil {
 		return result{}, errors.New("the " + action.name + " request could not be saved; no request was sent")
 	}

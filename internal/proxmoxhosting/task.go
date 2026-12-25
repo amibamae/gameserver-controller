@@ -58,6 +58,13 @@ func (l taskList) running() bool {
 	return slices.ContainsFunc(l.tasks, func(task proxmoxapi.GuestTask) bool { return task.Running })
 }
 
+// provesMissing reports whether a task absent from the list is really over or
+// was never started. Another token may not be shown it, and while any task of
+// the type runs the answer is not clear enough.
+func (l taskList) provesMissing(record store.InstancePowerRecord) bool {
+	return l.requester == record.Requester && !l.running()
+}
+
 // checkTask reads the pending request's task. If its ID was lost, or it can
 // no longer be read, Proxmox's task list decides.
 func (a *Adapter) checkTask(ctx context.Context, wait bool) int {
@@ -91,13 +98,14 @@ func (a *Adapter) findLostTask(ctx context.Context) int {
 		return taskUnknown
 	}
 	a.pending.record = record
+	// How long the task was missing says nothing about when it ended.
+	a.seen = evidence{generation: record.Generation}
 	return taskRunning
 }
 
 // lostTask picks the one task that appeared after the request was saved and
 // that the same token started. Another new task of the same user makes the
-// answer ambiguous. The task is missing only if the list was read with the
-// same token, because another one may not be shown it.
+// answer ambiguous.
 func lostTask(record store.InstancePowerRecord, list taskList) (upid string, missing bool) {
 	var related []proxmoxapi.GuestTask
 	for _, task := range list.tasks {
@@ -106,7 +114,7 @@ func lostTask(record store.InstancePowerRecord, list taskList) (upid string, mis
 		}
 	}
 	if len(related) == 0 {
-		return "", list.requester == record.Requester
+		return "", list.provesMissing(record)
 	}
 	if len(related) > 1 || related[0].User != record.Requester {
 		return "", false
@@ -129,7 +137,7 @@ func (a *Adapter) findKnownTask(ctx context.Context) int {
 	if err != nil {
 		return taskUnknown
 	}
-	if !slices.Contains(list.ids(), record.TaskID) && list.requester == record.Requester {
+	if !slices.Contains(list.ids(), record.TaskID) && list.provesMissing(record) {
 		return taskMissing
 	}
 	return taskUnknown

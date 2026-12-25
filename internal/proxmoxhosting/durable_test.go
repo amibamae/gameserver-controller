@@ -400,7 +400,7 @@ func TestSavedRequestOfAnotherBindingIsRefused(t *testing.T) {
 			intent := store.InstancePowerIntent{InstancePowerBinding: f.adapter.binding(), Action: "start",
 				OperationID: "operation-0", StepID: "step-0", Requester: "gsc@pve!controller"}
 			change(&intent)
-			if _, err := f.store.BeginInstancePower(intent); err != nil {
+			if _, err := f.store.BeginInstancePower(intent, 0); err != nil {
 				t.Fatal(err)
 			}
 			f.restart(t)

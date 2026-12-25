@@ -70,8 +70,10 @@ type InstancePowerRecord struct {
 }
 
 // BeginInstancePower saves a request before it is sent. It refuses while the
-// instance's earlier request is pending, whoever recorded it.
-func (s *BoltStore) BeginInstancePower(intent InstancePowerIntent) (InstancePowerRecord, error) {
+// instance's earlier request is pending, whoever recorded it. after is the
+// generation the caller prepared the intent from, zero if there was no request;
+// if another request was saved since, the intent is stale.
+func (s *BoltStore) BeginInstancePower(intent InstancePowerIntent, after uint64) (InstancePowerRecord, error) {
 	now := time.Now().UTC()
 	next := InstancePowerRecord{InstancePowerIntent: intent, Generation: 1, State: InstancePowerPending, RequestedAt: now, UpdatedAt: now}
 	next.KnownTasks = slices.Clone(intent.KnownTasks)
@@ -89,6 +91,9 @@ func (s *BoltStore) BeginInstancePower(intent InstancePowerIntent) (InstancePowe
 		}
 		if earlier.State == InstancePowerPending {
 			return ErrInstancePowerPending
+		}
+		if earlier.Generation != after {
+			return ErrInstancePowerStale
 		}
 		next.Generation = earlier.Generation + 1
 		return putInstancePower(bucket, next)

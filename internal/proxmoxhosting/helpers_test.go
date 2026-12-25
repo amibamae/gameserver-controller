@@ -289,11 +289,11 @@ type storeFaults struct {
 	beginSaved error
 }
 
-func (s *storeFaults) BeginInstancePower(intent store.InstancePowerIntent) (store.InstancePowerRecord, error) {
+func (s *storeFaults) BeginInstancePower(intent store.InstancePowerIntent, after uint64) (store.InstancePowerRecord, error) {
 	if s.begin != nil {
 		return store.InstancePowerRecord{}, s.begin
 	}
-	record, err := s.BoltStore.BeginInstancePower(intent)
+	record, err := s.BoltStore.BeginInstancePower(intent, after)
 	if s.beginSaved != nil {
 		return store.InstancePowerRecord{}, s.beginSaved
 	}

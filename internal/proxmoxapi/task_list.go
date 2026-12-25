@@ -45,10 +45,9 @@ func (c *Client) ListGuestTasks(ctx context.Context, token []byte, ref GuestRef,
 	if err != nil {
 		return nil, err
 	}
-	want := upidParts{node: ref.Node, taskType: taskType, id: strconv.Itoa(ref.VMID)}
 	tasks := make([]GuestTask, 0, len(entries))
 	for _, entry := range entries {
-		if parts, ok := parseUPID(entry.UPID); !ok || parts != want {
+		if !IsGuestTask(entry.UPID, ref, taskType) {
 			return nil, ErrInvalidResponse
 		}
 		tasks = append(tasks, GuestTask{UPID: entry.UPID, User: upidUser(entry.UPID), Running: entry.EndTime == 0})
@@ -67,4 +66,11 @@ type taskEntry struct {
 // upidUser returns the user of a UPID that parseUPID accepted.
 func upidUser(upid string) string {
 	return upidPattern.FindStringSubmatch(upid)[5]
+}
+
+// IsGuestTask reports whether upid is a well-formed ID of a task of this type
+// for exactly this guest.
+func IsGuestTask(upid string, ref GuestRef, taskType string) bool {
+	parts, ok := parseUPID(upid)
+	return ok && parts == upidParts{node: ref.Node, taskType: taskType, id: strconv.Itoa(ref.VMID)}
 }
