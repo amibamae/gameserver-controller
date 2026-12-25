@@ -321,3 +321,26 @@ func TestReferenceRecoverLargestBudgetIsAccepted(t *testing.T) {
 		t.Fatalf("budget %+v is refused by the store", profile.recover.Budget)
 	}
 }
+
+// TestReferenceRecoverRefusesABackendOfAWakeRoute covers wake servers, whose
+// backend is configured on the proxy adapter and not on the server.
+func TestReferenceRecoverRefusesABackendOfAWakeRoute(t *testing.T) {
+	const shared = `recover requires its own proxy backend; server sleeper also uses backend "b"`
+	for _, tc := range []struct{ name, instance, backend, want string }{
+		{"same proxy and backend", "proxy-1", "b", shared},
+		{"another backend", "proxy-1", "c", ""},
+		{"another proxy", "proxy-2", "b", ""},
+	} {
+		value := config.Config{Adapters: []config.AdapterProfile{
+			{ID: "p", Settings: &VelocitySettings{ProxyInstanceID: "proxy-1"}},
+			{ID: "q", Settings: &VelocitySettings{ProxyInstanceID: tc.instance, Wake: &VelocityWakeSettings{ServerID: "sleeper", BackendID: tc.backend}}},
+		}}
+		got := ""
+		if err := checkRecoverBackendUnshared(value, "self", "p", "b"); err != nil {
+			got = err.Error()
+		}
+		if got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

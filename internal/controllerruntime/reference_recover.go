@@ -108,6 +108,9 @@ func (p *referenceProfile) checkRecoverAdapters(runtime *Runtime, value config.C
 // backend ID, so recovering one server would drain the other's players.
 func checkRecoverBackendUnshared(value config.Config, serverID, proxy, backendID string) error {
 	identity := proxyIdentity(value.Adapters, proxy)
+	if wake := wakeServerOnBackend(value.Adapters, identity, backendID); wake != "" {
+		return fmt.Errorf("recover requires its own proxy backend; server %s also uses backend %q", wake, backendID)
+	}
 	for _, other := range value.Servers {
 		if other.ID == serverID || other.Network == nil || proxyIdentity(value.Adapters, other.Network.Proxy) != identity {
 			continue
@@ -118,6 +121,21 @@ func checkRecoverBackendUnshared(value config.Config, serverID, proxy, backendID
 		}
 	}
 	return nil
+}
+
+// wakeServerOnBackend returns the server that a wake route of the same proxy
+// starts for backendID. Wake servers have no network block of their own.
+func wakeServerOnBackend(adapters []config.AdapterProfile, identity, backendID string) string {
+	for _, profile := range adapters {
+		velocity, ok := profile.Settings.(*VelocitySettings)
+		if !ok || velocity.Wake == nil || velocity.Wake.BackendID != backendID {
+			continue
+		}
+		if proxyIdentity(adapters, profile.ID) == identity {
+			return velocity.Wake.ServerID
+		}
+	}
+	return ""
 }
 
 // proxyIdentity names the proxy behind an adapter. A Velocity bridge must report

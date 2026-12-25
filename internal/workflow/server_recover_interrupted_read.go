@@ -1,6 +1,10 @@
 package workflow
 
-import "github.com/amibamae/gameserver-controller/internal/store"
+import (
+	"time"
+
+	"github.com/amibamae/gameserver-controller/internal/store"
+)
 
 // RetryInterruptedRead keeps a read that a controller stop cut short after the
 // restart, so the next controller repeats it. Failing the operation there
@@ -8,9 +12,9 @@ import "github.com/amibamae/gameserver-controller/internal/store"
 // refused while the game is healthy. A read before the drain still fails the
 // operation, which has changed nothing.
 //
-// Readiness must be observed no earlier than its dispatch. The step keeps the
-// start time of its first attempt, which already follows the restart, and the
-// observation must name the restarted runtime, so the first dispatch is enough.
+// Readiness must be observed no earlier than its own dispatch, but the step
+// keeps only the start time of its first attempt. recoverStartedRuntime
+// therefore bounds a repeated check by the time its reply was recorded.
 func (w *ServerRecoverWorkflow) RetryInterruptedRead(operation store.OperationRecord, step store.OperationStep) bool {
 	return operation.OperationType == "server.recover" && recoverReadAfterRestart(step.StepID)
 }
@@ -19,4 +23,15 @@ func (w *ServerRecoverWorkflow) RetryInterruptedRead(operation store.OperationRe
 // game, so repeating it changes nothing.
 func recoverReadAfterRestart(stepID string) bool {
 	return stepID == recoverVerifyRuntimeStep || stepID == recoverReadinessStep
+}
+
+// recoverReadinessDispatch is the earliest time readiness may be observed,
+// before the clock-skew allowance. A step keeps the start time of its first
+// attempt only. A repeated check was dispatched after that but before its reply
+// was recorded, so the recording time is a stricter bound that is always known.
+func recoverReadinessDispatch(step store.OperationStep) *time.Time {
+	if step.Attempt > 1 {
+		return step.CompletedAt
+	}
+	return step.StartedAt
 }

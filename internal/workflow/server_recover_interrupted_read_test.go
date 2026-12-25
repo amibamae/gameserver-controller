@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -148,4 +149,68 @@ func TestServerRecoverStopsRepeatingAReadAtTheAttemptLimit(t *testing.T) {
 		t.Fatalf("readiness calls = %d, want the limit %d", got, limit)
 	}
 	f.requireNotRegistered(t)
+}
+
+// TestRecoverReadinessBoundOfARepeat bounds a first check by its dispatch and a
+// repeated one by the time its reply was recorded, because the step keeps only
+// the start time of the first attempt.
+func TestRecoverReadinessBoundOfARepeat(t *testing.T) {
+	f := newRecoverFixture(t)
+	if settled := f.run(t); settled.Record.Status != protocolstate.OperationSucceeded {
+		t.Fatalf("status = %s", settled.Record.Status)
+	}
+	started := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	completed := started.Add(5 * time.Minute)
+	bound := func(attempt int, completedAt *time.Time) (time.Time, error) {
+		operation := f.storedOperation(t)
+		for i := range operation.Steps {
+			if step := &operation.Steps[i]; step.StepID == recoverReadinessStep {
+				step.Attempt, step.StartedAt, step.CompletedAt = attempt, &started, completedAt
+			}
+		}
+		restarted, err := recoverStartedRuntime(operation)
+		return restarted.notBefore, err
+	}
+	for attempt, want := range map[int]time.Time{1: started, 2: completed, 3: completed} {
+		if got, err := bound(attempt, &completed); err != nil || !got.Equal(want.Add(-readinessClockSkew)) {
+			t.Errorf("attempt %d bound = %v, %v; want %v less the skew", attempt, got, err, want)
+		}
+	}
+	if _, err := bound(2, nil); err == nil || err.Error() != "readiness step has no recorded dispatch time" {
+		t.Errorf("repeat without a recording time = %v", err)
+	}
+}
+
+// TestRecoverReadinessObservationAtItsBound checks observations around the
+// bound. A slow first check is fine, however long it takes to be recorded.
+func TestRecoverReadinessObservationAtItsBound(t *testing.T) {
+	f := newRecoverFixture(t)
+	record := f.run(t).Record
+	started := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	completed := started.Add(5 * time.Minute)
+	for _, test := range []struct {
+		name     string
+		attempt  int
+		observed time.Time
+		accepted bool
+	}{
+		{"slow first check", 1, started.Add(time.Second), true},
+		{"first check at the bound", 1, started.Add(-readinessClockSkew), true},
+		{"first check before the bound", 1, started.Add(-readinessClockSkew - time.Nanosecond), false},
+		{"repeat at the bound", 2, completed.Add(-readinessClockSkew), true},
+		{"repeat before the bound", 2, completed.Add(-readinessClockSkew - time.Nanosecond), false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			step := operationStep(record, recoverReadinessStep)
+			output, err := stampReadinessObservation(step.Output, test.observed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bound := recoverReadinessDispatch(store.OperationStep{Attempt: test.attempt, StartedAt: &started, CompletedAt: &completed})
+			err = checkReadinessFollowsStart(output, startedRuntime{notBefore: bound.Add(-readinessClockSkew), runtimeID: recoverTestNewRuntime})
+			if (err == nil) != test.accepted {
+				t.Fatalf("observation accepted = %v (%v), want %v", err == nil, err, test.accepted)
+			}
+		})
+	}
 }

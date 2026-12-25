@@ -27,9 +27,9 @@ operator mistake.
 | Operator action | Standard operation | Handled by | Velocity plugin route? |
 |---|---|---|---|
 | Start the server | `server.start` | Execution adapter | No |
-| Stop the server | `server.stop` | Execution adapter + game adapter (save) + proxy integration (drain) | No |
+| Stop the server | `server.stop` | Execution adapter + game adapter (save) | No |
 | Save game data | *(part of `server.stop`)* or `server.backup` | Game adapter | No |
-| Drain the backend | *(part of `server.stop`)* or manual | Proxy integration / proxy bridge | **Yes** |
+| Drain the backend | Manual; not yet part of `server.stop` | Proxy bridge | **Yes** |
 
 Key points:
 
@@ -38,10 +38,8 @@ Key points:
   again as the consistency capture inside `server.backup`. An operator never
   calls a bare `save` route.
 - **`server.stop` is the one operation that does several things at once.**
-  When its proxy integration is configured, it drains new-player routing,
-  requests the game-native save/flush, gracefully stops the execution unit,
-  and confirms termination. That is why a stop both "saves" and "drains" as
-  side effects.
+  It requests the game-native save/flush, gracefully stops the execution unit,
+  and confirms termination. It does not drain the proxy yet (section 4).
 - **The Velocity plugin only exposes proxy-bridge routes.** It implements
   registration, drain, session inspection, and session transfer for the proxy.
   It does **not** implement start, stop, or save. If you are looking for a
@@ -104,11 +102,10 @@ until it reaches a terminal status.
 
 ## 4. Stop — `server.stop`
 
-**What it does:** drains new-player routing (when the configured proxy
-integration supports it), requests the game-native save/flush, gracefully
-stops the execution unit, and confirms termination.
+**What it does:** requests the game-native save/flush, gracefully stops the
+execution unit, and confirms termination.
 
-- **Handled by:** proxy integration (drain) → game adapter (save/flush,
+- **Handled by:** game adapter (save/flush,
   `game.save.request`) → execution adapter (graceful stop,
   `execution.unit.graceful_stop`).
 - **Default parameters:** `drain=true` and `force=false` when omitted. Force
@@ -117,14 +114,16 @@ stops the execution unit, and confirms termination.
   rejects `force=true` without an approval reference).
 - **Servers behind a proxy:** the proxy drain is not integrated yet, so the
   controller refuses a stop that asks for one, which is the default. Drain the
-  backend at the proxy first (section 6), then send `drain=false`.
+  backend at the proxy first (section 6), then send `drain=false`. `server.start` does
+  not register the backend again, so register it at the proxy afterwards.
 - **Prerequisite:** the server has a running or recorded execution unit.
 - **Postcondition (must hold before `succeeded`):** the runtime is confirmed
   stopped and the save/flush result is recorded; server state is `stopped`.
 - **It does not destroy anything.** A successful stop leaves the server
   `stopped`; it does not destroy the VM or delete data.
 
-Operator flow: submit `server.stop` (defaults are safe for routine shutdowns),
+Operator flow: submit `server.stop` (the defaults suit a server that is
+not behind a proxy),
 then poll the operation. If you intentionally want a hard stop, that requires
 the force path and approval — treat it as an incident action, not a routine
 one.
@@ -155,7 +154,7 @@ So: if you tell yourself "I want to save," decide *why*:
   paired with a stop or a backup capture. Do not assume a bare save route
   exists.
 
-## 6. Drain — `server.stop`'s drain step, or the proxy bridge route
+## 6. Drain — the proxy bridge route
 
 **Drain** stops new players being routed to a backend while leaving connected
 players in place. It is the only one of these actions with a direct
@@ -196,7 +195,7 @@ The full set of proxy-bridge routes (`GET/PUT/DELETE /v1/backends/...`,
 | I want to... | Do this | Type / route | Ends with |
 |---|---|---|---|
 | Start the server | Submit the start operation | `server.start` | state `ready` |
-| Stop and save the server (normal) | Submit the stop operation (defaults) | `server.stop` | state `stopped`, save recorded |
+| Stop and save the server (normal) | Submit the stop operation (defaults; behind a proxy, drain first and send `drain=false`) | `server.stop` | state `stopped`, save recorded |
 | Hard-stop with approval | Submit stop with `force=true` + `approval_id` | `server.stop` | state `stopped` |
 | Persist a restorable copy without stopping | Submit the backup operation | `server.backup` | verified backup, per resume policy |
 | Stop new players, keep the world running | Hit the proxy bridge drain route | `POST /v1/backends/{backend_id}/drain` | backend `draining` |
