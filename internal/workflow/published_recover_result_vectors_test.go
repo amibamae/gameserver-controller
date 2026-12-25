@@ -230,7 +230,7 @@ func TestServerRecoverOrderRequiresASentAssertion(t *testing.T) {
 
 // TestServerRecoverChecksOrderBeforeRegistration gives one stage a time
 // behind the stage before it. The recovery must stop before routing returns,
-// and leave a degraded server that a later recovery accepts.
+// and leave the server degraded, a state server.recover can start from.
 func TestServerRecoverChecksOrderBeforeRegistration(t *testing.T) {
 	const drained = `"Server recovery did not complete; the backend stays drained until fresh readiness of a new runtime is proven."`
 	ahead := map[string]any{"observed_at": time.Now().UTC().Add(time.Minute).Format(time.RFC3339Nano)}
