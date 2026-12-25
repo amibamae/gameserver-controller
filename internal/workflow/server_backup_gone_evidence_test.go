@@ -58,11 +58,23 @@ func (f *crashedBackup) checkEvidenceGone(t *testing.T, failed store.OperationRe
 	if data := stepField(failed.Result, "operation_data"); len(data) != 0 {
 		t.Errorf("the failed backup reports %s", data)
 	}
+	checkRefusalResult(t, failed, want.step == protocolstate.StepFailed)
 	if server := f.server(t); server.DataGenerationID != backupEngineGeneration {
 		t.Errorf("data generation = %s, want it unchanged", server.DataGenerationID)
 	}
 	if err := f.planDestroy(t, resumedBackupID); err == nil || err.Error() != incompleteBackupError {
 		t.Errorf("destroy plan with the failed backup = %v, want %s", err, incompleteBackupError)
+	}
+}
+
+// checkRefusalResult requires the failure result to list the refused step if
+// it had run, and otherwise to say that the backup's conditions are unmet.
+func checkRefusalResult(t *testing.T, failed store.OperationRecord, ran bool) {
+	t.Helper()
+	result := decodeObject(failed.Result)
+	steps, conditions := len(asAnySlice(result["failed_steps"])), len(asAnySlice(result["unresolved_conditions"]))
+	if ran && (steps != 1 || conditions != 0) || !ran && (steps != 0 || conditions != 1) {
+		t.Errorf("the result lists %d failed steps and %d unresolved conditions, step ran = %t", steps, conditions, ran)
 	}
 }
 
