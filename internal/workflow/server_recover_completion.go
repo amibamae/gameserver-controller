@@ -11,7 +11,8 @@ import (
 
 // ValidateCompletion requires every recovery postcondition: a confirmed
 // drain and save, a clean restart to a different runtime, fresh readiness
-// bound to that runtime, and a confirmed registration of the exact backend.
+// bound to that runtime, and a confirmed registration of the exact backend,
+// each observed in that order.
 func (w *ServerRecoverWorkflow) ValidateCompletion(ctx context.Context, operation store.OperationRecord) error {
 	if ctx == nil || operation.OperationType != "server.recover" {
 		return errors.New("server.recover completion validation requires an operation and context")
@@ -32,7 +33,7 @@ func (w *ServerRecoverWorkflow) ValidateCompletion(ctx context.Context, operatio
 	if !recoverRegisterConfirmed(operation) {
 		return errors.New("proxy did not confirm the exact backend registered and routable")
 	}
-	return nil
+	return checkRecoverOrder(operation, w.clock())
 }
 
 func recoverMutationsConfirmed(operation store.OperationRecord) bool {
@@ -72,16 +73,29 @@ func (w *ServerRecoverWorkflow) BuildSuccessResult(ctx context.Context, operatio
 	}.document(operation, stored.Record))
 }
 
-// BuildFailureResult records how far recovery got. A failure before the
-// drain changed nothing; a later failure leaves the backend drained.
+// recoverFailureSummary says how far recovery got. A failure before the drain
+// changed nothing. The backend is called drained only when the proxy's last
+// answer about it says so.
+func recoverFailureSummary(operation store.OperationRecord, drained bool) string {
+	switch {
+	case !drained:
+		return "Server recovery stopped before any mutation; the backend, game and runtime were left unchanged."
+	case recoverRegisterConfirmed(operation):
+		return "The proxy confirmed the backend registered, but server recovery was not proven; check the backend and the server before relying on them."
+	case operationStep(operation, recoverRegisterStep).Attempt > 0 && !recoverBackendDrained(operation, recoverRegisterStep):
+		return "Server recovery did not complete, and the proxy did not confirm the backend registration it was sent; check whether the proxy routes players to the backend."
+	case !recoverDrainConfirmed(operation):
+		return "Server recovery did not complete, and the proxy did not confirm the backend drained; check whether the proxy still routes players to it."
+	default:
+		return "Server recovery did not complete; the backend stays drained until fresh readiness of a new runtime is proven."
+	}
+}
+
+// BuildFailureResult records how far recovery got.
 func (w *ServerRecoverWorkflow) BuildFailureResult(_ context.Context, operation store.OperationRecord, step store.OperationStep, failure json.RawMessage) (json.RawMessage, error) {
 	drained := operationStep(operation, recoverDrainStep).Attempt > 0
-	summary := "Server recovery stopped before any mutation; the backend, game and runtime were left unchanged."
-	if drained {
-		summary = "Server recovery did not complete; the backend stays drained until fresh readiness of a new runtime is proven."
-	}
 	result := lifecycleResult{
-		operationType: "server.recover", summary: summary,
+		operationType: "server.recover", summary: recoverFailureSummary(operation, drained),
 		failed: failedStepSummaries(step, failure),
 		unresolved: unresolvedLifecycleConditions(operation, step, "server.recover",
 			"The adapter calls completed, but the drain, save, restart, readiness and registration postconditions were not all satisfied."),

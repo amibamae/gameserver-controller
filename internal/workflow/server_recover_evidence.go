@@ -124,9 +124,15 @@ func recoverProxyOutput(operation store.OperationRecord, stepID string) (recover
 // recoverDrainConfirmed reports whether the proxy confirmed the exact
 // backend draining and not routable.
 func recoverDrainConfirmed(operation store.OperationRecord) bool {
-	drain, bound := recoverProxyOutput(operation, recoverDrainStep)
-	confirmed := drain.RequestOutcome == "confirmed" && drain.RegistrationState == "draining"
-	return bound && confirmed && drain.Routability == "not_routable"
+	drain, _ := recoverProxyOutput(operation, recoverDrainStep)
+	return drain.RequestOutcome == "confirmed" && recoverBackendDrained(operation, recoverDrainStep)
+}
+
+// recoverBackendDrained reports whether the proxy answered stepID with the
+// exact backend draining and not routable, whatever the request's outcome.
+func recoverBackendDrained(operation store.OperationRecord, stepID string) bool {
+	answer, bound := recoverProxyOutput(operation, stepID)
+	return bound && answer.RegistrationState == "draining" && answer.Routability == "not_routable"
 }
 
 // recoverRegisterConfirmed reports whether the proxy confirmed the exact
