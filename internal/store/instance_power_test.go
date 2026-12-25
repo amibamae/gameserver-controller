@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	bolt "go.etcd.io/bbolt"
 )
@@ -186,6 +187,29 @@ func TestInstancePowerRefusesCorruptRecords(t *testing.T) {
 			if !errors.Is(err, ErrCorruptStore) {
 				t.Fatalf("%q: error = %v, want ErrCorruptStore", value, err)
 			}
+		}
+	}
+}
+
+// TestInstancePowerRefusesImpossibleRecords: each record is complete except
+// for one value that this store never writes.
+func TestInstancePowerRefusesImpossibleRecords(t *testing.T) {
+	for name, change := range map[string]func(*InstancePowerRecord){
+		"no generation":          func(r *InstancePowerRecord) { r.Generation = 0 },
+		"no request time":        func(r *InstancePowerRecord) { r.RequestedAt = time.Time{} },
+		"oversized task ID":      func(r *InstancePowerRecord) { r.TaskID = strings.Repeat("x", 1025) },
+		"pending with a reason":  func(r *InstancePowerRecord) { r.SettledReason = "reached" },
+		"settled without reason": func(r *InstancePowerRecord) { r.State = InstancePowerSettled },
+	} {
+		s := openPowerStore(t, filepath.Join(t.TempDir(), "state.db"))
+		record := beginPower(t, s, 0)
+		change(&record)
+		if err := s.db.Update(func(tx *bolt.Tx) error { return putInstancePower(tx.Bucket(instancePowerBucket), record) }); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.GetInstancePower("proxmox-ve", "pve01/101")
+		if !errors.Is(err, ErrCorruptStore) || err.Error() != ErrCorruptStore.Error()+": invalid instance power request" {
+			t.Fatalf("%s: error = %v, want an invalid record", name, err)
 		}
 	}
 }

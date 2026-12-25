@@ -152,22 +152,26 @@ func TestTimeAloneNeverReleasesARequest(t *testing.T) {
 	for name, c := range powerCases {
 		for point, stage := range interruptions {
 			t.Run(name+"/"+point, func(t *testing.T) {
-				f := interrupted(t, c, stage.interrupt)
-				f.proxmox.takeCalls()
-				f.proxmox.set(tasksPath, forbidden)
-				f.proxmox.set(c.task, forbidden)
-				for range 3 {
-					f.now = f.now.Add(1000 * unresolvedHold)
-					if got := f.outcome(t, c.capability); got != adapter.OutcomeUnknown {
-						t.Fatalf("outcome = %s, want outcome_unknown", got)
-					}
-					f.restart(t)
-				}
-				if sent := f.sent(c.send); sent != 0 {
-					t.Fatalf("requests = %d, want none", sent)
-				}
+				checkNeverReleased(t, interrupted(t, c, stage.interrupt), c)
 			})
 		}
+	}
+}
+
+func checkNeverReleased(t *testing.T, f *fixture, c powerCase) {
+	t.Helper()
+	f.proxmox.takeCalls()
+	f.proxmox.set(tasksPath, forbidden)
+	f.proxmox.set(c.task, forbidden)
+	for range 3 {
+		f.now = f.now.Add(1000 * unresolvedHold)
+		if got := f.outcome(t, c.capability); got != adapter.OutcomeUnknown {
+			t.Fatalf("outcome = %s, want outcome_unknown", got)
+		}
+		f.restart(t)
+	}
+	if sent := f.sent(c.send); sent != 0 {
+		t.Fatalf("requests = %d, want none", sent)
 	}
 }
 
