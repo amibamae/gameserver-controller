@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -83,31 +84,29 @@ func TestBackupReadThatFailsWhileTheControllerRunsIsNotKept(t *testing.T) {
 }
 
 // TestBackupReadPastItsStepDeadlineIsNotKept lets the step's own deadline end
-// the call.
+// the call. The clock of the test moves only while everything waits, so a slow
+// machine cannot use up the deadline before the call begins.
 func TestBackupReadPastItsStepDeadlineIsNotKept(t *testing.T) {
 	for _, read := range []keptRead{readsBeforeStart[1], readsBeforeStart[3]} {
 		t.Run(read.step, func(t *testing.T) {
-			f := newCrashedBackup(t, true)
-			f.engine.adapters = liveFailure{f.replies, read.step, func(ctx context.Context) error {
-				<-ctx.Done()
-				return ctx.Err()
-			}}
-			for {
-				current, err := f.durable.GetOperation(resumedBackupID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if index := firstPendingStep(current.Record); current.Record.Steps[index].StepID == read.step {
-					break
-				}
-				if _, err := f.engine.Advance(f.ctx, resumedBackupID); err != nil {
-					t.Fatal(err)
-				}
-			}
-			f.engine.stepTimeout = time.Second
-			failed := f.run(t)
-			f.checkStopped(t, failed, read.step, read.failed(1))
-			checkInvocationFailed(t, errorCode(failed.Error))
+			synctest.Test(t, func(t *testing.T) { checkReadPastItsStepDeadline(t, read) })
 		})
 	}
+}
+
+func checkReadPastItsStepDeadline(t *testing.T, read keptRead) {
+	t.Helper()
+	f := newCrashedBackup(t, true)
+	// The run itself may take 20 seconds.
+	f.engine.stepTimeout = 10 * time.Second
+	f.engine.adapters = liveFailure{f.replies, read.step, func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}}
+	failed := f.run(t)
+	if err := f.ctx.Err(); err != nil {
+		t.Fatalf("the run ended with the step: %v", err)
+	}
+	f.checkStopped(t, failed, read.step, read.failed(1))
+	checkInvocationFailed(t, errorCode(failed.Error))
 }
