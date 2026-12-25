@@ -171,7 +171,7 @@ func (r *runnerLogRecorder) snapshot() []runnerLogLine {
 
 // idleRunner is a runner with no workers, so queued hints stay queued.
 func idleRunner(capacity int, recorder *runnerLogRecorder) *runner {
-	return &runner{queue: make(chan string, capacity), queued: map[string]bool{}, interval: time.Millisecond, log: recorder.log}
+	return &runner{queue: make(chan string, capacity), queued: map[string]bool{}, panics: map[string]int{}, interval: time.Millisecond, log: recorder.log}
 }
 
 func (w *runner) isReserved(operationID string) bool {
