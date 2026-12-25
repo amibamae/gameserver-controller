@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -85,6 +86,39 @@ func TestBrokerDoesNotReportAnUnreachableStagingRootAsGone(t *testing.T) {
 	var gone stagedEvidenceGoneError
 	if !errors.Is(err, os.ErrNotExist) || errors.As(err, &gone) {
 		t.Fatalf("verify without a staging root = %v, want its own read error", err)
+	}
+}
+
+// restartedBroker is a new broker on the same staging root, which it creates
+// when it is missing.
+func restartedBroker(t *testing.T, stopped *FileServerBackupTransferBroker) *FileServerBackupTransferBroker {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		// As in brokerR3New, the constructor needs a private POSIX directory.
+		if err := os.MkdirAll(stopped.root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return &FileServerBackupTransferBroker{root: stopped.root, maxStagingBytes: stopped.maxStagingBytes,
+			transferLifetime: stopped.transferLifetime, artifactLifetime: stopped.artifactLifetime}
+	}
+	broker, err := NewFileServerBackupTransferBroker(stopped.root, stopped.maxStagingBytes, stopped.transferLifetime, stopped.artifactLifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return broker
+}
+
+// TestBrokerReportsEvidenceUnderARecreatedRootAsGone pins the limit after a
+// restart: the constructor creates a missing staging root, so evidence that
+// was on an unmounted volume or under another path is also not found.
+func TestBrokerReportsEvidenceUnderARecreatedRootAsGone(t *testing.T) {
+	r := newReadbackEvidence(t)
+	removeStaged(t, r.broker.root)
+	err := r.verify(restartedBroker(t, r.broker))
+	brokerR3WantErr(t, err, brokerR3ErrNoEvidence)
+	var gone stagedEvidenceGoneError
+	if !errors.As(err, &gone) {
+		t.Errorf("%v is not reported as gone", err)
 	}
 }
 

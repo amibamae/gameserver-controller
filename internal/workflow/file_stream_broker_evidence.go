@@ -72,8 +72,8 @@ func (b *FileServerBackupTransferBroker) verifyCompletedStream(streams stepStrea
 	return nil
 }
 
-// stagedEvidenceGoneError is staged evidence that no longer exists, because it
-// expired or was removed, so it can never prove its stream again.
+// stagedEvidenceGoneError is evidence that was not found in staging, usually
+// because it expired or was removed, so it cannot prove its stream.
 type stagedEvidenceGoneError struct{ message string }
 
 func (e stagedEvidenceGoneError) Error() string { return e.message }
@@ -81,7 +81,10 @@ func (e stagedEvidenceGoneError) Error() string { return e.message }
 // missingEvidence reports unusable evidence at path. It is gone only when the
 // file does not exist. A file that is damaged or cannot be read may still be
 // recovered. The caller has just listed the staging root for its expiry
-// sweep, so an unreachable root was already reported as its own error.
+// sweep, so a root that went missing while the controller runs was already
+// reported as its own error. After a restart that is no longer visible: the
+// broker creates a missing root when it is built, so evidence on an unmounted
+// volume or under an earlier staging path also reads as gone.
 func missingEvidence(path, message string) error {
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return stagedEvidenceGoneError{message}

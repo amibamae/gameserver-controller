@@ -50,7 +50,7 @@ func (f *crashedBackup) checkEvidenceGone(t *testing.T, failed store.OperationRe
 	t.Helper()
 	f.checkStopped(t, failed, step, want)
 	wantError := protocolError("core.safety.backup_precondition_unmet", "safety_blocked",
-		"The staged evidence of this backup no longer exists, so the backup cannot be verified and must not be used.",
+		"The evidence of this backup was not found in staging, so the backup cannot be verified and must not be used.",
 		resumedBackupID, false, "inspect_operation", false)
 	if !equalJSON(failed.Error, wantError) {
 		t.Errorf("error = %s, want %s", failed.Error, wantError)

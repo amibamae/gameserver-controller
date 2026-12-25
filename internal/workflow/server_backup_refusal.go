@@ -28,9 +28,9 @@ func (w *ServerBackupWorkflow) HandlePreconditionFailure(_ context.Context, oper
 		refusal.message, operation.OperationID, false, "inspect_operation", refusal.operatorRequired)}, nil
 }
 
-// backupEvidenceGone reports a backup whose staged evidence expired or was
-// removed before every check had used it.
-const backupEvidenceGone = "The staged evidence of this backup no longer exists, so the backup cannot be verified and must not be used."
+// backupEvidenceGone reports a backup whose evidence was not found in staging
+// before every check had used it.
+const backupEvidenceGone = "The evidence of this backup was not found in staging, so the backup cannot be verified and must not be used."
 
 func backupPreconditionRefusal(operation store.OperationRecord, step store.OperationStep, cause error) (backupRefusal, bool) {
 	if step.StepID == backupStartRuntimeStep && startNeverIssued(step, cause) {
@@ -43,7 +43,7 @@ func backupPreconditionRefusal(operation store.OperationRecord, step store.Opera
 }
 
 // backupEvidenceLost reports whether step was refused with cause because
-// staged evidence is gone, while no call of the step can have changed
+// evidence was not found in staging, while no call of the step can have changed
 // anything: it only reads, or it was never sent. A unit start that was sent
 // before still waits for an operator. Its server is already starting, from
 // where a failed backup could only leave it failed, and a failed server
