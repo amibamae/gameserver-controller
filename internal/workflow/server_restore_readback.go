@@ -225,7 +225,7 @@ func (w *ServerRestoreWorkflow) checkRestoreStagedSources(ctx context.Context, o
 // attempted and the recorded read or stopped observation cannot be reused, or
 // when the restored runtime was never started and its plan cannot prove it.
 func (*ServerRestoreWorkflow) HandlePreconditionFailure(ctx context.Context, operation store.OperationRecord, step store.OperationStep, cause error) (Resolution, error) {
-	if liveContext(ctx) && step.StepID == restoreStartStep && startNeverIssued(step, cause) {
+	if step.StepID == restoreStartStep && startNeverIssued(step, cause) {
 		return preconditionUnmet(operation.OperationID, startWithoutRuntimeIdentity), nil
 	}
 	if !liveContext(ctx) || !isRestoreApplyCall(operation, step) || !restorePlanUsesReadbacks(operation) {
