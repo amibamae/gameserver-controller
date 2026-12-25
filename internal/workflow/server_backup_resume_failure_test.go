@@ -3,6 +3,7 @@ package workflow
 import (
 	"cmp"
 	"context"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -162,21 +163,30 @@ type resumedBackupFixture struct {
 	*backupEngineEvidence
 	ctx      context.Context
 	template store.OperationRecord
+	path     string // the bolt file, so a test can close and reopen it
 }
 
 // newResumedBackupFixture accepts a resuming backup of a ready server whose
 // restarted runtime passes readiness only when healthy.
 func newResumedBackupFixture(t *testing.T, healthy bool) resumedBackupFixture {
 	t.Helper()
+	f := newLiveBackupFixture(t, healthy)
+	f.accept(t, resumedBackupID, true, 83)
+	return f
+}
+
+// newLiveBackupFixture has a ready server and no backup yet.
+func newLiveBackupFixture(t *testing.T, healthy bool) resumedBackupFixture {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	t.Cleanup(cancel)
 	template, operation := newBackupPlanFixture(t, true)
-	f := resumedBackupFixture{ctx: ctx, template: operation, backupEngineEvidence: &backupEngineEvidence{
-		durable: openBackupEngineStore(t, operation.ProtocolVersion), runtime: &backupEngineRuntime{state: "running", healthy: healthy}}}
+	path := filepath.Join(t.TempDir(), "controller.db")
+	f := resumedBackupFixture{ctx: ctx, template: operation, path: path, backupEngineEvidence: &backupEngineEvidence{
+		durable: openBackupEngineStore(t, path, operation.ProtocolVersion), runtime: &backupEngineRuntime{state: "running", healthy: healthy}}}
 	seedLifecycleTransitions(t, f.durable, operation.ProtocolVersion, "resume-test-start",
 		protocolstate.ServerStarting, protocolstate.ServerValidating, protocolstate.ServerReady)
 	f.openBackupEngine(t, template)
-	f.accept(t, resumedBackupID, true, 83)
 	return f
 }
 

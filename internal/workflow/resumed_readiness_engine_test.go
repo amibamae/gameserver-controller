@@ -364,18 +364,16 @@ func TestReadinessAfterACrashProvesTheRunningRuntime(t *testing.T) {
 	}
 }
 
-// TestCrashThatHoldsTheOperationNeverReachesReadinessTwice pins the calls that
-// are not repeated: the operation waits for an operator, so the readiness
-// evidence of a backup or restore is always that of a first attempt.
+// TestCrashThatHoldsTheOperationNeverReachesReadinessTwice pins the call that
+// is not repeated: the operation waits for an operator, so the readiness
+// evidence of a restore is always that of a first attempt. A backup does
+// continue; server_backup_crash_test.go covers it.
 func TestCrashThatHoldsTheOperationNeverReachesReadinessTwice(t *testing.T) {
-	workflows := startingWorkflows()
-	backup, restore := workflows[1], workflows[2]
+	restore := startingWorkflows()[2]
 	for _, tc := range []struct {
 		workflow startingWorkflow
 		crashCase
 	}{
-		{backup, crashCase{name: "start", step: backupStartRuntimeStep, attempts: 1, held: protocolstate.ServerStarting}},
-		{backup, crashCase{name: "readiness", step: backupReadinessStep, attempts: 1, held: protocolstate.ServerValidating}},
 		{restore, crashCase{name: "readiness", step: restoreReadinessStep, attempts: 1, held: protocolstate.ServerValidating}},
 	} {
 		t.Run(tc.workflow.name+"/"+tc.name, func(t *testing.T) {

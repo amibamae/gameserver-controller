@@ -271,8 +271,22 @@ func (w *ServerBackupWorkflow) checkBackupValidate(ctx context.Context, e *backu
 	return nil
 }
 
+// lifecycleForAttempt reports whether the server is in the one state that this
+// attempt of the step requires. Claiming the start or the readiness check
+// moves the server on, so a repeated attempt finds it in the state that the
+// first attempt left behind, and no longer in the state that one required.
+// The store keeps an unclaimed step at attempt zero, so a later attempt gets
+// here only after Reconcile proved it safe to retry.
+func (e *backupPreconditionEvidence) lifecycleForAttempt(first, repeated protocolstate.ServerState) bool {
+	if e.step.Attempt > 0 {
+		return e.server.LifecycleState == repeated
+	}
+	return e.server.LifecycleState == first
+}
+
 func (w *ServerBackupWorkflow) checkBackupStartRuntime(ctx context.Context, e *backupPreconditionEvidence) error {
-	if !backupResumeAfterBackup(e.operation) || e.server.LifecycleState != protocolstate.ServerBackingUp || !backupValidationConfirmed(e.operation, e.profile) {
+	lifecycleHeld := e.lifecycleForAttempt(protocolstate.ServerBackingUp, protocolstate.ServerStarting)
+	if !backupResumeAfterBackup(e.operation) || !lifecycleHeld || !backupValidationConfirmed(e.operation, e.profile) {
 		return errors.New("runtime resume requires a fully validated backup of the exact data generation")
 	}
 	return w.verifyBackupValidationStreams(ctx, e.operation, e.profile)
@@ -286,7 +300,8 @@ func (w *ServerBackupWorkflow) checkBackupVerifyRuntime(_ context.Context, e *ba
 }
 
 func (w *ServerBackupWorkflow) checkBackupReadiness(_ context.Context, e *backupPreconditionEvidence) error {
-	if e.server.LifecycleState != protocolstate.ServerStarting || !backupRuntimeRunning(e.operation) || !stepBindsRef(e.step.Input, "instance_ref", e.server.InstanceRef) {
+	lifecycleHeld := e.lifecycleForAttempt(protocolstate.ServerStarting, protocolstate.ServerValidating)
+	if !lifecycleHeld || !backupRuntimeRunning(e.operation) || !stepBindsRef(e.step.Input, "instance_ref", e.server.InstanceRef) {
 		return errors.New("readiness checks require the exact running runtime and managed instance")
 	}
 	return nil
