@@ -169,6 +169,9 @@ func (w *ServerRestoreWorkflow) BuildPlan(ctx context.Context, operation store.O
 		}
 		steps = append(steps, step)
 	}
+	if err := checkRestoreReadinessCapabilities(parameters, steps); err != nil {
+		return nil, err
+	}
 	return w.insertRestoreReadbacks(version, plan, steps)
 }
 
@@ -1277,18 +1280,7 @@ func (w *ServerRestoreWorkflow) ValidateCompletion(ctx context.Context, operatio
 	if !restoreApplySucceeded(operation, w.schemas, parameters.BackupID, server.Record) || !restoreInspectionSucceeded(operation, w.schemas, parameters.BackupID, server.Record) {
 		return errors.New("server.restore exact backup, target generation, or game validation postconditions were not confirmed")
 	}
-	if parameters.StartAfterRestore {
-		start := operationStep(operation, restoreStartStep)
-		verify, err := restoreRuntimeInspection(operation, restoreVerifyRuntimeStep)
-		if start.Status != protocolstate.StepSucceeded || err != nil || verify.State != "running" || !equalJSON(verify.UnitRef, profile.UnitRef) {
-			return errors.New("server.restore runtime start was not confirmed on the exact unit")
-		}
-		_, err = BuildReadinessAssertion(w.schemas, operation, server.Record, restoreReadinessStep, w.assertionTTL)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return w.validateRestoreStartCompletion(parameters, operation, server.Record, profile)
 }
 
 func (w *ServerRestoreWorkflow) BuildSuccessResult(ctx context.Context, operation store.OperationRecord) (json.RawMessage, error) {
@@ -1303,7 +1295,7 @@ func (w *ServerRestoreWorkflow) BuildSuccessResult(ctx context.Context, operatio
 	data := map[string]any{"backup_id": parameters.BackupID, "target_instance_ref": server.Record.InstanceRef,
 		"data_generation_id": restoreDataGeneration(operation.OperationID), "restore_verified": true, "final_lifecycle_state": string(protocolstate.ServerStopped)}
 	if parameters.StartAfterRestore {
-		assertion, err := BuildReadinessAssertion(w.schemas, operation, server.Record, restoreReadinessStep, w.assertionTTL)
+		assertion, err := restoreReadiness.assertion(w.schemas, operation, server.Record, w.assertionTTL)
 		if err != nil {
 			return nil, err
 		}

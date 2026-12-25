@@ -8,6 +8,10 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
+// backupReadiness names the steps that prove a resumed runtime ready.
+var backupReadiness = startedReadiness{operationType: "server.backup", inspectStep: backupVerifyRuntimeStep, readinessStep: backupReadinessStep,
+	dispatchedAt: readinessDispatch}
+
 func (w *ServerBackupWorkflow) ValidateCompletion(ctx context.Context, operation store.OperationRecord) error {
 	if ctx == nil || operation.OperationType != "server.backup" {
 		return errors.New("server.backup completion validation requires an operation and context")
@@ -95,10 +99,8 @@ func (w *ServerBackupWorkflow) validateBackupResumeCompletion(operation store.Op
 	if err != nil {
 		return err
 	}
-	if _, err := BuildReadinessAssertion(w.schemas, operation, server.Record, backupReadinessStep, w.readinessTTL); err != nil {
-		return err
-	}
-	return nil
+	_, err = backupReadiness.assertion(w.schemas, operation, server.Record, w.readinessTTL)
+	return err
 }
 
 func validateBackupStoppedCompletion(operation store.OperationRecord) error {
