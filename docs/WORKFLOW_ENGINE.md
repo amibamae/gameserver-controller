@@ -97,6 +97,21 @@ than the limit allows, the operation instead suspends for an operator with
 `core.operation.retry_limit`, still holding the VM. A mutating call is never
 kept this way.
 
+When every step has succeeded, the engine checks the operation's postconditions
+and builds its typed result. An unmet postcondition fails the operation with
+`core.workflow.postcondition_unmet`, and an unusable result suspends it with
+`core.workflow.result_invalid`. A check that proves nothing does neither: if the
+run ended, or if an error shows that evidence could not be read (a corrupt store
+record, a lookup that timed out, or a file that could not be accessed), the
+engine writes nothing and the run returns an error. The operation stays
+`running` with its server lock, so the next run repeats only the check and calls
+no adapter. The controller's runner does this once per scan, every 5 seconds,
+and logs the error, until the evidence can be read. Suspending instead would
+strand the operation, because an operation without an unfinished step cannot be
+resumed. A record or file that is absent still counts as an unmet postcondition,
+as does a read failure that the workflow reports without its cause. A readiness
+result that has expired by the next run also fails the operation.
+
 The current bbolt deployment supports one controller process per database
 file. The engine has an in-process dispatcher guard and the store uses
 revision-checked updates; there is no distributed worker lease. Multiple
