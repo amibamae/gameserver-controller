@@ -174,6 +174,9 @@ func TestFailedMultipartUploadRemovesItsParts(t *testing.T) {
 				if request.URL.Path != "/backups/server/world.tar" {
 					t.Errorf("%s names %s, want the uploaded object", operation, request.URL.Path)
 				}
+				if strings.HasPrefix(operation, "abort") {
+					requireCleanupLimit(t, request.Context())
+				}
 				switch {
 				case operation == test.failing:
 					if test.expire {
@@ -194,6 +197,16 @@ func TestFailedMultipartUploadRemovesItsParts(t *testing.T) {
 			storageR3Equal(t, "failing request sent", provider.count(test.failing), 1)
 			storageR3Equal(t, "aborts sent", provider.count("abort upload-1"), test.aborts)
 		})
+	}
+}
+
+// requireCleanupLimit checks that a provider that never answers cannot hold the
+// adapter for more than 5 seconds.
+func requireCleanupLimit(t *testing.T, ctx context.Context) {
+	t.Helper()
+	deadline, limited := ctx.Deadline()
+	if left := time.Until(deadline); !limited || left > 5*time.Second {
+		t.Errorf("cleanup limited = %t with %s left, want at most 5s", limited, left)
 	}
 }
 

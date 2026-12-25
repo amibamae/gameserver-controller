@@ -20,9 +20,11 @@ and verifies the declared length and SHA-256. This avoids writing malformed
 data to Wasabi, at the cost of temporary disk space up to `MaxObjectBytes`.
 The upload is multipart-capable and uses one part at a time. If it
 fails, including by running out of time, the adapter spends up to 5 more seconds
-removing the parts already stored. A controller that is killed, or a provider that
-stays unreachable, can still leave parts behind, so set a bucket lifecycle rule
-that aborts incomplete multipart uploads. Downloads stream
+removing the parts already stored. That needs the
+`s3:AbortMultipartUpload` permission, and a failed removal is not reported. Parts
+can still stay behind, for example when the controller is killed or the provider
+is unreachable, so set a bucket lifecycle rule that aborts incomplete multipart
+uploads. Downloads stream
 directly to the controller-provided bounded destination and are only reported
 complete after size and SHA-256 checks pass. Provider version IDs are returned
 when available. ETags are reported as metadata and are never treated as
@@ -110,7 +112,8 @@ complete.
 ## Validation status
 
 The package tests use an in-memory S3 API fake and validate every request and
-result against the embedded protocol schemas. They do not contact Wasabi, validate a live key policy, or test a
+result against the embedded protocol schemas. The retry and cleanup tests run the
+real AWS client over a scripted HTTP transport. None of them contacts Wasabi, validates a live key policy, or tests a
 real Wasabi account. Before wiring the adapter into a runtime, finish
 configuration and secret-reference integration, add lifecycle and
 cross-environment tests, and run an isolated staging upload/readback using a
