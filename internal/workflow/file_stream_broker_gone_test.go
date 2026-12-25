@@ -87,3 +87,14 @@ func TestBrokerDoesNotReportAnUnreachableStagingRootAsGone(t *testing.T) {
 		t.Fatalf("verify without a staging root = %v, want its own read error", err)
 	}
 }
+
+// TestMissingEvidenceNeedsProofOfAbsence pins that a path that cannot be
+// examined at all is not reported as gone.
+func TestMissingEvidenceNeedsProofOfAbsence(t *testing.T) {
+	err := missingEvidence("staged\x00record", brokerR3ErrNoEvidence)
+	brokerR3WantErr(t, err, brokerR3ErrNoEvidence)
+	var gone stagedEvidenceGoneError
+	if errors.As(err, &gone) {
+		t.Fatal("evidence at a path that cannot be examined is reported as gone")
+	}
+}
