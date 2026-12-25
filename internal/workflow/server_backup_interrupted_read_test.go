@@ -416,16 +416,16 @@ func TestKeptReadStillEndsAtTheOperationDeadline(t *testing.T) {
 }
 
 // TestKeptReadAfterItsStagingExpired pins what a controller finds that was
-// down for longer than staged bytes are kept. The backup never succeeds. A
-// readback or validation is held, because its precondition is not proven.
+// down for longer than staged bytes are kept. The backup never succeeds, and
+// always releases its server.
 func TestKeptReadAfterItsStagingExpired(t *testing.T) {
-	held := stoppedState{protocolstate.OperationNeedsOperator, protocolstate.StepOutcomeUnknown, 1, protocolstate.ServerBackingUp, "known", resumedBackupID}
+	refused := stoppedState{protocolstate.OperationFailed, protocolstate.StepFailed, 1, protocolstate.ServerStopped, "known", ""}
 	failed := func(server protocolstate.ServerState) stoppedState {
 		return stoppedState{protocolstate.OperationFailed, protocolstate.StepSucceeded, 2, server, "known", ""}
 	}
 	wants := map[string]stoppedState{
-		backupDataStepID("readback", "world"): held,
-		backupValidateStep:                    held,
+		backupDataStepID("readback", "world"): refused,
+		backupValidateStep:                    refused,
 		backupVerifyRuntimeStep:               failed(protocolstate.ServerDegraded),
 		backupReadinessStep:                   failed(protocolstate.ServerDegraded),
 		backupVerifyStoppedStep:               failed(protocolstate.ServerStopped),

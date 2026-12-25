@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -16,18 +17,40 @@ type backupRefusal struct {
 }
 
 // HandlePreconditionFailure fails the backup, which releases the server
-// lock, only when stored evidence proves the step cannot run. Everything
+// lock, only when it is proven that the step cannot run. Everything
 // else waits for an operator.
 func (w *ServerBackupWorkflow) HandlePreconditionFailure(_ context.Context, operation store.OperationRecord, step store.OperationStep, cause error) (Resolution, error) {
-	refusal, proven := backupStepRefusal(operation, step.StepID)
-	if step.StepID == backupStartRuntimeStep && startNeverIssued(step, cause) {
-		refusal, proven = blockedBackup(startWithoutRuntimeIdentity), true
-	}
+	refusal, proven := backupPreconditionRefusal(operation, step, cause)
 	if !proven {
 		return Resolution{State: ResolutionNeedsOperator}, nil
 	}
 	return Resolution{State: ResolutionDefinitiveError, Error: protocolError("core.safety.backup_precondition_unmet", refusal.category,
 		refusal.message, operation.OperationID, false, "inspect_operation", refusal.operatorRequired)}, nil
+}
+
+// backupEvidenceGone reports a backup whose staged evidence expired or was
+// removed before every check had used it.
+const backupEvidenceGone = "The staged evidence of this backup no longer exists, so the backup cannot be verified and must not be used."
+
+func backupPreconditionRefusal(operation store.OperationRecord, step store.OperationStep, cause error) (backupRefusal, bool) {
+	if step.StepID == backupStartRuntimeStep && startNeverIssued(step, cause) {
+		return blockedBackup(startWithoutRuntimeIdentity), true
+	}
+	if backupEvidenceLost(operation, step, cause) {
+		return blockedBackup(backupEvidenceGone), true
+	}
+	return backupStepRefusal(operation, step.StepID)
+}
+
+// backupEvidenceLost reports whether step was refused with cause because
+// staged evidence is gone, while no call of the step can have changed
+// anything: it only reads, or it was never sent. A unit start that was sent
+// before still waits for an operator. Its server is already starting, from
+// where a failed backup could only leave it failed, and a failed server
+// accepts no new backup.
+func backupEvidenceLost(operation store.OperationRecord, step store.OperationStep, cause error) bool {
+	var gone stagedEvidenceGoneError
+	return errors.As(cause, &gone) && (step.Attempt == 0 || backupReadOnlyStep(operation, step.StepID))
 }
 
 func backupStepRefusal(operation store.OperationRecord, stepID string) (backupRefusal, bool) {
