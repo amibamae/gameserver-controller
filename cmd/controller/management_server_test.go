@@ -95,7 +95,8 @@ type testManagementServer struct {
 	address     string
 }
 
-func startManagementServer(t *testing.T, limit int, handler http.HandlerFunc) *testManagementServer {
+// loopbackTLS returns a TLS configuration for 127.0.0.1 and its certificate file.
+func loopbackTLS(t *testing.T) (*tls.Config, string) {
 	t.Helper()
 	certificate, privateKey := filepath.Join(t.TempDir(), "tls.crt"), filepath.Join(t.TempDir(), "tls.key")
 	writeServerCertificate(t, certificate, privateKey)
@@ -103,6 +104,12 @@ func startManagementServer(t *testing.T, limit int, handler http.HandlerFunc) *t
 	if err != nil {
 		t.Fatal(err)
 	}
+	return tlsConfig, certificate
+}
+
+func startManagementServer(t *testing.T, limit int, handler http.HandlerFunc) *testManagementServer {
+	t.Helper()
+	tlsConfig, certificate := loopbackTLS(t)
 	listener := &countingListener{Listener: loopbackListener(t)}
 	address := listener.Addr().String()
 	lines := make(logLines, 1024)
@@ -229,6 +236,27 @@ func TestManagementServerContainsAHandlerPanic(t *testing.T) {
 	}
 }
 
+// serveHTTPS serves its handler through serveManagement and nothing else.
+func TestServeManagementContainsAHandlerPanic(t *testing.T) {
+	tlsConfig, certificate := loopbackTLS(t)
+	listener, lines := loopbackListener(t), make(logLines, 1024)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- serveManagement(ctx, listener, tlsConfig, panickingHandler(t), controllerLog(lines)) }()
+
+	response := requestUntilResponse(t, testHTTPSClient(t, certificate), listener.Addr().String(), "")
+	response.Body.Close()
+	if response.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", response.StatusCode)
+	}
+	requirePanicLine(t, lines, "/v1/operations/{value}", "*errors.errorString")
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("serveManagement = %v, want nil", err)
+	}
+}
+
 func TestManagementServerReturnsTheSlotOfAFailedHandshake(t *testing.T) {
 	s := startManagementServer(t, 1, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	for range 3 {
@@ -266,8 +294,8 @@ func TestManagementServerBoundsOpenConnections(t *testing.T) {
 	unblock := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(unblock)
 	event, line := s.lines.next(t, "management connection limit reached")
-	if event["limit"] != float64(limit) {
-		t.Fatalf("log line = %s, want limit %d", line, limit)
+	if event["limit"] != float64(limit) || event["times_reached"] != float64(1) {
+		t.Fatalf("log line = %s, want limit %d reached once", line, limit)
 	}
 	unblock()
 	for range clients {
@@ -356,6 +384,85 @@ func TestLimitedListenerReturnsEachSlotOnce(t *testing.T) {
 	}
 	if len(limited.slots) != 1 {
 		t.Fatalf("%d slots in use after one connection closed twice, want 1", len(limited.slots))
+	}
+}
+
+type failingCloseConn struct {
+	net.Conn
+	err error
+}
+
+func (c failingCloseConn) Close() error { return c.err }
+
+func TestLimitedListenerReturnsTheSlotWhenCloseFails(t *testing.T) {
+	failure := errors.New("close failed")
+	inner := &scriptedListener{accept: func() (net.Conn, error) { return failingCloseConn{err: failure}, nil }}
+	limited := limitConnections(inner, 1, func(string, map[string]any) {})
+	conn, err := limited.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != failure {
+		t.Fatalf("Close = %v, want the connection's error", err)
+	}
+	if len(limited.slots) != 0 {
+		t.Fatalf("%d slots in use after a failed close, want 0", len(limited.slots))
+	}
+}
+
+func TestLimitedListenerReportsAFullListenerAtMostOnceAMinute(t *testing.T) {
+	var reports []map[string]any
+	limited := limitConnections(&scriptedListener{}, 1, func(message string, fields map[string]any) {
+		fields["message"] = message
+		reports = append(reports, fields)
+	})
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := start
+	limited.now = func() time.Time { return now }
+	limited.slots <- struct{}{}
+	if err := limited.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Closed and full, so each Accept finds the limit reached and returns.
+	for _, step := range []struct {
+		after   time.Duration
+		reports int
+		times   int
+	}{{0, 1, 1}, {0, 1, 1}, {time.Minute - 1, 1, 1}, {time.Minute, 2, 3}, {2*time.Minute - 1, 2, 3}, {5 * time.Minute, 3, 2}, {6 * time.Minute, 4, 1}} {
+		now = start.Add(step.after)
+		if _, err := limited.Accept(); !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("Accept = %v, want net.ErrClosed", err)
+		}
+		if len(reports) != step.reports {
+			t.Fatalf("after %v: %d reports, want %d", step.after, len(reports), step.reports)
+		}
+		last := reports[len(reports)-1]
+		if last["message"] != "management connection limit reached" || last["limit"] != 1 || last["times_reached"] != step.times {
+			t.Fatalf("after %v: report = %v, want limit 1 reached %d times", step.after, last, step.times)
+		}
+	}
+}
+
+// Concurrent Accept calls share the report state; the race detector checks it.
+func TestLimitedListenerCountsConcurrentAccepts(t *testing.T) {
+	const accepts = 50
+	reports := make(chan any, accepts)
+	limited := limitConnections(&scriptedListener{}, 1, func(_ string, fields map[string]any) { reports <- fields["times_reached"] })
+	limited.slots <- struct{}{}
+	if err := limited.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var waiting sync.WaitGroup
+	for range accepts {
+		waiting.Go(func() {
+			if _, err := limited.Accept(); !errors.Is(err, net.ErrClosed) {
+				t.Errorf("Accept = %v, want net.ErrClosed", err)
+			}
+		})
+	}
+	waiting.Wait()
+	if len(reports) != 1 || <-reports != 1 || limited.reached != accepts-1 {
+		t.Fatalf("%d more reports and %d unreported, want one report and %d unreported", len(reports), limited.reached, accepts-1)
 	}
 }
 

@@ -9,10 +9,10 @@ import (
 
 // ContainPanics answers a panic in next with the same plain 500 problem as any
 // other internal error, and logs the panic's type and stack, never its value,
-// which can quote a credential. Without it,
-// net/http would log the value and drop the connection. If the response has
-// already started, the connection is aborted, so the client cannot mistake a
-// cut-off answer for a complete one. http.ErrAbortHandler passes through.
+// which can quote a credential. Without it, net/http would log the value and
+// drop the connection. If the response has already started, the connection is
+// aborted, so the client cannot mistake a cut-off answer for a complete one.
+// http.ErrAbortHandler passes through.
 func ContainPanics(next http.Handler, log func(string, map[string]any)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		response := &startedResponse{ResponseWriter: w}

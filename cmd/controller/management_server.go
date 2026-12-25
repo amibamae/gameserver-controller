@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	stdlog "log"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/managementapi"
 )
@@ -14,8 +16,8 @@ import (
 // managementMaxConnections bounds how many management connections are open at
 // once, including those still in the TLS handshake. It is far above what a few
 // operators and automation clients use, and it caps what unauthenticated
-// clients can cost: at most this many goroutines, sockets and request headers
-// of up to MaxHeaderBytes each.
+// clients can cost: at most this many sockets and request headers of up to
+// MaxHeaderBytes each, and about two goroutines per connection.
 //
 // The bound protects the controller, not access to the API. The listener
 // cannot tell an operator from anyone else before a request arrives, so one
@@ -28,9 +30,24 @@ import (
 // the port.
 const managementMaxConnections = 64
 
+// limitReportInterval is the least time between two log lines about a full
+// listener. Clients can fill it at will, so each time cannot get its own line.
+const limitReportInterval = time.Minute
+
 // maxServerErrorBytes bounds the server error text in one log line, before
 // JSON escaping.
 const maxServerErrorBytes = 1024
+
+// serveManagement serves handler over TLS on listener until ctx ends or the
+// server fails, with handler panics contained and connections bounded.
+func serveManagement(ctx context.Context, listener net.Listener, tlsConfig *tls.Config, handler http.Handler, log func(string, map[string]any)) error {
+	server := containedManagementServer(listener.Addr().String(), handler, log)
+	serveResult := make(chan error, 1)
+	go func() {
+		serveResult <- server.Serve(managementTLSListener(listener, tlsConfig, managementMaxConnections, log))
+	}()
+	return awaitServerExit(ctx, server, serveResult)
+}
 
 // containedManagementServer is newManagementServer with handler panics
 // contained and the server's own errors sent to the controller log.
@@ -72,10 +89,17 @@ type limitedListener struct {
 	closed    chan struct{}
 	closeOnce sync.Once
 	log       func(string, map[string]any)
+	// now is the report clock; tests replace it before the first Accept.
+	now func() time.Time
+	// reportMu guards the fields below. http.Server accepts from a single
+	// goroutine, but net.Listener allows concurrent Accept calls.
+	reportMu   sync.Mutex
+	lastReport time.Time
+	reached    int
 }
 
 func limitConnections(listener net.Listener, limit int, log func(string, map[string]any)) *limitedListener {
-	return &limitedListener{Listener: listener, slots: make(chan struct{}, limit), closed: make(chan struct{}), log: log}
+	return &limitedListener{Listener: listener, slots: make(chan struct{}, limit), closed: make(chan struct{}), log: log, now: time.Now}
 }
 
 func (l *limitedListener) Accept() (net.Conn, error) {
@@ -98,13 +122,31 @@ func (l *limitedListener) acquire() bool {
 		return true
 	default:
 	}
-	l.log("management connection limit reached", map[string]any{"limit": cap(l.slots)})
+	if times, due := l.countReached(); due {
+		l.log("management connection limit reached", map[string]any{"limit": cap(l.slots), "times_reached": times})
+	}
 	select {
 	case l.slots <- struct{}{}:
 		return true
 	case <-l.closed:
 		return false
 	}
+}
+
+// countReached counts one more time that every slot was in use. If a report is
+// due, it returns how often that happened since the last report, this time
+// included.
+func (l *limitedListener) countReached() (times int, due bool) {
+	l.reportMu.Lock()
+	defer l.reportMu.Unlock()
+	l.reached++
+	now := l.now()
+	if !l.lastReport.IsZero() && now.Sub(l.lastReport) < limitReportInterval {
+		return 0, false
+	}
+	times = l.reached
+	l.lastReport, l.reached = now, 0
+	return times, true
 }
 
 func (l *limitedListener) release() { <-l.slots }

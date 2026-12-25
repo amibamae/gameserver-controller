@@ -88,11 +88,13 @@ every request before routing it. Use a trusted certificate for clients outside
 the local test environment.
 
 The listener keeps at most 64 connections open at once; this limit is fixed.
-Further connections wait until one closes, and the controller log records
-`management connection limit reached`. The limit protects the controller, not
-access to the API: anyone who can reach the port can use up the connections
-without a key and keep operators waiting. Allow only operator and automation
-addresses through the host or provider firewall.
+Further connections wait until one closes. Accepted operations and monitoring
+keep running meanwhile. The controller log records
+`management connection limit reached` at most once a minute; `times_reached` is
+how often that happened since the previous such line. The limit protects the
+controller, not access to the API: anyone who can reach the port can use up the
+connections without a key and keep operators waiting. Allow only operator and
+automation addresses through the host or provider firewall.
 
 If a request handler panics, the client gets the plain 500 response used for any
 internal error, or a dropped connection if the response had already started.
