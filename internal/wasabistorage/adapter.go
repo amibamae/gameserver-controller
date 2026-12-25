@@ -360,11 +360,16 @@ func sideEffectError(message string) error {
 // names one version, which can only be removed once.
 func sendOnce(options *s3.Options) { options.Retryer = aws.NopRetryer{} }
 
+// refuseRedirect returns a redirect to the caller, which reports it as a failed
+// request. Only the configured endpoint may receive signed requests or answer
+// for Wasabi.
+func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 func newS3Client(region, endpoint, accessKeyID, secretAccessKey string) s3Client {
 	configuration := aws.Config{
 		Region:      region,
 		Credentials: aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider(accessKeyID, secretAccessKey, "")),
-		HTTPClient:  http.DefaultClient,
+		HTTPClient:  &http.Client{CheckRedirect: refuseRedirect},
 	}
 	return s3.NewFromConfig(configuration, func(options *s3.Options) {
 		options.BaseEndpoint = aws.String(endpoint)

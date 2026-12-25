@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
@@ -220,3 +222,40 @@ func multipartRequest() adapter.InvokeRequest {
 }
 
 func futureDeadline() time.Time { return time.Now().Add(time.Minute) }
+
+// TestRedirectsAreNotFollowed answers every request with a redirect to another
+// host. Following it would send a signed request to a host that the profile does not
+// name, and take that host's answer for Wasabi's.
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	elsewhere := 0
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere++ }))
+	defer other.Close()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		http.Redirect(w, request, other.URL+request.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer provider.Close()
+	client := newS3Client("us-west-1", provider.URL, "test-access-key", "test-secret-key")
+	bucket, key := aws.String("backups"), aws.String("server/world.tar")
+	for name, send := range map[string]func() error{
+		"read": func() error {
+			_, err := client.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: bucket, Key: key})
+			return err
+		},
+		"copy": func() error {
+			_, err := client.CopyObject(t.Context(), &s3.CopyObjectInput{Bucket: bucket, Key: key, CopySource: aws.String("backups/a")}, sendOnce)
+			return err
+		},
+		"upload": func() error {
+			_, err := client.PutObject(t.Context(), &s3.PutObjectInput{Bucket: bucket, Key: key, Body: strings.NewReader("world")}, sendOnce)
+			return err
+		},
+	} {
+		elsewhere = 0
+		if err := send(); err == nil {
+			t.Errorf("%s through a redirect succeeded", name)
+		}
+		if elsewhere != 0 {
+			t.Errorf("%s reached the other host %d times", name, elsewhere)
+		}
+	}
+}

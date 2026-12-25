@@ -14,7 +14,8 @@ controller. Treat it as not yet validated against a live Wasabi account.
 The adapter uses AWS SDK for Go v2 with a regional Wasabi S3 endpoint. It only
 accepts HTTPS hosts under `wasabisys.com`, uses path-style bucket addressing,
 and does not load the AWS environment, shared credential files, or instance
-metadata credential chains. Upload and download bodies stay outside JSON-RPC.
+metadata credential chains. It does not follow redirects, so only the configured
+endpoint receives signed requests. Upload and download bodies stay outside JSON-RPC.
 Before sending an upload, the adapter spools it into a private temporary file
 and verifies the declared length and SHA-256. This avoids writing malformed
 data to Wasabi, at the cost of temporary disk space up to `MaxObjectBytes`.
