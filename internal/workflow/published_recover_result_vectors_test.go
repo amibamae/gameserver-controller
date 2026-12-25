@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/amibamae/gameserver-controller/internal/fakeadapter"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -225,4 +226,85 @@ func TestServerRecoverRequiresOrderedEvidence(t *testing.T) {
 
 func TestServerRecoverOrderRequiresASentAssertion(t *testing.T) {
 	requireErrorText(t, checkRecoverOrder(store.OperationRecord{}, time.Now()), "registration carries no readiness assertion")
+}
+
+// TestServerRecoverChecksOrderBeforeEachMutation gives one stage a time
+// behind the stage before it. The recovery must stop at the first gate that
+// can see it, not after the restart or after routing has returned.
+func TestServerRecoverChecksOrderBeforeEachMutation(t *testing.T) {
+	const drained = `"Server recovery did not complete; the backend stays drained until fresh readiness of a new runtime is proven."`
+	ahead := map[string]any{"observed_at": time.Now().UTC().Add(time.Minute).Format(time.RFC3339Nano)}
+	for _, test := range []struct {
+		name     string
+		script   func(*testing.T, *recoverFixture)
+		restarts int
+		message  string
+	}{
+		{"drain ahead of the save", func(t *testing.T, f *recoverFixture) {
+			reply := recoverProxyReply("confirmed", "draining", "not_routable")
+			reply.Output = withJSONFields(t, reply.Output, ahead)
+			f.script(t, f.proxy, "integration.proxy.backend.drain", reply)
+		}, 0, "The recovery evidence is out of order (game save was observed before the backend drain); no restart was issued and the backend stays drained."},
+		{"restart ahead of the readiness", func(t *testing.T, f *recoverFixture) {
+			reply := recoverRestartReply()
+			reply.Output = withJSONFields(t, reply.Output, ahead)
+			f.script(t, f.execution, "execution.unit.restart", reply)
+		}, 1, "The recovery evidence is out of order (readiness of the new runtime was observed before the clean restart); the backend stays drained."},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newRecoverFixture(t)
+			test.script(t, f)
+			settled := f.run(t)
+			code, message := operationError(t, settled.Record.Error)
+			if settled.Record.Status != protocolstate.OperationFailed || code != "core.safety.precondition_unmet" || message != test.message {
+				t.Fatalf("status/code/message = %s/%s/%q", settled.Record.Status, code, message)
+			}
+			if got := f.log.count("execution.unit.restart"); got != test.restarts {
+				t.Fatalf("restart calls = %d, want %d", got, test.restarts)
+			}
+			f.requireNotRegistered(t)
+			if got := string(stepField(settled.Record.Result, "outcome_summary")); got != drained {
+				t.Fatalf("failure summary = %s", got)
+			}
+		})
+	}
+}
+
+// TestServerRecoverFailureSummaryDoesNotClaimAnUnconfirmedDrain covers the
+// failures after which the backend may be routable.
+func TestServerRecoverFailureSummaryDoesNotClaimAnUnconfirmedDrain(t *testing.T) {
+	for _, test := range []struct {
+		name, capability string
+		reply            func() fakeadapter.Reply
+		want             string
+	}{
+		{"drain rejected", "integration.proxy.backend.drain", func() fakeadapter.Reply { return recoverProxyReply("rejected", "registered", "routable") },
+			`"Server recovery did not complete, and the proxy did not confirm the backend drained; check whether the proxy still routes players to it."`},
+		{"registration rejected", "integration.proxy.backend.register", func() fakeadapter.Reply { return recoverProxyReply("rejected", "registered", "routable") },
+			`"Server recovery did not complete, and the proxy did not confirm the backend registration it was sent; check whether the proxy routes players to the backend."`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newRecoverFixture(t)
+			f.script(t, f.proxy, test.capability, test.reply())
+			settled := f.run(t)
+			if settled.Record.Status != protocolstate.OperationFailed {
+				t.Fatalf("status = %s, want failed", settled.Record.Status)
+			}
+			if got := string(stepField(settled.Record.Result, "outcome_summary")); got != test.want {
+				t.Fatalf("failure summary = %s", got)
+			}
+		})
+	}
+}
+
+// TestServerRecoverCompletionUsesTheWorkflowClock pins which clock decides
+// that a registration lies in the future.
+func TestServerRecoverCompletionUsesTheWorkflowClock(t *testing.T) {
+	f := newRecoverFixture(t)
+	operation := f.run(t).Record
+	vector, data := loadPublishedRecoverData(t, "typed-recover-result.json")
+	data.Registration.ObservedAt = vector.Input.Operation.CompletedAt.Add(time.Millisecond).Format(time.RFC3339Nano)
+	recordPublishedRecovery(t, &operation, data)
+	f.workflow.now = func() time.Time { return *vector.Input.Operation.CompletedAt }
+	requireErrorText(t, f.workflow.ValidateCompletion(context.Background(), operation), "backend registration was observed in the future")
 }
