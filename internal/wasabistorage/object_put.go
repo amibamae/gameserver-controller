@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -15,6 +16,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
+
+// partCleanupTimeout bounds how long a failed upload may outlast its deadline.
+const partCleanupTimeout = 5 * time.Second
 
 // put stages and verifies the controller's stream before anything reaches
 // Wasabi, then uploads the verified copy.
@@ -63,11 +67,10 @@ func uploadStaged(ctx context.Context, client s3Client, input PutInput, staged *
 	uploader := manager.NewUploader(client, func(u *manager.Uploader) {
 		u.PartSize = partSize(input.ExpectedSizeBytes)
 		u.Concurrency = 1
-		u.LeavePartsOnError = false
-		// An ambiguous write must return to the controller for reconciliation.
-		u.ClientOptions = append(u.ClientOptions, func(options *s3.Options) {
-			options.Retryer = aws.NopRetryer{}
-		})
+		// The uploader would remove the parts under ctx, which fails when ctx is
+		// what ended the upload. removeParts does it instead.
+		u.LeavePartsOnError = true
+		u.ClientOptions = append(u.ClientOptions, sendOnce)
 	})
 	result, err := uploader.Upload(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(input.Target.Container), Key: aws.String(input.Target.Key),
@@ -75,9 +78,26 @@ func uploadStaged(ctx context.Context, client s3Client, input PutInput, staged *
 		ChecksumAlgorithm: types.ChecksumAlgorithmSha256,
 	})
 	if err != nil {
+		removeParts(ctx, client, input.Target, err)
 		return nil, sideEffectError("Wasabi upload failed")
 	}
 	return result, nil
+}
+
+// removeParts discards the stored parts of a failed multipart upload. They cost
+// money and no record names them. It gets its own short time limit, because the
+// upload may have failed by running out of time.
+func removeParts(ctx context.Context, client s3Client, target objectTarget, failure error) {
+	var multipart manager.MultiUploadFailure
+	if !errors.As(failure, &multipart) {
+		return
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), partCleanupTimeout)
+	defer cancel()
+	// The upload has already failed and is reported as uncertain. Parts that
+	// stay behind are not an object and cannot change that result.
+	_, _ = client.AbortMultipartUpload(cleanup, &s3.AbortMultipartUploadInput{Bucket: aws.String(target.Container),
+		Key: aws.String(target.Key), UploadId: aws.String(multipart.UploadID())})
 }
 
 func (a *Adapter) putOutput(input PutInput, result *manager.UploadOutput) (any, error) {

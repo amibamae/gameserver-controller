@@ -354,11 +354,26 @@ func sideEffectError(message string) error {
 	return &adapter.InvocationError{MayHaveSideEffects: true, Cause: errors.New(message)}
 }
 
+// sendOnce turns off the client's own retries for a write that creates an object
+// version. Its first attempt may have succeeded, so repeating it is the
+// controller's decision. Reads keep their retries. So does a delete, because it
+// names one version, which can only be removed once.
+func sendOnce(options *s3.Options) { options.Retryer = aws.NopRetryer{} }
+
+// refuseRedirect returns a redirect to the caller, which reports it as a failed
+// request. Only the configured endpoint may receive signed requests or answer
+// for Wasabi.
+func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 func newS3Client(region, endpoint, accessKeyID, secretAccessKey string) s3Client {
+	// A copy keeps the transport of the default client, which tests replace to
+	// stay off the network.
+	client := *http.DefaultClient
+	client.CheckRedirect = refuseRedirect
 	configuration := aws.Config{
 		Region:      region,
 		Credentials: aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider(accessKeyID, secretAccessKey, "")),
-		HTTPClient:  http.DefaultClient,
+		HTTPClient:  &client,
 	}
 	return s3.NewFromConfig(configuration, func(options *s3.Options) {
 		options.BaseEndpoint = aws.String(endpoint)
