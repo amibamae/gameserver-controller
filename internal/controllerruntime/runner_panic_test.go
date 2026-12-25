@@ -15,6 +15,21 @@ import (
 
 const runnerPanicCanary = "runner-panic-canary"
 
+// requirePanicLogged requires a log line with message that gives a string
+// panic's type and the frame it came from, but never its value.
+func requirePanicLogged(t *testing.T, line runnerLogLine, message, frame string) {
+	t.Helper()
+	if line.message != message || line.fields["panic_type"] != "string" {
+		t.Fatalf("log line = %+v, want %q with panic type string", line, message)
+	}
+	if !strings.Contains(fmt.Sprint(line.fields["stack"]), frame) {
+		t.Fatalf("log line does not name the frame %q: %+v", frame, line)
+	}
+	if strings.Contains(fmt.Sprint(line.fields), runnerPanicCanary) {
+		t.Fatal("the panic value reached the log")
+	}
+}
+
 // TestRunnerWorkersSurvivePanickingRuns panics once in as many runs as there
 // are workers. Every worker must stay available for other operations, and the
 // panicked operations must be free for the next scan.
@@ -49,14 +64,9 @@ func TestRunnerWorkersSurvivePanickingRuns(t *testing.T) {
 		return !w.isReserved("panics-0")
 	})
 	for _, line := range recorder.snapshot() {
-		if line.message != "operation run panicked" || line.fields["panic_type"] != "string" {
-			t.Fatalf("log line = %+v", line)
-		}
-		if !strings.HasPrefix(fmt.Sprint(line.fields["operation_id"]), "panics-") || !strings.Contains(fmt.Sprint(line.fields["stack"]), "runner_panic_test.go") {
-			t.Fatalf("log line does not locate the panic: %+v", line)
-		}
-		if strings.Contains(fmt.Sprint(line.fields), runnerPanicCanary) {
-			t.Fatal("the panic value reached the log")
+		requirePanicLogged(t, line, "operation run panicked", "runner_panic_test.go")
+		if !strings.HasPrefix(fmt.Sprint(line.fields["operation_id"]), "panics-") {
+			t.Fatalf("log line names the wrong operation: %+v", line)
 		}
 	}
 }
@@ -87,11 +97,9 @@ func TestFaultWorkflowPanicHoldsOnlyItsOwnOperation(t *testing.T) {
 		t.Fatalf("later operation is %q (%v), want succeeded", status, err)
 	}
 	line := recorder.snapshot()[0]
-	if line.message != "operation run finished" || line.fields["error"] != "workflow panicked (string)" || line.fields["panic_type"] != "string" {
+	requirePanicLogged(t, line, "operation run finished", "ValidateCompletion")
+	if line.fields["error"] != "workflow panicked (string)" {
 		t.Fatalf("log line = %+v", line)
-	}
-	if !strings.Contains(fmt.Sprint(line.fields["stack"]), "ValidateCompletion") || strings.Contains(fmt.Sprint(line.fields), runnerPanicCanary) {
-		t.Fatalf("log line does not locate the panic safely: %+v", line)
 	}
 }
 
@@ -131,14 +139,11 @@ func TestStartRunnerLogsContainedAdapterPanics(t *testing.T) {
 		t.Fatalf("invoke error = %v", err)
 	}
 	lines := recorder.snapshot()
-	if len(lines) != 1 || lines[0].message != "adapter call panicked" {
+	if len(lines) != 1 {
 		t.Fatalf("log lines = %+v, want one adapter panic", lines)
 	}
-	fields := lines[0].fields
-	if fields["adapter_id"] != "hosting.panics" || fields["capability"] != "hosting.instance.inspect" || fields["panic_type"] != "string" {
+	requirePanicLogged(t, lines[0], "adapter call panicked", "panickingInspector")
+	if fields := lines[0].fields; fields["adapter_id"] != "hosting.panics" || fields["capability"] != "hosting.instance.inspect" {
 		t.Fatalf("log fields = %+v", fields)
-	}
-	if !strings.Contains(fmt.Sprint(fields["stack"]), "panickingInspector") || strings.Contains(fmt.Sprint(fields), runnerPanicCanary) {
-		t.Fatalf("log line does not locate the panic safely: %+v", fields)
 	}
 }
