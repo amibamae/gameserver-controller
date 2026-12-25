@@ -72,9 +72,13 @@ func (f *crashedBackup) checkEvidenceGone(t *testing.T, failed store.OperationRe
 func checkRefusalResult(t *testing.T, failed store.OperationRecord, ran bool) {
 	t.Helper()
 	result := decodeObject(failed.Result)
-	steps, conditions := len(asAnySlice(result["failed_steps"])), len(asAnySlice(result["unresolved_conditions"]))
-	if ran && (steps != 1 || conditions != 0) || !ran && (steps != 0 || conditions != 1) {
-		t.Errorf("the result lists %d failed steps and %d unresolved conditions, step ran = %t", steps, conditions, ran)
+	got := [2]int{len(asAnySlice(result["failed_steps"])), len(asAnySlice(result["unresolved_conditions"]))}
+	want := [2]int{0, 1}
+	if ran {
+		want = [2]int{1, 0}
+	}
+	if got != want {
+		t.Errorf("failed steps and unresolved conditions in the result = %v, want %v", got, want)
 	}
 }
 
