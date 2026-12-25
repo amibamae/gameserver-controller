@@ -176,7 +176,7 @@ func TestBackupNeverRepeatsAStopOrStartThatTookEffect(t *testing.T) {
 }
 
 // TestBackupHoldsAfterACrashInAStepWithoutProof pins the changes that nothing
-// can prove undone. They are never sent again without an operator.
+// can prove undone. They are not sent again.
 func TestBackupHoldsAfterACrashInAStepWithoutProof(t *testing.T) {
 	for _, tc := range []struct {
 		step, capability string
@@ -266,10 +266,12 @@ func (f *crashedBackup) hold(t *testing.T) {
 	}
 }
 
-// TestOperatorResumeContinuesABackupHeldByAnEarlierController pins that such a
-// backup stays held until an operator resumes it, and then finishes through
-// the same reconciliation.
-func TestOperatorResumeContinuesABackupHeldByAnEarlierController(t *testing.T) {
+// TestAuthorizedResumeContinuesABackupHeldByAnEarlierController pins that such
+// a backup stays held, and would finish through the same reconciliation if a
+// resume were authorized. The authorizer here accepts everything. The one a
+// controller uses accepts only server.provision, so in production no resume of
+// a backup exists yet.
+func TestAuthorizedResumeContinuesABackupHeldByAnEarlierController(t *testing.T) {
 	for _, step := range []string{backupStartRuntimeStep, backupReadinessStep} {
 		t.Run(step, func(t *testing.T) {
 			f := newCrashedBackup(t, true)
