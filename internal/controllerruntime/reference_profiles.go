@@ -36,6 +36,8 @@ type referenceProfile struct {
 	destroy *workflow.ServerDestroyProfile
 	// restore is nil unless lifecycle.reference.restore is set.
 	restore *workflow.ServerRestoreProfile
+	// recover is nil unless lifecycle.reference.recover is set.
+	recover *workflow.ServerRecoverProfile
 }
 
 type referenceResource struct {
@@ -84,13 +86,7 @@ func newReferenceProfiles(runtime *Runtime, value config.Config, manifest *relea
 		}
 		profile, err := buildReferenceProfile(runtime, value, server, &capacity)
 		if err == nil {
-			err = profile.bindReferenceRelease(manifest)
-		}
-		if err == nil {
-			err = profile.bindReferenceDestroy(runtime, value)
-		}
-		if err == nil {
-			err = profile.bindReferenceRestore(runtime, value)
+			err = profile.bindReferenceOperations(runtime, value, manifest)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("server %s lifecycle.reference: %w", server.ID, err)
@@ -104,10 +100,24 @@ func newReferenceProfiles(runtime *Runtime, value config.Config, manifest *relea
 	return result, nil
 }
 
+// bindReferenceOperations binds the signed release and then each operation the
+// profile opts in to.
+func (p *referenceProfile) bindReferenceOperations(runtime *Runtime, value config.Config, manifest *releasemanifest.Manifest) error {
+	if err := p.bindReferenceRelease(manifest); err != nil {
+		return err
+	}
+	for _, bind := range []func(*Runtime, config.Config) error{p.bindReferenceDestroy, p.bindReferenceRestore, p.bindReferenceRecover} {
+		if err := bind(runtime, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func buildReferenceProfile(runtime *Runtime, value config.Config, server config.ServerProfile, capacity *referenceCapacity) (referenceProfile, error) {
 	settings := *server.Lifecycle.Reference
-	if ProfileFromConfig(server).JoinMode != "none" {
-		return referenceProfile{}, errors.New("reference lifecycle requires join mode none")
+	if err := checkReferenceJoinMode(server); err != nil {
+		return referenceProfile{}, err
 	}
 	if !referenceIdentifier(settings.ReleaseChannel, 100) || !referenceIdentifier(settings.ExecutionProfile, 200) {
 		return referenceProfile{}, errors.New("release_channel and execution_profile must be bounded identifiers")
@@ -385,6 +395,8 @@ func (p *referenceProfiles) checkRecordedStep(ctx context.Context, record store.
 		return profile.checkRecordedDestroy(stored.Record, record)
 	case "server.restore":
 		return profile.checkRecordedRestore(stored.Record, record)
+	case "server.recover":
+		return profile.checkRecordedRecover(stored.Record, record)
 	default:
 		return profile.checkRecordedRuntime(stored.Record, record)
 	}
@@ -394,7 +406,7 @@ func (p *referenceProfiles) profileForRecordedOperation(ctx context.Context, ser
 	switch operationType {
 	case "server.provision":
 		return p.forServer(ctx, server)
-	case "server.start", "server.stop", "server.backup", "server.destroy", "server.restore":
+	case "server.start", "server.stop", "server.backup", "server.destroy", "server.restore", "server.recover":
 		return p.deployedProfile(ctx, server)
 	default:
 		return referenceProfile{}, ErrUnsupportedOperation
@@ -413,6 +425,8 @@ func (p referenceProfile) allowsStepAdapter(step store.OperationStep) bool {
 		return step.AdapterID == adapters.Game
 	case adapter.CategoryStorage:
 		return step.AdapterID == adapters.Storage
+	case adapter.CategoryIntegration:
+		return p.recover != nil && step.AdapterID == p.recover.ProxyAdapterID
 	default:
 		return false
 	}
