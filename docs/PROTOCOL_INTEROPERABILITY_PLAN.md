@@ -57,7 +57,7 @@ Use every case and expected assertion in each fixture below. The fixture's `expe
 | `operations.type-binding` | Per-record schema and type-binding outcomes, including valid and malformed partial cancellations |
 | `operations.restore.final-state-policy` | Omitted/false startup ends stopped; explicit startup ends ready; contradictions fail |
 | `operations.backup.no-resume-final-state` | Explicitly disabling resume forbids a successful ready result |
-| `operations.backup.initial-state-resume-policy` | All nine initial-state/request combinations, plus missing, unknown, and contradictory context |
+| `operations.backup.initial-state-resume-policy` | Nine cases named for each initial-state/request combination, plus missing, unknown, and contradictory context. The three `degraded` cases and `ready-false` record a different initial state than their name, so no published case starts from `degraded` |
 
 Resolve these IDs by reading the fixture files in the selected package, not by guessing filenames. Before a run, record the exact fixture paths and case counts from that snapshot. Some listed fixtures are currently proposed in separate drafts, including backup initial-state coverage in PR #123. A snapshot missing a required fixture cannot claim this profile; report it as not runnable, or name a narrower exploratory subset with its omissions.
 
