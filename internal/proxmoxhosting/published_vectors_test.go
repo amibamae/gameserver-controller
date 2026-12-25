@@ -129,7 +129,7 @@ func (v powerVector) want(t *testing.T, routes powerRoutes) (want wantPower, ret
 	t.Helper()
 	published, action := v.Input.HostingOutput, v.Input.Action
 	want = wantPower{outcome: published.Outcome, state: published.State, upid: routes.upid,
-		calls: []string{statusPath, routes.send, routes.task, statusPath}}
+		calls: []string{statusPath, tasksPath, routes.send, routes.task, statusPath}}
 	retryCalls = []string{routes.task, statusPath}
 	switch {
 	case !v.Expected.TargetBound:
@@ -139,7 +139,7 @@ func (v powerVector) want(t *testing.T, routes powerRoutes) (want wantPower, ret
 		retryCalls = []string{statusPath}
 	case v.Expected.UnknownRequiresInspection:
 		want.upid, want.diagnostic = "", "the reply to the "+action+" request was lost or unclear"
-		want.calls, retryCalls = []string{statusPath, routes.send}, []string{statusPath}
+		want.calls, retryCalls = []string{statusPath, tasksPath, routes.send}, []string{tasksPath, statusPath}
 	default:
 		want.diagnostic = taskStillRuns
 	}
