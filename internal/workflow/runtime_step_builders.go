@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/inputbinding"
@@ -118,28 +120,37 @@ func operationTargetsServer(target store.OperationTarget) bool {
 }
 
 // runtimePlanRule names the operation a runtime lifecycle plan accepts, the
-// lifecycle state it must start from, and the wording of its refusals.
+// lifecycle states it may start from, and the wording of its refusals.
 type runtimePlanRule struct {
 	operationType  string
 	initError      string
 	operationError string
 	label          string
-	state          protocolstate.ServerState
+	states         []protocolstate.ServerState
 	stateError     string
 }
 
 // newRuntimePlanRule derives a plan rule's wording from the workflow verb,
-// for example "start", and the lifecycle state the plan starts from.
-func newRuntimePlanRule(verb string, state protocolstate.ServerState) runtimePlanRule {
+// for example "start", and the lifecycle states the plan may start from.
+func newRuntimePlanRule(verb string, states ...protocolstate.ServerState) runtimePlanRule {
 	operationType := "server." + verb
+	names := make([]string, len(states))
+	for i, state := range states {
+		names[i] = string(state)
+	}
 	return runtimePlanRule{
 		operationType:  operationType,
 		initError:      "initialized " + verb + " workflow and context are required",
 		operationError: operationType + " operation and loaded protocol version are required",
 		label:          verb + " plan",
-		state:          state,
-		stateError:     operationType + " requires a " + string(state) + " logical server with a managed instance",
+		states:         states,
+		stateError:     operationType + " requires a " + strings.Join(names, " or ") + " logical server with a managed instance",
 	}
+}
+
+// startsFrom reports whether the plan may start from state.
+func (r runtimePlanRule) startsFrom(state protocolstate.ServerState) bool {
+	return slices.Contains(r.states, state)
 }
 
 // checkPlanRequest refuses a plan request, in order, for a missing context
@@ -173,15 +184,15 @@ func resolveTrustedProfile[P any](ctx context.Context, server store.LogicalServe
 	return profile, nil
 }
 
-// loadPlannedServer loads the target server, requires the rule's lifecycle
-// state and a managed instance, and binds the target and expected instances.
+// loadPlannedServer loads the target server, requires one of the rule's
+// lifecycle states and a managed instance, and binds the target and expected instances.
 func loadPlannedServer(servers store.LifecycleOperationStore, operation store.OperationRecord, expectedInstance json.RawMessage, rule runtimePlanRule) (store.LogicalServer, error) {
 	stored, err := servers.GetLogicalServer(operation.Target.EnvironmentID, operation.Target.ServerID)
 	if err != nil {
 		return store.LogicalServer{}, fmt.Errorf("load logical server for %s: %w", rule.label, err)
 	}
 	server := stored.Record
-	if server.LifecycleState != rule.state || len(server.InstanceRef) == 0 {
+	if !rule.startsFrom(server.LifecycleState) || len(server.InstanceRef) == 0 {
 		return store.LogicalServer{}, lifecycleConflict(rule.stateError)
 	}
 	if err := bindPlannedInstance(operation.Target.InstanceRef, expectedInstance, server.InstanceRef); err != nil {

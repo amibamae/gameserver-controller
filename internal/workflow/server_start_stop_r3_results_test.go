@@ -91,18 +91,17 @@ func TestStartStopR3StartHandlePreconditionFailure(t *testing.T) {
 func TestStartStopR3StopHandlePreconditionFailure(t *testing.T) {
 	stopInactive := startStopR3Unmet("The exact provider instance is not active; no game-save or runtime-stop call was issued.", "server.stop-r3")
 	stopNotRunning := startStopR3Unmet("The exact execution unit is not running; no game-save or stop call was issued.", "server.stop-r3")
+	stopInstanceUnsure := startStopR3Unmet("The exact provider instance was not confirmed active; no game-save or runtime-stop call was issued.", "server.stop-r3")
+	stopUnitUnsure := startStopR3Unmet("The exact execution unit was not confirmed running; no game-save or stop call was issued.", "server.stop-r3")
 	stopRejected := startStopR3Unmet("The game adapter rejected its shutdown save; the execution unit was not stopped.", "server.stop-r3")
 	stopCases := []startStopR3FailureCase{
 		{name: "inspect step", step: stopInspectInstanceStep, want: ResolutionNeedsOperator},
 		{name: "unit inspect with active instance", step: stopInspectUnitStep, want: ResolutionDefinitiveError, error: startStopR3Unmet("", "server.stop-r3")},
-		{name: "unit inspect with unknown instance state", step: stopInspectUnitStep, change: startStopR3OpStep(stopInspectInstanceStep, startStopR3Output(startStopR3InstanceOutput(startTestInstance, "unknown"))), want: ResolutionNeedsOperator},
 		{name: "unit inspect with another instance", step: stopInspectUnitStep, change: startStopR3OpStep(stopInspectInstanceStep, startStopR3Output(startStopR3InstanceOutput(startStopR3OtherInstance, "stopped"))), want: ResolutionNeedsOperator},
 		{name: "unit inspect without provider inspection", step: stopInspectUnitStep, change: startStopR3OpStep(stopInspectInstanceStep, startStopR3Status(protocolstate.StepRunning)), want: ResolutionNeedsOperator},
 		{name: "save with running unit", step: stopSaveGameStep, want: ResolutionNeedsOperator},
-		{name: "save with unknown unit", step: stopSaveGameStep, change: startStopR3OpStep(stopInspectUnitStep, startStopR3Output(startStopR3UnitOutput(startTestUnit, "unknown"))), want: ResolutionNeedsOperator},
 		{name: "save with another unit", step: stopSaveGameStep, change: startStopR3OpStep(stopInspectUnitStep, startStopR3Output(startStopR3UnitOutput(startStopR3OtherUnit, "stopped"))), want: ResolutionNeedsOperator},
 		{name: "save without unit inspection", step: stopSaveGameStep, change: startStopR3OpStep(stopInspectUnitStep, startStopR3Status(protocolstate.StepFailed)), want: ResolutionNeedsOperator},
-		{name: "save with unknown instance state", step: stopSaveGameStep, change: startStopR3OpStep(stopInspectInstanceStep, startStopR3Output(startStopR3InstanceOutput(startTestInstance, "unknown"))), want: ResolutionNeedsOperator},
 		{name: "stop with confirmed save", step: stopRuntimeStep, want: ResolutionNeedsOperator},
 		{name: "stop with rejected save", step: stopRuntimeStep, change: startStopR3OpStep(stopSaveGameStep, startStopR3Output(startStopR3SaveOutput(startTestServerID, startTestInstance, startTestRelease, "rejected"))),
 			want: ResolutionDefinitiveError, error: stopRejected},
@@ -119,6 +118,14 @@ func TestStartStopR3StopHandlePreconditionFailure(t *testing.T) {
 	for _, state := range []string{"absent", "stopped", "failed"} {
 		stopCases = append(stopCases, startStopR3FailureCase{name: "save with " + state + " unit", step: stopSaveGameStep,
 			change: startStopR3OpStep(stopInspectUnitStep, startStopR3Output(startStopR3UnitOutput(startTestUnit, state))), want: ResolutionDefinitiveError, error: stopNotRunning})
+	}
+	for _, id := range []string{stopInspectUnitStep, stopSaveGameStep} {
+		stopCases = append(stopCases, startStopR3FailureCase{name: id + " with unknown instance", step: id,
+			change: startStopR3OpStep(stopInspectInstanceStep, startStopR3Output(startStopR3InstanceOutput(startTestInstance, "unknown"))), want: ResolutionDefinitiveError, error: stopInstanceUnsure})
+	}
+	for _, state := range []string{"starting", "stopping", "unknown"} {
+		stopCases = append(stopCases, startStopR3FailureCase{name: "save with " + state + " unit", step: stopSaveGameStep,
+			change: startStopR3OpStep(stopInspectUnitStep, startStopR3Output(startStopR3UnitOutput(startTestUnit, state))), want: ResolutionDefinitiveError, error: stopUnitUnsure})
 	}
 	startStopR3RunFailures(t, startStopR3PlannedStop, func(f *startStopR3Fixture) startStopR3FailureHandler { return f.stop.HandlePreconditionFailure }, stopCases)
 }
