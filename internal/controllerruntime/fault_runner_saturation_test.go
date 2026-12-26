@@ -69,7 +69,7 @@ func saturationResult() json.RawMessage {
 
 // saturationRuntime is a runtime with only a store, the test workflow and
 // its engine, enough for StartRunner.
-func saturationRuntime(t *testing.T, definition saturationDefinition) *Runtime {
+func saturationRuntime(t *testing.T, definition workflow.Definition) *Runtime {
 	t.Helper()
 	schemas, err := schemaregistry.Load()
 	if err != nil {

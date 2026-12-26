@@ -144,7 +144,8 @@ func TestServerRecoverUncertainDrainNeedsOperator(t *testing.T) {
 }
 
 // TestServerRecoverRejectedDrainFailsWithoutSave fails the operation when
-// the proxy rejects the drain.
+// the proxy rejects the drain. The game still runs as before, so the server
+// is degraded, from which a later recovery is accepted.
 func TestServerRecoverRejectedDrainFailsWithoutSave(t *testing.T) {
 	f := newRecoverFixture(t)
 	f.script(t, f.proxy, "integration.proxy.backend.drain", recoverProxyReply("rejected", "registered", "routable"))
@@ -153,7 +154,7 @@ func TestServerRecoverRejectedDrainFailsWithoutSave(t *testing.T) {
 	if settled.Record.Status != protocolstate.OperationFailed || message != "The proxy rejected the backend drain; no game save or restart was issued." {
 		t.Fatalf("status/message = %s/%q", settled.Record.Status, message)
 	}
-	if f.log.count("game.save.request") != 0 || f.server(t).LifecycleState != protocolstate.ServerFailed {
+	if f.log.count("game.save.request") != 0 || f.server(t).LifecycleState != protocolstate.ServerDegraded {
 		t.Fatalf("save calls = %d, state = %s", f.log.count("game.save.request"), f.server(t).LifecycleState)
 	}
 }

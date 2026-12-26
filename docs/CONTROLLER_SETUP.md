@@ -87,6 +87,23 @@ listener requires TLS 1.2 or newer, applies bounded HTTP timeouts, and authentic
 every request before routing it. Use a trusted certificate for clients outside
 the local test environment.
 
+The listener keeps at most 64 connections open at once; this limit is fixed.
+Further connections wait until one closes. Accepted operations and monitoring
+keep running meanwhile. The controller log records
+`management connection limit reached` at most once a minute; `times_reached` is
+how often the limit was reached since the previous such line. The limit protects the
+controller, not access to the API: anyone who can reach the port can use up the
+connections without a key and keep operators waiting. Allow only operator and
+automation addresses through the host or provider firewall.
+
+If a request handler panics, the client gets the plain 500 response used for any
+internal error, or a dropped connection if the response had already started.
+The request may have taken effect, so inspect the server or operation, or repeat
+the identical request with the same `Idempotency-Key`. The log records
+`management request panicked` with the method, the route, the panic's type and
+its stack, never its value. Other server errors, such as failed TLS handshakes,
+are logged as `management server error`.
+
 ```sh
 go run ./cmd/controller serve --config /etc/gameserver-controller/controller.yaml
 ```

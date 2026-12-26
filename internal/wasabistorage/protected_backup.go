@@ -9,8 +9,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
@@ -141,9 +139,7 @@ func (a *Adapter) writeProtectedCopy(ctx context.Context, client s3Client, expec
 	// Keep only the verified bytes. Ingest controls its own metadata and tags.
 	input.MetadataDirective = types.MetadataDirectiveReplace
 	input.TaggingDirective = types.TaggingDirectiveReplace
-	result, err := client.CopyObject(ctx, input, func(options *s3.Options) {
-		options.Retryer = aws.NopRetryer{}
-	})
+	result, err := client.CopyObject(ctx, input, sendOnce)
 	if err != nil {
 		return objectReference{}, sideEffectError("protected Wasabi copy failed")
 	}

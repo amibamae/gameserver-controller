@@ -251,9 +251,31 @@ func TestProvisionReadbackReconcilesAsARetryAndValidatesItsResult(t *testing.T) 
 	}
 }
 
-// TestProvisionRefusesUnusableStagedBytesBeforeTheCreate corrupts the staged
-// object after its verified readback. The create must not be dispatched.
+// A completed readback can become unusable before the provider create.
+// Exercise both integrity loss and the broker's normal expiry sweep.
 func TestProvisionRefusesUnusableStagedBytesBeforeTheCreate(t *testing.T) {
+	t.Run("corrupt", func(t *testing.T) {
+		checkUnusableProvisionReadback(t, func(_ *FileServerBackupTransferBroker, path string) {
+			if err := os.WriteFile(path, []byte("worldDATA"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+	t.Run("expired", func(t *testing.T) {
+		checkUnusableProvisionReadback(t, func(broker *FileServerBackupTransferBroker, path string) {
+			removed, err := broker.SweepExpired(time.Now().Add(broker.artifactLifetime + time.Minute))
+			if err != nil || removed != 1 {
+				t.Fatalf("expired staging sweep = %d, %v, want one removal", removed, err)
+			}
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("staged bytes after expiry = %v, want absent before create", err)
+			}
+		})
+	})
+}
+
+func checkUnusableProvisionReadback(t *testing.T, invalidate func(*FileServerBackupTransferBroker, string)) {
+	t.Helper()
 	p := newStagedProvision(t)
 	if _, _, err := p.store.AcceptOperation(p.operation, testProof(45), []string{store.LogicalServerLockScope(provisionTestEnv, provisionTestServer)}); err != nil {
 		t.Fatal(err)
@@ -264,15 +286,20 @@ func TestProvisionRefusesUnusableStagedBytesBeforeTheCreate(t *testing.T) {
 	engine := p.engine(t)
 	readback := advanceToProvisionReadback(t, engine, p.operation.OperationID)
 	path, _ := brokerR3Paths(t, p.broker, p.operation.OperationID, readback, readback.StepID)
-	if err := os.WriteFile(path, []byte("worldDATA"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	invalidate(p.broker, path)
 	finished, err := engine.Run(t.Context(), p.operation.OperationID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if finished.Record.Status != protocolstate.OperationFailed || stepFieldString(finished.Record.Error, "code") != "core.restore.readback_unusable" {
-		t.Fatalf("provision from corrupt staged bytes = %s %s", finished.Record.Status, finished.Record.Error)
+		t.Fatalf("provision from unusable staged bytes = %s %s", finished.Record.Status, finished.Record.Error)
+	}
+	const want = "Verified staged backup bytes are unavailable. No restore write was attempted."
+	if got := stepFieldString(finished.Record.Error, "message"); got != want {
+		t.Fatalf("refusal message = %q, want %q", got, want)
+	}
+	if _, err := p.store.GetResourceLock(store.LogicalServerLockScope(provisionTestEnv, provisionTestServer)); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("lock after the refusal = %v, want released", err)
 	}
 	if calls := len(p.hosting.Calls()); calls != 0 {
 		t.Fatalf("hosting was called %d times, want none", calls)

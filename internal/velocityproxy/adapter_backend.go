@@ -87,7 +87,32 @@ func (a *Adapter) changeBackend(ctx context.Context, raw json.RawMessage, action
 	if err != nil {
 		return nil, "", err
 	}
+	if refusal := a.changeRefusal(ctx, input.Target); refusal != nil {
+		return *refusal, adapter.OutcomeCompleted, nil
+	}
 	return a.applyAndConfirm(ctx, input.Target, action, want)
+}
+
+// changeRefusal inspects the backend before a drain or unregister. It returns
+// the rejected result when the backend may belong to another instance, or nil
+// when the change may be sent.
+//
+// The bridge changes a backend by ID alone, so without this check a late
+// request for a replaced instance would hit its replacement. A small race
+// remains: the backend can be registered for another instance after this
+// inspection and before the change arrives. Only the bridge can close it, by
+// comparing the instance and making the change in one step.
+func (a *Adapter) changeRefusal(ctx context.Context, target BackendTarget) *backendActionOutput {
+	observed, err := a.bridge.InspectBackend(ctx, target.BackendID)
+	reason := changeProblem(observed, err, target.InstanceRef)
+	if reason == "" {
+		return nil
+	}
+	refusal := a.unobservedAction(target, "rejected", reason)
+	if reason == reasonOtherInstance {
+		refusal.show(a.viewBackend(ctx, target, observed))
+	}
+	return &refusal
 }
 
 // rejected reports a refused request together with the currently observed

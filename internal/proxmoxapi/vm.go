@@ -130,7 +130,7 @@ func (c *Client) VMStatus(ctx context.Context, token []byte, ref GuestRef) (VM, 
 // StartVM asks Proxmox to start the guest and returns the task UPID. It
 // sends one POST and never retries it.
 func (c *Client) StartVM(ctx context.Context, token []byte, ref GuestRef) (string, error) {
-	return c.lifecycle(ctx, token, ref, powerCall{suffix: "/status/start", taskType: "qmstart"})
+	return c.lifecycle(ctx, token, ref, powerCall{suffix: "/status/start", taskType: TaskTypeStart})
 }
 
 // ShutdownVM asks the guest OS to shut down within timeout and returns the
@@ -141,7 +141,7 @@ func (c *Client) ShutdownVM(ctx context.Context, token []byte, ref GuestRef, tim
 	if err != nil {
 		return "", err
 	}
-	return c.lifecycle(ctx, token, ref, powerCall{suffix: "/status/shutdown", taskType: "qmshutdown", form: form})
+	return c.lifecycle(ctx, token, ref, powerCall{suffix: "/status/shutdown", taskType: TaskTypeShutdown, form: form})
 }
 
 // RebootVM asks the guest OS to reboot, waiting at most timeout for the

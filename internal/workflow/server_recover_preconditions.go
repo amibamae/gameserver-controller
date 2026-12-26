@@ -120,6 +120,9 @@ func checkRecoveryNeeded(operation store.OperationRecord) error {
 	if !bound {
 		return errors.New("game health observation does not name the exact server, instance and release")
 	}
+	if err := checkRecoverHealthEvidence(operation, health.Health); err != nil {
+		return err
+	}
 	switch health.Health {
 	case "unhealthy", "degraded":
 		return nil
@@ -149,14 +152,16 @@ func unitDefinitelyNotRunning(state string) bool {
 }
 
 func checkRecoverSave(c recoverCheck) error {
+	// A rejected drain leaves the server degraded, so it is refused before the
+	// draining state is required.
+	if recoverDrainRejected(c.operation) {
+		return refuseRecovery("The proxy rejected the backend drain; no game save or restart was issued.")
+	}
 	if err := requireState(c.server, "game save requires the draining server", protocolstate.ServerDraining); err != nil {
 		return err
 	}
 	if recoverDrainConfirmed(c.operation) {
 		return nil
-	}
-	if drain, bound := recoverProxyOutput(c.operation, recoverDrainStep); bound && drain.RequestOutcome == "rejected" {
-		return refuseRecovery("The proxy rejected the backend drain; no game save or restart was issued.")
 	}
 	return errors.New("game save requires the proxy to confirm the exact backend drained and not routable")
 }
