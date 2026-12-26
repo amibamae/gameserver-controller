@@ -31,8 +31,9 @@ type restoreWorld struct {
 	fixture *restorePlanTestFixture
 	storage *stagedRestoreStorage
 	unit    string
-	// inspectionAge is how old the evidence of a restore inspection is.
-	inspectionAge time.Duration
+	// oldInspection dates every restore inspection as early as a first attempt
+	// allows: a clock skew before that attempt was dispatched.
+	oldInspection bool
 	calls         []string
 }
 
@@ -42,8 +43,12 @@ func (w *restoreWorld) Invoke(ctx context.Context, adapterID string, request ada
 		"game.paper": w.fixture.gameScript, "storage.fake": w.storage.Scripted}
 	now := time.Now().UTC()
 	observed := now
-	if name == "game.restore.inspect" {
-		observed = now.Add(-w.inspectionAge)
+	if name == "game.restore.inspect" && w.oldInspection {
+		operation, err := w.fixture.operationStore.GetOperation(request.Params.RequestContext.OperationID)
+		if err != nil {
+			return adapter.InvokeResponse{}, err
+		}
+		observed = operationStep(operation.Record, restoreInspectStep).StartedAt.Add(-readinessClockSkew)
 	}
 	output, err := json.Marshal(w.reply(name, decodeObject(request.Params.Input), observed.Format(time.RFC3339Nano)))
 	if err != nil {
@@ -289,12 +294,12 @@ func TestRepeatedRestoreInspectionNeedsItsOwnEvidence(t *testing.T) {
 	for _, plan := range restoreReadPlans {
 		t.Run(plan.name, func(t *testing.T) {
 			first := newInterruptedRestore(t, plan.start)
-			first.world.inspectionAge = readinessClockSkew
+			first.world.oldInspection = true
 			first.run(t)
 			first.check(t, restoreInspectStep, stoppedState{protocolstate.OperationSucceeded, protocolstate.StepSucceeded, 1, plan.server, "known", ""})
 
 			repeated := newInterruptedRestore(t, plan.start)
-			repeated.world.inspectionAge = readinessClockSkew
+			repeated.world.oldInspection = true
 			repeated.crash(t, restoreInspectStep, true)
 			repeated.restart(t)
 			repeated.run(t)
