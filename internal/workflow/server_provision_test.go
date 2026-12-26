@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -89,14 +90,14 @@ func newProvisionPlanFixture(t *testing.T) provisionPlanFixture {
 	execution := fakeadapter.New(adapter.Descriptor{AdapterID: "execution.fake", Category: adapter.CategoryExecution, DisplayName: "fake execution", ImplementationVersion: "test-1", ProtocolVersions: []string{version}, ContractVersions: []string{"1"}, RequiredPermissions: []string{}, Capabilities: []adapter.Capability{
 		cap("execution.unit.create", "execution:systemd-unit-create-input", "execution:systemd-unit-create-output", true),
 		cap("execution.unit.start", "execution:systemd-unit-start-input", "execution:systemd-unit-start-output", true),
-		cap("execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false),
+		reportsRuntimeIdentity(cap("execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false)),
 	}})
 	game := fakeadapter.New(adapter.Descriptor{AdapterID: "game.paper", Category: adapter.CategoryGame, DisplayName: "fake Paper", ImplementationVersion: "test-1", ProtocolVersions: []string{version}, ContractVersions: []string{"1"}, RequiredPermissions: []string{}, Capabilities: []adapter.Capability{
 		cap("game.install", "game:install-input", "game:install-output", true),
 		cap("game.compatibility.check", "game:compatibility-check-input", "game:compatibility-check-output", false),
 		{Name: "game.restore", Version: "1", Mutating: true, InputSchemaURI: "urn:gameserver-controller:" + version + ":game:restore-input", OutputSchemaURI: "urn:gameserver-controller:" + version + ":game:restore-output", RequiredPermissions: []string{}, Constraints: map[string]any{"stream_transfer_direction": "controller_to_adapter"}},
 		cap("game.restore.inspect", "game:restore-inspect-input", "game:restore-output", false),
-		{Name: "game.readiness.check", Version: "1", Mutating: false, InputSchemaURI: "urn:gameserver-controller:" + version + ":game:readiness-check-input", OutputSchemaURI: "urn:gameserver-controller:" + version + ":game:readiness-check-output", RequiredPermissions: []string{}, Constraints: map[string]any{"readiness_check_sets": []any{map[string]any{"game_release_id": "paper-test-1", "environment_ids": []string{provisionTestEnv}, "readiness_check_set_id": "paper.test:checks-v1", "required_checks": checkDeclarations}}}},
+		{Name: "game.readiness.check", Version: "2", Mutating: false, InputSchemaURI: "urn:gameserver-controller:" + version + ":game:readiness-check-input", OutputSchemaURI: "urn:gameserver-controller:" + version + ":game:readiness-check-output", RequiredPermissions: []string{}, Constraints: map[string]any{"readiness_check_sets": []any{map[string]any{"game_release_id": "paper-test-1", "environment_ids": []string{provisionTestEnv}, "readiness_check_set_id": "paper.test:checks-v1", "required_checks": checkDeclarations}}}},
 	}, StreamTransportProfiles: []string{"local-unix-stream-v1"}})
 	for _, fake := range []*fakeadapter.Scripted{hosting, execution, game} {
 		if err := registry.Register(fake); err != nil {
@@ -109,6 +110,22 @@ func newProvisionPlanFixture(t *testing.T) provisionPlanFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
+	seedProvisionTestServer(t, s, version)
+	profile := ServerProvisionProfile{Provider: "vultr", CapacityGroup: "shared_nonproduction", CapacityLimit: 2, CapacityGroupLimit: 1, RegionID: "sea", PlanID: "vc2-1c-1gb", OS: json.RawMessage(`{"provider_os_id":"debian-13","distribution":"debian","version":"13","architecture":"x86_64"}`), Bootstrap: json.RawMessage(`{"source_uri":"https://example.invalid/bootstrap.sh","revision":"bootstrap-1","digest":"sha256:` + strings.Repeat("a", 64) + `","inputs":{}}`), GameReleaseID: "paper-test-1", ArtifactURI: "https://example.invalid/paper.jar", ArtifactChecksum: json.RawMessage(`{"algorithm":"sha256","digest":"` + strings.Repeat("b", 64) + `"}`), UnitRef: json.RawMessage(provisionTestUnit), ReadinessCheckSetID: "paper.test:checks-v1", RequiredChecks: checks, GameReleaseDescription: provisionTestRelease()}
+	request := json.RawMessage(`{"server_id":"provision-test","environment_id":"staging","hosting_adapter_id":"hosting.fake","region_id":"sea","plan_id":"vc2-1c-1gb","os":{"provider_os_id":"debian-13","distribution":"debian","version":"13","architecture":"x86_64"},"bootstrap":{"source_uri":"https://example.invalid/bootstrap.sh","revision":"bootstrap-1","digest":"sha256:` + strings.Repeat("a", 64) + `","inputs":{}},"game":{"adapter_id":"game.paper","release_ref":"paper-test-1"},"execution":{"adapter_id":"execution.fake","profile":"paper-test"}}`)
+	resolver := &staticProvisionProfileResolver{profile: profile}
+	wf, err := NewServerProvisionWorkflow(s, s, registry, schemas, resolver, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := store.OperationRecord{OperationID: "provision-test-operation", OperationType: "server.provision", ProtocolVersion: version, Target: store.OperationTarget{ServerID: provisionTestServer, EnvironmentID: provisionTestEnv}, ActorID: "operator-1", IdempotencyKey: "provision-key", RequestFingerprint: "sha256:" + strings.Repeat("2", 64), RequestSnapshot: store.RequestSnapshot{OperationType: "server.provision", Parameters: request}}
+	return provisionPlanFixture{store: s, schemas: schemas, registry: registry, workflow: wf, operation: op, profile: profile, request: request, hosting: hosting, execution: execution, game: game, path: path}
+}
+
+// seedProvisionTestServer stores the unprovisioned server that the fixture's
+// operation provisions.
+func seedProvisionTestServer(t *testing.T, s *store.BoltStore, version string) {
+	t.Helper()
 	define := store.OperationRecord{OperationID: "provision-test-define", OperationType: "server.define", ProtocolVersion: version, Target: store.OperationTarget{ServerID: provisionTestServer, EnvironmentID: provisionTestEnv}, ActorID: "operator-1", IdempotencyKey: "define-key", RequestFingerprint: "sha256:" + strings.Repeat("1", 64), RequestSnapshot: store.RequestSnapshot{OperationType: "server.define", Parameters: json.RawMessage(`{"server_id":"provision-test","environment_id":"staging","display_name":"Provision Test","hosting_profile":"staging-host","storage_profile":"staging-storage","game":{"adapter_id":"game.paper","release_channel":"stable"},"execution":{"adapter_id":"execution.fake","profile":"paper-test"}}`)}}
 	if _, _, err := s.AcceptOperation(define, testProof(44), []string{store.LogicalServerLockScope(provisionTestEnv, provisionTestServer)}); err != nil {
 		t.Fatal(err)
@@ -127,17 +144,9 @@ func newProvisionPlanFixture(t *testing.T) provisionPlanFixture {
 	if _, err := s.UpdateOperation(defined.Revision, defined.Record); err != nil {
 		t.Fatal(err)
 	}
-	profile := ServerProvisionProfile{Provider: "vultr", CapacityGroup: "shared_nonproduction", CapacityLimit: 2, CapacityGroupLimit: 1, RegionID: "sea", PlanID: "vc2-1c-1gb", OS: json.RawMessage(`{"provider_os_id":"debian-13","distribution":"debian","version":"13","architecture":"x86_64"}`), Bootstrap: json.RawMessage(`{"source_uri":"https://example.invalid/bootstrap.sh","revision":"bootstrap-1","digest":"sha256:` + strings.Repeat("a", 64) + `","inputs":{}}`), GameReleaseID: "paper-test-1", ArtifactURI: "https://example.invalid/paper.jar", ArtifactChecksum: json.RawMessage(`{"algorithm":"sha256","digest":"` + strings.Repeat("b", 64) + `"}`), UnitRef: json.RawMessage(provisionTestUnit), ReadinessCheckSetID: "paper.test:checks-v1", RequiredChecks: checks, GameReleaseDescription: provisionTestRelease()}
-	request := json.RawMessage(`{"server_id":"provision-test","environment_id":"staging","hosting_adapter_id":"hosting.fake","region_id":"sea","plan_id":"vc2-1c-1gb","os":{"provider_os_id":"debian-13","distribution":"debian","version":"13","architecture":"x86_64"},"bootstrap":{"source_uri":"https://example.invalid/bootstrap.sh","revision":"bootstrap-1","digest":"sha256:` + strings.Repeat("a", 64) + `","inputs":{}},"game":{"adapter_id":"game.paper","release_ref":"paper-test-1"},"execution":{"adapter_id":"execution.fake","profile":"paper-test"}}`)
-	resolver := &staticProvisionProfileResolver{profile: profile}
-	wf, err := NewServerProvisionWorkflow(s, s, registry, schemas, resolver, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	op := store.OperationRecord{OperationID: "provision-test-operation", OperationType: "server.provision", ProtocolVersion: version, Target: store.OperationTarget{ServerID: provisionTestServer, EnvironmentID: provisionTestEnv}, ActorID: "operator-1", IdempotencyKey: "provision-key", RequestFingerprint: "sha256:" + strings.Repeat("2", 64), RequestSnapshot: store.RequestSnapshot{OperationType: "server.provision", Parameters: request}}
-	return provisionPlanFixture{store: s, schemas: schemas, registry: registry, workflow: wf, operation: op, profile: profile, request: request, hosting: hosting, execution: execution, game: game, path: path}
 }
 
+// complexity-check:allow Keep the reviewed plan assertions intact; only the two runtime-identity steps moved to version 2.
 func TestServerProvisionPlanPinsOrderedStepsAndExactBindings(t *testing.T) {
 	f := newProvisionPlanFixture(t)
 	steps, err := f.workflow.BuildPlan(context.Background(), f.operation)
@@ -148,8 +157,9 @@ func TestServerProvisionPlanPinsOrderedStepsAndExactBindings(t *testing.T) {
 		t.Fatalf("step count=%d, want 9", len(steps))
 	}
 	want := []string{provisionCreateStep, provisionWaitStep, provisionBootstrapStep, provisionBootstrapInspect, provisionInstallStep, provisionCreateUnitStep, provisionStartUnitStep, provisionInspectUnitStep, provisionReadinessStep}
+	versions := map[string]string{provisionInspectUnitStep: "2", provisionReadinessStep: "2"}
 	for i, step := range steps {
-		if step.StepID != want[i] || step.CapabilityVersion != "1" {
+		if step.StepID != want[i] || step.CapabilityVersion != cmp.Or(versions[step.StepID], "1") {
 			t.Fatalf("step %d = %#v", i, step)
 		}
 	}
@@ -507,6 +517,7 @@ func TestServerProvisionCreateReconciliationRequiresOneExactMatch(t *testing.T) 
 	}
 }
 
+// complexity-check:allow Keep the reviewed provision run intact; its unit and readiness replies only gained a runtime_id.
 func TestServerProvisionRunsDurablePlanAndProjectsReady(t *testing.T) {
 	f := newProvisionPlanFixture(t)
 	var request map[string]any
@@ -571,7 +582,7 @@ func TestServerProvisionRunsDurablePlanAndProjectsReady(t *testing.T) {
 	if err := f.execution.SetScript("execution.unit.start", fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: unitStart, ObservedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	unitInspect, _ := json.Marshal(map[string]any{"unit_ref": unit, "state": "running", "observed_at": observedAt})
+	unitInspect, _ := json.Marshal(map[string]any{"unit_ref": unit, "state": "running", "observed_at": observedAt, "runtime_id": startTestRuntimeID})
 	if err := f.execution.SetScript("execution.unit.inspect", fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: unitInspect, ObservedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
@@ -579,7 +590,7 @@ func TestServerProvisionRunsDurablePlanAndProjectsReady(t *testing.T) {
 	for _, check := range f.profile.RequiredChecks {
 		readinessChecks = append(readinessChecks, map[string]any{"check_id": check.CheckID, "check_version": check.CheckVersion, "result": "pass", "observed_at": observedAt})
 	}
-	readiness, _ := json.Marshal(map[string]any{"server_id": provisionTestServer, "environment_id": provisionTestEnv, "instance_ref": instance, "game_release_id": "paper-test-1", "observed_at": observedAt, "check_results": readinessChecks})
+	readiness, _ := json.Marshal(map[string]any{"server_id": provisionTestServer, "environment_id": provisionTestEnv, "instance_ref": instance, "game_release_id": "paper-test-1", "observed_at": observedAt, "runtime_id": startTestRuntimeID, "check_results": readinessChecks})
 	if err := f.game.SetScript("game.readiness.check", fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: readiness, ObservedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}

@@ -289,7 +289,8 @@ func addProvisionRestoreInputs(inputs map[string]provisionStepInput, plan provis
 	}}
 }
 
-// provisionPlanSteps encodes each step's input and pins its capability.
+// provisionPlanSteps encodes each step's input and pins its capability. The
+// steps that prove the started unit ready must report its runtime identity.
 func provisionPlanSteps(requirements []provisionRequirement, capabilities []adapter.Capability, inputs map[string]provisionStepInput) ([]store.OperationStep, error) {
 	steps := make([]store.OperationStep, len(requirements))
 	for i, requirement := range requirements {
@@ -301,6 +302,9 @@ func provisionPlanSteps(requirements []provisionRequirement, capabilities []adap
 		steps[i] = store.OperationStep{StepID: requirement.step, StepType: capabilities[i].Name, Status: protocolstate.StepPending,
 			AdapterID: requirement.adapterID, CapabilityName: capabilities[i].Name, CapabilityVersion: capabilities[i].Version,
 			Input: encoded, InputBindings: input.binding}
+	}
+	if err := provisionReadiness.checkCapabilities(steps); err != nil {
+		return nil, err
 	}
 	return steps, nil
 }

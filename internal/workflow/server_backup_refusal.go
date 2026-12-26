@@ -18,8 +18,11 @@ type backupRefusal struct {
 // HandlePreconditionFailure fails the backup, which releases the server
 // lock, only when stored evidence proves the step cannot run. Everything
 // else waits for an operator.
-func (w *ServerBackupWorkflow) HandlePreconditionFailure(_ context.Context, operation store.OperationRecord, step store.OperationStep, _ error) (Resolution, error) {
+func (w *ServerBackupWorkflow) HandlePreconditionFailure(_ context.Context, operation store.OperationRecord, step store.OperationStep, cause error) (Resolution, error) {
 	refusal, proven := backupStepRefusal(operation, step.StepID)
+	if step.StepID == backupStartRuntimeStep && startNeverIssued(step, cause) {
+		refusal, proven = blockedBackup(startWithoutRuntimeIdentity), true
+	}
 	if !proven {
 		return Resolution{State: ResolutionNeedsOperator}, nil
 	}

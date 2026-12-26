@@ -21,43 +21,80 @@ type startBoundReadiness struct {
 // the same allowance observationIsFreshForStep grants provider evidence.
 const readinessClockSkew = 30 * time.Second
 
-// startedRuntime is the start attempt a server.start readiness observation
-// must prove: the earliest time its evaluation may claim, and the runtime
-// incarnation the post-start unit inspection reported.
+// startedRuntime is the unit start a readiness observation must prove: the
+// earliest time its evaluation may claim, and the runtime incarnation the unit
+// inspection after the start reported.
 type startedRuntime struct {
 	notBefore time.Time
 	runtimeID string
 }
 
-// startReadinessAssertion builds the server.start readiness assertion and
-// requires its evidence to prove this start attempt: it must be evaluated no
-// earlier than the readiness step was dispatched, less the clock-skew
-// allowance, and name the runtime the unit inspection after the start
-// reported. The readiness step is first dispatched only after the final unit
-// start attempt succeeded, and observed_at is evaluation time, so a game
-// observation from an earlier start or another process cannot satisfy it.
+// startedReadiness names the steps of an operation type that prove a started
+// unit ready: the unit inspection after the start, and the readiness check.
+type startedReadiness struct {
+	operationType              string
+	inspectStep, readinessStep string
+	// dispatchedAt returns the recorded dispatch of the readiness step.
+	dispatchedAt func(store.OperationStep) *time.Time
+}
+
+// startReadiness keeps the first dispatch as the bound for a repeated check.
+var startReadiness = startedReadiness{operationType: "server.start", inspectStep: startVerifyRuntimeStep, readinessStep: startReadinessStep,
+	dispatchedAt: func(step store.OperationStep) *time.Time { return step.StartedAt }}
+
+// readinessDispatch returns the time no later than which the recorded
+// readiness evaluation was dispatched, or nil when none is recorded. A step
+// keeps the dispatch time of its first attempt, which is too early to bound a
+// repeated check, so a later attempt is bounded by the time its reply was
+// recorded instead. The caller subtracts readinessClockSkew and refuses nil.
+//
+// Known limit: a repeated check is refused when its reply is recorded more
+// than readinessClockSkew after the evaluation, even if the evaluation is
+// fresh. That holds for each check too: a check set that takes longer than
+// readinessClockSkew is refused because its first check is that much older than
+// the recorded reply. Both fail safely. Storing a dispatch time per attempt
+// would remove the limit.
+func readinessDispatch(step store.OperationStep) *time.Time {
+	if step.Attempt > 1 {
+		return step.CompletedAt
+	}
+	return step.StartedAt
+}
+
+// startReadinessAssertion builds the server.start readiness assertion.
 func (w *ServerStartWorkflow) startReadinessAssertion(operation store.OperationRecord, server store.LogicalServer) (json.RawMessage, error) {
-	assertion, err := BuildReadinessAssertion(w.schemas, operation, server, startReadinessStep, w.ttl)
+	return startReadiness.assertion(w.schemas, operation, server, w.ttl)
+}
+
+// assertion builds the readiness assertion and requires its evidence to prove
+// this unit start: it must be evaluated no earlier than the readiness step was
+// dispatched, less the clock-skew allowance, and name the runtime the unit
+// inspection after the start reported. The readiness step is first dispatched
+// only after the final unit start attempt and that inspection succeeded, and
+// observed_at is evaluation time, so a game observation from an earlier start
+// or another process cannot satisfy it.
+func (r startedReadiness) assertion(schemas schemaRuntime, operation store.OperationRecord, server store.LogicalServer, ttl time.Duration) (json.RawMessage, error) {
+	assertion, err := BuildReadinessAssertion(schemas, operation, server, r.readinessStep, ttl)
 	if err != nil {
 		return nil, err
 	}
-	start, err := startedRuntimeOf(operation)
+	start, err := r.startedRuntime(operation)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkReadinessFollowsStart(operationStep(operation, startReadinessStep).Output, start); err != nil {
+	if err := checkReadinessFollowsStart(operationStep(operation, r.readinessStep).Output, start); err != nil {
 		return nil, err
 	}
 	return assertion, nil
 }
 
-// startedRuntimeOf returns the start attempt recorded in operation.
-func startedRuntimeOf(operation store.OperationRecord) (startedRuntime, error) {
-	dispatchedAt := operationStep(operation, startReadinessStep).StartedAt
+// startedRuntime returns the unit start recorded in operation.
+func (r startedReadiness) startedRuntime(operation store.OperationRecord) (startedRuntime, error) {
+	dispatchedAt := r.dispatchedAt(operationStep(operation, r.readinessStep))
 	if dispatchedAt == nil || dispatchedAt.IsZero() {
 		return startedRuntime{}, errors.New("readiness step has no recorded dispatch time")
 	}
-	inspection, err := unitInspectStepOutput(operation, startVerifyRuntimeStep)
+	inspection, err := unitInspectStepOutput(operation, r.inspectStep)
 	if err != nil || inspection.RuntimeID == "" {
 		return startedRuntime{}, errors.New("unit inspection after start did not report a runtime_id")
 	}
