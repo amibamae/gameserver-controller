@@ -120,6 +120,9 @@ func checkRecoveryNeeded(operation store.OperationRecord) error {
 	if !bound {
 		return errors.New("game health observation does not name the exact server, instance and release")
 	}
+	if err := checkRecoverHealthEvidence(operation, health.Health); err != nil {
+		return err
+	}
 	switch health.Health {
 	case "unhealthy", "degraded":
 		return nil

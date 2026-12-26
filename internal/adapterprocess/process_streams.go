@@ -32,8 +32,8 @@ func closeStreamSession(streams *localStreamSession) {
 }
 
 // invokeStreamed reserves the control channel and the socket endpoint for the
-// same invocation. Its caller holds p.mu through stream completion.
-func (p *Process) invokeStreamed(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
+// same invocation. Process serializes calls through stream completion.
+func (p *child) invokeStreamed(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
 	if !p.streamReady {
 		return adapter.InvokeResponse{}, errors.New("stream transfers are not supported by this process transport")
 	}
@@ -53,7 +53,7 @@ func (p *Process) invokeStreamed(ctx context.Context, request adapter.InvokeRequ
 	return p.invokeWithStreamCall(callContext, request, call)
 }
 
-func (p *Process) invokeWithStreamCall(ctx context.Context, request adapter.InvokeRequest, call *localStreamCall) (adapter.InvokeResponse, error) {
+func (p *child) invokeWithStreamCall(ctx context.Context, request adapter.InvokeRequest, call *localStreamCall) (adapter.InvokeResponse, error) {
 	response, err := p.invokeRPC(ctx, request)
 	if err != nil {
 		_, _ = call.Finish(false)
@@ -268,4 +268,18 @@ func processStreamResultMatches(capability string, raw json.RawMessage, measured
 
 func matchesMeasuredStreamSize(measured []int64, size *int64) bool {
 	return len(measured) == 1 && size != nil && measured[0] == *size
+}
+
+// refuseUsedBy keeps the transfer IDs of an earlier session refused until
+// their original expiry, so that a relaunch cannot make one usable again.
+func (s *localStreamSession) refuseUsedBy(previous *localStreamSession) {
+	if s == nil || previous == nil {
+		return
+	}
+	previous.mu.Lock()
+	used := maps.Clone(previous.used)
+	previous.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.Copy(s.used, used)
 }
