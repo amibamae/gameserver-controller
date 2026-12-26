@@ -82,9 +82,9 @@ func (*ServerRestoreWorkflow) RetryInterruptedRead(_ store.OperationRecord, step
 // nothing has changed.
 //
 // This settles only a controller stop in the last attempt of a read. A restore
-// is still held when a crash ends that attempt, or when a precondition refuses
-// the restart: for example because the approval expired or the backup record
-// cannot be resolved.
+// is still held when a crash ends that attempt, or when a precondition then
+// refuses to continue, for example because the approval expired or the backup
+// record cannot be resolved.
 func (*ServerRestoreWorkflow) FailInterruptedLastRead() bool { return true }
 
 var _ InterruptedReadRetrier = (*ServerRestoreWorkflow)(nil)
