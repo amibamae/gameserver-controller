@@ -137,22 +137,6 @@ func requireSecondRecovery(t *testing.T, f *recoverFixture) {
 	}
 }
 
-// reopen closes the store and returns an engine of a new controller process
-// on the same file, after its startup recovery.
-func (f *recoverFixture) reopen(t *testing.T) *Engine {
-	t.Helper()
-	if err := f.store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	f.openStore(t, f.path)
-	f.workflow = f.newWorkflow(t, f.store)
-	engine := f.engine(t, f.store, f.workflow)
-	if _, err := engine.Recover(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	return engine
-}
-
 // TestServerRecoverRestartAfterRecordedRejection restarts the controller
 // after the rejection was recorded and before the operation failed. The
 // server is not ready in between, and the new controller finishes the
