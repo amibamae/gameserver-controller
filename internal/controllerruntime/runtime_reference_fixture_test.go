@@ -83,11 +83,13 @@ var referenceCapabilities = map[string][]referenceFixtureCapability{
 		{"execution.unit.start", "execution:systemd-unit-start", "", "1", true},
 		{"execution.unit.inspect", "execution:systemd-unit-inspect", "", "2", false},
 		{"execution.unit.graceful_stop", "execution:systemd-unit-graceful-stop", "", "1", true},
+		{"execution.unit.restart", "execution:systemd-unit-restart", "", "1", true},
 	},
 	referenceGame: {
 		{"game.install", "game:install", "", "1", true},
 		{"game.readiness.check", "game:readiness-check", "", "2", false},
 		{"game.save.request", "game:save-request", "", "1", true},
+		{"game.health.check", "game:health-check", "", "1", false},
 		{"game.data.describe", "game:data-describe", "", "1", false},
 		{"game.backup.prepare", "game:backup-prepare", "", "1", true},
 		{"game.backup.capture", "game:backup-capture", "", "1", true},
@@ -463,6 +465,7 @@ func (p *referenceProvider) execution(capability string, input referenceDocument
 	case "execution.unit.inspect":
 		result["state"] = unit.State
 		result["runtime_id"] = unit.runtimeID()
+		result["release_ref"], result["target"] = referenceRelease, p.gameTarget()
 		return result, nil
 	case "execution.unit.start":
 		if err := p.requireRestoredReplacement(); err != nil {
@@ -471,6 +474,8 @@ func (p *referenceProvider) execution(capability string, input referenceDocument
 		return p.changeUnit(unit, result, "stopped", "running")
 	case "execution.unit.graceful_stop":
 		return p.changeUnit(unit, result, "running", "stopped")
+	case "execution.unit.restart":
+		return p.restartUnit(unit, input, result)
 	default:
 		return nil, fmt.Errorf("unexpected execution capability %q", capability)
 	}
@@ -510,6 +515,8 @@ func (p *referenceProvider) game(capability string, input referenceDocument, now
 		return p.installReply(input, now)
 	case "game.readiness.check":
 		return p.gameReadiness(now)
+	case "game.health.check":
+		return p.gameHealth(input, now)
 	case "game.save.request":
 		return referenceDocument{"target": input["target"], "release_id": referenceRelease, "outcome": "confirmed", "observed_at": now, "saved_at": now}, nil
 	default:

@@ -100,6 +100,11 @@ func TestServerRecoverDispatchGuardRefusesBudgetSpentAfterAcceptance(t *testing.
 // server that opted out after acceptance and a spent budget.
 func TestServerRecoverBudgetGuardErrors(t *testing.T) {
 	f := newRecoverFixture(t)
+	planned, err := f.workflow.BuildPlan(context.Background(), f.operation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.operation.Steps = planned
 	step := store.OperationStep{StepID: recoverDrainStep}
 	if err := f.workflow.BeforeAdapterDispatch(context.Background(), f.operation, store.OperationStep{StepID: recoverSaveStep}); err != nil {
 		t.Fatalf("guard on a non-drain step = %v", err)
@@ -110,7 +115,7 @@ func TestServerRecoverBudgetGuardErrors(t *testing.T) {
 		t.Fatalf("nil workflow guard = %v", err)
 	}
 	claimEarlierRecovery(t, f, "earlier-a", time.Now().UTC())
-	err := f.workflow.BeforeAdapterDispatch(context.Background(), f.operation, step)
+	err = f.workflow.BeforeAdapterDispatch(context.Background(), f.operation, step)
 	if err == nil || err.Error() != "claim recovery attempt: recovery cooldown is active for this server" {
 		t.Fatalf("spent budget guard = %v", err)
 	}
