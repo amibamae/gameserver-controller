@@ -535,6 +535,9 @@ func (w *ServerRestoreWorkflow) CheckPreconditions(ctx context.Context, operatio
 	if err != nil {
 		return err
 	}
+	if err := checkRepeatedRestoreRead(step, check.server.LifecycleState); err != nil {
+		return err
+	}
 	if isRestoreReadback(step) {
 		return w.checkRestoreReadback(ctx, check)
 	}
@@ -1089,10 +1092,12 @@ func validateRestoreExecutionRef(schemas schemaRuntime, raw json.RawMessage, ada
 	return ok && ref.AdapterID == adapterID && ref.EnvironmentID == environmentID && ref.ResourceKind == "restore-execution"
 }
 
-// Reconcile can retry a read-only fetch. A restore write requires proof
-// from the exact execution it started before it can continue.
+// Reconcile can retry any read. A restore write requires proof from the exact
+// execution it started before it can continue. Nothing here proves what an
+// interrupted runtime start did, so that waits for an operator.
 func (w *ServerRestoreWorkflow) Reconcile(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (Resolution, error) {
-	if liveContext(ctx) && w != nil && operation.OperationType == "server.restore" && isRestoreReadback(step) {
+	_, read := restoreReadStep(step)
+	if read && liveContext(ctx) && w != nil && operation.OperationType == "server.restore" {
 		return Resolution{State: ResolutionSafeToRetry}, nil
 	}
 	return w.reconcileRestoreExecution(ctx, operation, step), nil

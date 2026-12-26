@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
 // These tests call ServerRestoreWorkflow.Reconcile directly on a restore call
@@ -317,5 +320,54 @@ func TestServerRestoreR3ReconcileNeedsOperator(t *testing.T) {
 				t.Fatalf("adapter calls = %d; want %d", len(reconcile.fixture.adapters.calls), test.wantCalls)
 			}
 		})
+	}
+}
+
+// TestServerRestoreR3ReconcileRepeatsOnlyReads pins which planned steps a
+// restarted controller repeats, and that this needs no adapter call.
+func TestServerRestoreR3ReconcileRepeatsOnlyReads(t *testing.T) {
+	fixture := newPlannedRestoreR3Fixture(t, restoreR3ReplaceStart)
+	ended, end := context.WithCancel(context.Background())
+	end()
+	otherOperation := fixture.operation
+	otherOperation.OperationType = "server.provision"
+	readback := store.OperationStep{StepID: restoreReadbackStepID(0), CapabilityName: "storage.object.get"}
+	for _, step := range append(slices.Clone(fixture.operation.Steps), readback) {
+		read := step.StepID != restoreApplyStep && step.StepID != restoreStartStep
+		if got := fixture.workflow.RetryInterruptedRead(fixture.operation, step); got != read {
+			t.Errorf("RetryInterruptedRead %s = %t, want %t", step.StepID, got, read)
+		}
+		otherCall := step
+		otherCall.CapabilityName = "game.restore"
+		if fixture.workflow.RetryInterruptedRead(fixture.operation, otherCall) {
+			t.Errorf("RetryInterruptedRead %s calling game.restore = true", step.StepID)
+		}
+		repeated := ResolutionNeedsOperator
+		if read {
+			repeated = ResolutionSafeToRetry
+		}
+		for _, tc := range []struct {
+			name      string
+			ctx       context.Context
+			operation store.OperationRecord
+			step      store.OperationStep
+			want      ResolutionState
+		}{
+			{"planned step", context.Background(), fixture.operation, step, repeated},
+			{"ended run", ended, fixture.operation, step, ResolutionNeedsOperator},
+			{"another operation type", context.Background(), otherOperation, step, ResolutionNeedsOperator},
+			{"another capability", context.Background(), fixture.operation, otherCall, ResolutionNeedsOperator},
+		} {
+			resolution, err := fixture.workflow.Reconcile(tc.ctx, tc.operation, tc.step)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(resolution, Resolution{State: tc.want}) {
+				t.Errorf("%s of %s = %+v, want %s", tc.name, step.StepID, resolution, tc.want)
+			}
+		}
+	}
+	if calls := len(fixture.adapters.calls); calls != 0 {
+		t.Errorf("reconciliation called an adapter %d times", calls)
 	}
 }

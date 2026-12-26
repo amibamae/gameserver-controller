@@ -1,0 +1,434 @@
+package workflow
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/fakeadapter"
+	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/store"
+)
+
+// These tests stop the controller in the middle of one restore step and start
+// it again on the same files, with a new store, engine and staging broker.
+
+const (
+	interruptedRestoreID = "restore-e2e"
+	generationBefore     = "generation-before"
+	generationRestored   = "restore-" + interruptedRestoreID
+)
+
+// restoreWorld answers every restore call from what the restore has done so
+// far. It outlives the controller, so it answers a repeated call too.
+type restoreWorld struct {
+	adapterRuntime
+	fixture *restorePlanTestFixture
+	storage *stagedRestoreStorage
+	unit    string
+	calls   []string
+}
+
+func (w *restoreWorld) Invoke(ctx context.Context, adapterID string, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
+	name := request.Params.Capability
+	fakes := map[string]*fakeadapter.Scripted{"hosting.fake": w.fixture.hosting, "execution.fake": w.fixture.execution,
+		"game.paper": w.fixture.gameScript, "storage.fake": w.storage.Scripted}
+	now := time.Now().UTC()
+	output, err := json.Marshal(w.reply(name, decodeObject(request.Params.Input), now.Format(time.RFC3339Nano)))
+	if err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	if err := fakes[adapterID].SetScript(name, fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: output, ObservedAt: now}); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
+	response, err := w.adapterRuntime.Invoke(ctx, adapterID, request)
+	if err != nil {
+		return response, err
+	}
+	w.calls = append(w.calls, name)
+	if name == "execution.unit.start" {
+		w.unit = "running"
+	}
+	return response, nil
+}
+
+func (w *restoreWorld) reply(capability string, input map[string]any, now string) map[string]any {
+	switch capability {
+	case "hosting.instance.inspect":
+		return map[string]any{"instance_ref": input["instance_ref"], "state": "active", "observed_at": now}
+	case "game.compatibility.check":
+		return decodeObject(w.fixture.compatibilityOutput)
+	case "storage.object.get":
+		return map[string]any{"object_ref": input["object_ref"], "bytes_sent": len(w.storage.data), "transfer_state": "complete",
+			"computed_checksum": input["expected_checksum"], "observed_at": now}
+	case "execution.unit.inspect":
+		return map[string]any{"unit_ref": input["unit_ref"], "state": w.unit, "observed_at": now}
+	case "execution.unit.start":
+		return map[string]any{"unit_ref": input["unit_ref"], "outcome": "completed", "state": "running", "observed_at": now}
+	case "game.readiness.check":
+		return w.readiness(now)
+	default: // game.restore and game.restore.inspect
+		return map[string]any{"backup_id": "backup-1", "environment_id": startTestEnvID, "source_data_generation_id": "generation-source",
+			"target": input["target"], "target_data_generation_id": input["target_data_generation_id"], "outcome": "restored", "observed_at": now,
+			"restore_execution_ref": json.RawMessage(`{"adapter_id":"game.paper","environment_id":"staging","resource_kind":"restore-execution","external_id":"restore-1"}`),
+			"validation_checks":     []any{map[string]any{"check_id": "world.loaded", "result": "pass", "observed_at": now}}}
+	}
+}
+
+func (w *restoreWorld) readiness(now string) map[string]any {
+	checks := []any{}
+	for _, check := range w.fixture.profile.RequiredReadinessChecks {
+		checks = append(checks, map[string]any{"check_id": check.CheckID, "check_version": check.CheckVersion, "result": "pass", "observed_at": now})
+	}
+	return map[string]any{"server_id": startTestServerID, "environment_id": startTestEnvID, "instance_ref": json.RawMessage(startTestInstance),
+		"game_release_id": w.fixture.profile.GameReleaseID, "observed_at": now, "check_results": checks}
+}
+
+// interruptedRestore is an accepted restore over the known data of a stopped
+// server.
+type interruptedRestore struct {
+	*restorePlanTestFixture
+	engine  *Engine
+	world   *restoreWorld
+	replies *startedRuntimeReplies
+}
+
+func newInterruptedRestore(t *testing.T, start bool) *interruptedRestore {
+	t.Helper()
+	f := &interruptedRestore{restorePlanTestFixture: newRestorePlanTestFixture(t)}
+	operation, plan := f.defaultPlan(t)
+	f.verifyBackupStream(t, operation, plan)
+	seedKnownGeneration(t, f.operationStore, f.version, generationBefore)
+	f.world = &restoreWorld{adapterRuntime: f.registry, fixture: f.restorePlanTestFixture, storage: registerStagedRestoreStorage(t, f.restorePlanTestFixture), unit: "stopped"}
+	configured, err := f.workflow.WithStagedReadbacks(brokerR3New(t, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	configured.backups = stagedRestoreBackupResolver{configured.backups}
+	f.workflow = configured
+	_, f.engine = f.acceptRestore(t, fmt.Sprintf(`{"backup_id":"backup-1","replace_existing_data":true,"approval_id":"approval-1","start_after_restore":%t}`, start))
+	f.engine.adapters = f.world
+	f.replies = newStartingRun(f.operationStore, f.engine, interruptedRestoreID).replies
+	return f
+}
+
+func (f *interruptedRestore) record(t *testing.T) store.OperationRecord {
+	t.Helper()
+	current, err := f.operationStore.GetOperation(interruptedRestoreID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return current.Record
+}
+
+// crash runs the restore until the controller dies in step, before the adapter
+// acts or, when acted is set, after it.
+func (f *interruptedRestore) crash(t *testing.T, step string, acted bool) {
+	t.Helper()
+	f.replies.crashAt, f.replies.acted = step, acted
+	run := startingRun{store: f.operationStore, engine: f.engine, id: interruptedRestoreID, replies: f.replies}
+	if !run.crashes(t) {
+		t.Fatalf("the restore finished without reaching %s", step)
+	}
+}
+
+// restart opens the same database and staging directory in a new controller.
+func (f *interruptedRestore) restart(t *testing.T) {
+	t.Helper()
+	readback := operationStep(f.record(t), restoreReadbackStepID(0))
+	restartRestoreStaging(t, f.restorePlanTestFixture, f.workflow.readbacks, readback, false)
+	f.engine = stagedRestoreEngine(t, f.restorePlanTestFixture)
+	f.replies.operations = f.operationStore
+	f.engine.adapters = f.replies
+	if _, err := f.engine.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *interruptedRestore) run(t *testing.T) store.OperationRecord {
+	t.Helper()
+	finished, err := f.engine.Run(t.Context(), interruptedRestoreID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return finished.Record
+}
+
+// state is what the store holds about the restore, one of its steps, and the
+// server.
+func (f *interruptedRestore) state(t *testing.T, stepID string) stoppedState {
+	t.Helper()
+	operation, server := f.record(t), restoreTestLogicalServer(t, f.restorePlanTestFixture)
+	step := operationStep(operation, stepID)
+	lock, err := f.operationStore.GetResourceLock(store.LogicalServerLockScope(startTestEnvID, startTestServerID))
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	return stoppedState{operation.Status, step.Status, step.Attempt, server.LifecycleState, server.DataGenerationStatus, lock.OperationID}
+}
+
+func (f *interruptedRestore) check(t *testing.T, stepID string, want stoppedState) {
+	t.Helper()
+	if got := f.state(t, stepID); got != want {
+		t.Fatalf("restore after an interruption in %s:\n got %+v\nwant %+v\nerror %s", stepID, got, want, f.record(t).Error)
+	}
+}
+
+// sent counts the calls of a capability that its adapter answered.
+func (f *interruptedRestore) sent(capability string) int {
+	count := 0
+	for _, call := range f.world.calls {
+		if call == capability {
+			count++
+		}
+	}
+	return count
+}
+
+// checkRestored requires a finished restore in which only the interrupted step
+// ran twice, on one restore write and, when it was asked for, one unit start.
+func (f *interruptedRestore) checkRestored(t *testing.T, plan restoreReadPlan, stepID string) {
+	t.Helper()
+	f.check(t, stepID, stoppedState{protocolstate.OperationSucceeded, protocolstate.StepSucceeded, 2, plan.server, "known", ""})
+	finished := f.record(t)
+	for _, step := range finished.Steps {
+		if step.StepID != stepID && step.Attempt != 1 {
+			t.Errorf("%s ran %d times; only %s was interrupted", step.StepID, step.Attempt, stepID)
+		}
+	}
+	if server := restoreTestLogicalServer(t, f.restorePlanTestFixture); server.DataGenerationID != generationRestored {
+		t.Errorf("data generation = %s, want %s", server.DataGenerationID, generationRestored)
+	}
+	starts := 0
+	if plan.start {
+		starts = 1
+		f.checkProvenRuntime(t, finished)
+	}
+	f.checkSent(t, 1, starts)
+}
+
+func (f *interruptedRestore) checkSent(t *testing.T, writes, starts int) {
+	t.Helper()
+	if got, want := [2]int{f.sent("game.restore"), f.sent("execution.unit.start")}, [2]int{writes, starts}; got != want {
+		t.Errorf("restore writes and unit starts = %v, want %v", got, want)
+	}
+}
+
+// checkProvenRuntime requires the recorded inspection and readiness evidence to
+// name the runtime that is running now.
+func (f *interruptedRestore) checkProvenRuntime(t *testing.T, finished store.OperationRecord) {
+	t.Helper()
+	running := f.replies.runtime(f.replies.starts)
+	for _, step := range []string{restoreVerifyRuntimeStep, restoreReadinessStep} {
+		if named := stepFieldString(operationStep(finished, step).Output, "runtime_id"); named != running {
+			t.Errorf("%s names runtime %q, want %q", step, named, running)
+		}
+	}
+}
+
+// restoreReadCase is a read, the server in which it runs, and the server that a
+// failure of the read leaves behind.
+type restoreReadCase struct {
+	step         string
+	during, down protocolstate.ServerState
+	status       string // of the data, during the read and after its failure
+	generation   string // after its failure
+}
+
+// left is the state after an interruption of the read: it is still running, and
+// the restore still has the server.
+func (r restoreReadCase) left(attempt int) stoppedState {
+	return stoppedState{protocolstate.OperationRunning, protocolstate.StepRunning, attempt, r.during, r.status, interruptedRestoreID}
+}
+
+// failed is the state after the read failed, which releases the server.
+func (r restoreReadCase) failed(attempt int) stoppedState {
+	return stoppedState{protocolstate.OperationFailed, protocolstate.StepFailed, attempt, r.down, r.status, ""}
+}
+
+// restoreReadsOfEveryPlan are the reads before the runtime could start. The
+// data is unknown from the write until the restore is proven.
+var restoreReadsOfEveryPlan = []restoreReadCase{
+	{restoreInspectInstanceStep, protocolstate.ServerStopped, protocolstate.ServerStopped, "known", generationBefore},
+	{restoreCompatibilityStep, protocolstate.ServerStopped, protocolstate.ServerStopped, "known", generationBefore},
+	{restoreReadbackStepID(0), protocolstate.ServerStopped, protocolstate.ServerStopped, "known", generationBefore},
+	{restoreInspectRuntimeStep, protocolstate.ServerStopped, protocolstate.ServerStopped, "known", generationBefore},
+	{restoreInspectStep, protocolstate.ServerRestoring, protocolstate.ServerFailed, "unknown", ""},
+}
+
+type restoreReadPlan struct {
+	name   string
+	start  bool
+	reads  []restoreReadCase
+	server protocolstate.ServerState
+}
+
+var restoreReadPlans = []restoreReadPlan{
+	{"starting", true, append(slices.Clone(restoreReadsOfEveryPlan),
+		restoreReadCase{restoreVerifyRuntimeStep, protocolstate.ServerStarting, protocolstate.ServerFailed, "unknown", generationRestored},
+		restoreReadCase{restoreReadinessStep, protocolstate.ServerValidating, protocolstate.ServerFailed, "unknown", generationRestored}), protocolstate.ServerReady},
+	{"stopped", false, restoreReadsOfEveryPlan, protocolstate.ServerStopped},
+}
+
+// eachRestoreRead runs check for every read of both restore plans.
+func eachRestoreRead(t *testing.T, check func(*testing.T, restoreReadPlan, restoreReadCase)) {
+	t.Helper()
+	for _, plan := range restoreReadPlans {
+		for _, read := range plan.reads {
+			t.Run(plan.name+"/"+read.step, func(t *testing.T) { check(t, plan, read) })
+		}
+	}
+}
+
+// TestRestoreContinuesAfterACrashInARead pins that a crash during a read
+// neither holds the restore nor repeats anything but that read.
+func TestRestoreContinuesAfterACrashInARead(t *testing.T) {
+	for name, acted := range map[string]bool{"before the call": false, "after the call": true} {
+		eachRestoreRead(t, func(t *testing.T, plan restoreReadPlan, read restoreReadCase) {
+			t.Run(name, func(t *testing.T) {
+				f := newInterruptedRestore(t, plan.start)
+				f.crash(t, read.step, acted)
+				f.check(t, read.step, read.left(1))
+				f.restart(t)
+				f.run(t)
+				f.checkRestored(t, plan, read.step)
+			})
+		})
+	}
+}
+
+// restoreChangeCase is a call that changes the world or the runtime, and the
+// server while its outcome is unknown.
+type restoreChangeCase struct {
+	step, capability string
+	during           protocolstate.ServerState
+	generation       string
+}
+
+var restoreChanges = []restoreChangeCase{
+	{restoreApplyStep, "game.restore", protocolstate.ServerRestoring, ""},
+	{restoreStartStep, "execution.unit.start", protocolstate.ServerStarting, generationRestored},
+}
+
+// TestRestoreHoldsAfterACrashInAWriteOrStart pins that a crash in a changing
+// call still waits for an operator and is never sent again.
+func TestRestoreHoldsAfterACrashInAWriteOrStart(t *testing.T) {
+	for _, change := range restoreChanges {
+		for name, acted := range map[string]bool{"before the call": false, "after the call": true} {
+			t.Run(change.step+"/"+name, func(t *testing.T) {
+				f := newInterruptedRestore(t, true)
+				f.crash(t, change.step, acted)
+				f.restart(t)
+				f.run(t)
+				f.checkChangeHeld(t, change, acted)
+			})
+		}
+	}
+}
+
+func (f *interruptedRestore) checkChangeHeld(t *testing.T, change restoreChangeCase, acted bool) {
+	t.Helper()
+	f.check(t, change.step, stoppedState{protocolstate.OperationNeedsOperator, protocolstate.StepOutcomeUnknown, 1, change.during, "unknown", interruptedRestoreID})
+	if code := errorCode(f.record(t).Error); code != "core.reconciliation.operator_required" {
+		t.Errorf("hold code = %s", code)
+	}
+	if server := restoreTestLogicalServer(t, f.restorePlanTestFixture); server.DataGenerationID != change.generation {
+		t.Errorf("data generation = %q, want %q", server.DataGenerationID, change.generation)
+	}
+	sent := 0
+	if acted {
+		sent = 1
+	}
+	if got := f.sent(change.capability); got != sent {
+		t.Errorf("%s reached its adapter %d times, want %d", change.capability, got, sent)
+	}
+}
+
+// TestRestoreInspectsAUnitThatRestartedDuringTheCrash pins that the repeated
+// inspection, and not the first one, names the runtime to prove ready.
+func TestRestoreInspectsAUnitThatRestartedDuringTheCrash(t *testing.T) {
+	f := newInterruptedRestore(t, true)
+	f.replies.restarted = true
+	f.crash(t, restoreVerifyRuntimeStep, true)
+	f.restart(t)
+	f.run(t)
+	f.checkRestored(t, restoreReadPlans[0], restoreVerifyRuntimeStep)
+	if f.replies.starts != 2 {
+		t.Errorf("the unit has started %d times, want its restart to count", f.replies.starts)
+	}
+}
+
+// TestRepeatedRestoreReadinessProvesTheInspectedRuntime pins that a repeated
+// check still needs fresh evidence of the runtime that was inspected. A unit
+// that restarted during the crash is not that runtime.
+func TestRepeatedRestoreReadinessProvesTheInspectedRuntime(t *testing.T) {
+	for name, change := range map[string]func(*startedRuntimeReplies){
+		"unit restarted during the crash": func(r *startedRuntimeReplies) { r.starts++ },
+		"reply names an older runtime":    func(r *startedRuntimeReplies) { r.previous = true },
+		"reply names no runtime":          func(r *startedRuntimeReplies) { r.unnamed = true },
+		"reply is an old observation":     func(r *startedRuntimeReplies) { r.age = 35 * time.Second },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newInterruptedRestore(t, true)
+			f.crash(t, restoreReadinessStep, false)
+			change(f.replies)
+			f.restart(t)
+			f.run(t)
+			f.check(t, restoreReadinessStep, stoppedState{protocolstate.OperationFailed, protocolstate.StepSucceeded, 2, protocolstate.ServerFailed, "unknown", ""})
+			if code := errorCode(f.record(t).Error); code != "core.workflow.postcondition_unmet" {
+				t.Errorf("failure code = %s", code)
+			}
+		})
+	}
+}
+
+// TestRepeatedRestoreReadRequiresItsLifecycleState pins the server in which each
+// read may be repeated. A read after the write accepts one state. The operation
+// does not record whether a server was stopped or failed before the write, so
+// the reads there accept both, and nothing that a restore moves the server to.
+func TestRepeatedRestoreReadRequiresItsLifecycleState(t *testing.T) {
+	stoppedOrFailed := []protocolstate.ServerState{protocolstate.ServerStopped, protocolstate.ServerFailed}
+	const beforeWrite = "a repeated read before the restore write requires a server that is still stopped or failed"
+	states := []protocolstate.ServerState{protocolstate.ServerReady, protocolstate.ServerDegraded, protocolstate.ServerStopped, protocolstate.ServerRestoring,
+		protocolstate.ServerStarting, protocolstate.ServerValidating, protocolstate.ServerFailed}
+	for _, tc := range []struct {
+		step, refusal string
+		accepts       []protocolstate.ServerState
+	}{
+		{restoreInspectInstanceStep, beforeWrite, stoppedOrFailed},
+		{restoreCompatibilityStep, beforeWrite, stoppedOrFailed},
+		{restoreInspectRuntimeStep, beforeWrite, stoppedOrFailed},
+		{restoreInspectStep, `repeated restore step "inspect-restore" requires the server to be restoring`, []protocolstate.ServerState{protocolstate.ServerRestoring}},
+		{restoreVerifyRuntimeStep, `repeated restore step "verify-runtime" requires the server to be starting`, []protocolstate.ServerState{protocolstate.ServerStarting}},
+		{restoreReadinessStep, `repeated restore step "check-readiness" requires the server to be validating`, []protocolstate.ServerState{protocolstate.ServerValidating}},
+	} {
+		for _, attempt := range []int{1, 2} {
+			f := newPlannedRestoreR3Fixture(t, restoreR3ReplaceStart)
+			restoreR3CompleteThrough(t, f, tc.step)
+			f.step(tc.step).Attempt, f.step(tc.step).Status = attempt, protocolstate.StepOutcomeUnknown
+			for _, state := range states {
+				f.server().LifecycleState = state
+				want := tc.refusal
+				if slices.Contains(tc.accepts, state) {
+					want = ""
+				}
+				if got := restoreR3ErrText(restoreR3Check(f, tc.step)); got != want {
+					t.Errorf("%s after %d attempts while %s = %q, want %q", tc.step, attempt, state, got, want)
+				}
+			}
+		}
+	}
+	// A first readback also accepts a restoring server.
+	readback := store.OperationStep{StepID: restoreReadbackStepID(0), CapabilityName: "storage.object.get"}
+	for attempt, want := range []string{"", beforeWrite} {
+		readback.Attempt = attempt
+		if got := restoreR3ErrText(checkRepeatedRestoreRead(readback, protocolstate.ServerRestoring)); got != want {
+			t.Errorf("readback after %d attempts while restoring = %q, want %q", attempt, got, want)
+		}
+	}
+}
