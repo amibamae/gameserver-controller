@@ -9,6 +9,10 @@ func (w *ServerStopWorkflow) RetryInterruptedRead(operation store.OperationRecor
 	return operation.OperationType == "server.stop" && stopStepOnlyInspects(step.StepID)
 }
 
+// FailInterruptedLastRead is true because a held stop cannot be resumed and
+// keeps its server locked, while a failed one releases it.
+func (w *ServerStopWorkflow) FailInterruptedLastRead() bool { return true }
+
 // stopStepOnlyInspects reports whether stepID only observes the instance or
 // the unit, so repeating it changes nothing.
 func stopStepOnlyInspects(stepID string) bool {

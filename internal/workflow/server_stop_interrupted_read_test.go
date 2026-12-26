@@ -58,17 +58,11 @@ func cutShortStop(t *testing.T, f serverStopFixture, capability string, crash bo
 	want := context.Canceled
 	if crash {
 		want = errSimulatedCrash
+	} else if attempts == 1 {
+		want = nil // The stop fails, which ends the run normally.
 	}
 	if _, err := engine.Run(ctx, f.operation.Record.OperationID); !errors.Is(err, want) {
 		t.Fatalf("interrupted run error = %v, want %v", err, want)
-	}
-}
-
-func requireStopServerState(t *testing.T, f serverStopFixture, want protocolstate.ServerState) {
-	t.Helper()
-	server, err := f.base.store.GetLogicalServer(startTestEnvID, startTestServerID)
-	if err != nil || server.Record.LifecycleState != want {
-		t.Fatalf("server state = %s, %v; want %s", server.Record.LifecycleState, err, want)
 	}
 }
 
@@ -84,6 +78,84 @@ func countStopCalls(f serverStopFixture, capability string) int {
 	return count
 }
 
+// requireStopCalls checks how often the stop asked for a save and a stop.
+func requireStopCalls(t *testing.T, f serverStopFixture, want int) {
+	t.Helper()
+	for _, capability := range []string{"game.save.request", "execution.unit.graceful_stop"} {
+		if got := countStopCalls(f, capability); got != want {
+			t.Errorf("%s calls = %d, want %d", capability, got, want)
+		}
+	}
+}
+
+// requireStopLock checks whether the stop still holds its server's lock.
+func requireStopLock(t *testing.T, f serverStopFixture, held bool) {
+	t.Helper()
+	lock, err := f.base.store.GetResourceLock(store.LogicalServerLockScope(startTestEnvID, startTestServerID))
+	if !held {
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("server lock = %q, %v; want none", lock.OperationID, err)
+		}
+		return
+	}
+	if err != nil || lock.OperationID != f.operation.Record.OperationID {
+		t.Fatalf("server lock = %q, %v; want the stop's", lock.OperationID, err)
+	}
+}
+
+// requireInterruptedInspection checks that the first attempt of stepID is
+// still running, as a crash leaves it.
+func requireInterruptedInspection(t *testing.T, f serverStopFixture, stepID string) {
+	t.Helper()
+	stored, err := f.base.store.GetOperation(f.operation.Record.OperationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if step := operationStep(stored.Record, stepID); step.Status != protocolstate.StepRunning || step.Attempt != 1 {
+		t.Fatalf("interrupted %s = %s/%d, want running/1", stepID, step.Status, step.Attempt)
+	}
+}
+
+// requireRepeatedOnce runs the stop to its end and checks that only stepID
+// needed a second attempt.
+func requireRepeatedOnce(t *testing.T, f serverStopFixture, stepID string) {
+	t.Helper()
+	done, err := stopTestEngine(t, f, f.base.store, 3).Run(context.Background(), f.operation.Record.OperationID)
+	if err != nil || done.Record.Status != protocolstate.OperationSucceeded {
+		t.Fatalf("next run = %s, %v, %s; want succeeded", done.Record.Status, err, done.Record.Error)
+	}
+	for _, step := range done.Record.Steps {
+		want := 1
+		if step.StepID == stepID {
+			want = 2
+		}
+		if step.Attempt != want {
+			t.Errorf("%s attempt = %d, want %d", step.StepID, step.Attempt, want)
+		}
+	}
+	requireStopCalls(t, f, 1)
+	requireStopServerState(t, f, protocolstate.ServerStopped)
+}
+
+// requireStopFailure runs the stop again and checks that it fails with message
+// before the save, and releases a server it could not confirm as healthy.
+func requireStopFailure(t *testing.T, f serverStopFixture, message string) {
+	t.Helper()
+	done, err := stopTestEngine(t, f, f.base.store, 3).Run(context.Background(), f.operation.Record.OperationID)
+	if err != nil || done.Record.Status != protocolstate.OperationFailed {
+		t.Fatalf("next run = %s, %v; want failed", done.Record.Status, err)
+	}
+	var failure struct {
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(done.Record.Error, &failure); err != nil || failure.Message != message {
+		t.Errorf("failure message = %q, %v; want %q", failure.Message, err, message)
+	}
+	requireStopCalls(t, f, 0)
+	requireStopLock(t, f, false)
+	requireStopServerState(t, f, protocolstate.ServerDegraded)
+}
+
 // TestServerStopRepeatsAnInspectionCutShort ends the controller during each
 // inspection, by a crash and by a normal stop. The server stays ready, and the
 // next controller repeats only that inspection, then saves and stops once.
@@ -93,36 +165,48 @@ func TestServerStopRepeatsAnInspectionCutShort(t *testing.T) {
 			t.Run(read.step+"/"+name, func(t *testing.T) {
 				f := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
 				cutShortStop(t, f, read.capability, crash, 3)
-				stored, err := f.base.store.GetOperation(f.operation.Record.OperationID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if step := operationStep(stored.Record, read.step); step.Status != protocolstate.StepRunning || step.Attempt != 1 {
-					t.Fatalf("interrupted %s = %s/%d, want running/1", read.step, step.Status, step.Attempt)
-				}
+				requireInterruptedInspection(t, f, read.step)
 				requireStopServerState(t, f, protocolstate.ServerReady)
-
-				done, err := stopTestEngine(t, f, f.base.store, 3).Run(context.Background(), f.operation.Record.OperationID)
-				if err != nil || done.Record.Status != protocolstate.OperationSucceeded {
-					t.Fatalf("next run = %s, %v, %s; want succeeded", done.Record.Status, err, done.Record.Error)
-				}
-				for _, step := range done.Record.Steps {
-					want := 1
-					if step.StepID == read.step {
-						want = 2
-					}
-					if step.Attempt != want {
-						t.Errorf("%s attempt = %d, want %d", step.StepID, step.Attempt, want)
-					}
-				}
-				for _, capability := range []string{"game.save.request", "execution.unit.graceful_stop"} {
-					if got := countStopCalls(f, capability); got != 1 {
-						t.Errorf("%s calls = %d, want 1", capability, got)
-					}
-				}
-				requireStopServerState(t, f, protocolstate.ServerStopped)
+				requireRepeatedOnce(t, f, read.step)
 			})
 		}
+	}
+}
+
+// TestServerStopRepeatsAnInspectionWithoutAnAnswer gets an unknown outcome for
+// the unit inspection, which is repeated like one that was cut short.
+func TestServerStopRepeatsAnInspectionWithoutAnAnswer(t *testing.T) {
+	f := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
+	now := time.Now().UTC()
+	running := json.RawMessage(`{"unit_ref":` + startTestUnit + `,"state":"running","observed_at":"` + now.Format(time.RFC3339Nano) + `"}`)
+	if err := f.base.execution.SetScript("execution.unit.inspect",
+		fakeadapter.Reply{Outcome: adapter.OutcomeUnknown, Output: running, ObservedAt: now},
+		fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: running, ObservedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	requireRepeatedOnce(t, f, stopInspectUnitStep)
+}
+
+// TestServerStopRepeatedInspectionRefusedBehindAProxy puts the server behind a
+// proxy while the controller is down. The inspection is refused for good, so
+// the stop fails and releases the server instead of waiting for an operator.
+func TestServerStopRepeatedInspectionRefusedBehindAProxy(t *testing.T) {
+	for _, read := range stopInspections {
+		t.Run(read.step, func(t *testing.T) {
+			f := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
+			cutShortStop(t, f, read.capability, true, 3)
+			before := countStopCalls(f, read.capability)
+			routed := ServerStopProfile{GameReleaseID: startTestRelease, UnitRef: json.RawMessage(startTestUnit), ProxyRouted: true}
+			workflow, err := NewServerStopWorkflow(f.base.store, f.base.registry, f.base.schemas, &staticStopProfileResolver{profile: routed})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.workflow = workflow
+			requireStopFailure(t, f, "The server is now behind a proxy whose drain is not integrated; no game save or stop call was issued.")
+			if got := countStopCalls(f, read.capability); got != before {
+				t.Errorf("%s calls = %d, want no more than the first %d", read.capability, got, before)
+			}
+		})
 	}
 }
 
@@ -143,30 +227,36 @@ func TestServerStopRepeatedInspectionUsesTheNewAnswer(t *testing.T) {
 			if err := fake.SetScript(read.capability, fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: json.RawMessage(output), ObservedAt: time.Now().UTC()}); err != nil {
 				t.Fatal(err)
 			}
-			done, err := stopTestEngine(t, f, f.base.store, 3).Run(context.Background(), f.operation.Record.OperationID)
-			if err != nil || done.Record.Status != protocolstate.OperationFailed {
-				t.Fatalf("next run = %s, %v; want failed", done.Record.Status, err)
-			}
-			var failure struct {
-				Message string `json:"message"`
-			}
-			if err := json.Unmarshal(done.Record.Error, &failure); err != nil || failure.Message != message {
-				t.Errorf("failure message = %q, %v; want %q", failure.Message, err, message)
-			}
-			for _, capability := range []string{"game.save.request", "execution.unit.graceful_stop"} {
-				if got := countStopCalls(f, capability); got != 0 {
-					t.Errorf("%s calls = %d, want 0", capability, got)
-				}
-			}
+			requireStopFailure(t, f, message)
 		})
 	}
 }
 
-// TestServerStopInspectionStopsAtTheAttemptLimit cuts the only allowed attempt
-// short. The stop waits for an operator with the server still ready.
+// TestServerStopFailsAnInspectionCutShortOnItsLastAttempt stops the controller
+// normally during the only allowed attempt. The stop fails and releases the
+// server, because a held stop cannot be resumed.
+func TestServerStopFailsAnInspectionCutShortOnItsLastAttempt(t *testing.T) {
+	for _, read := range stopInspections {
+		t.Run(read.step, func(t *testing.T) {
+			f := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
+			cutShortStop(t, f, read.capability, false, 1)
+			stored, err := f.base.store.GetOperation(f.operation.Record.OperationID)
+			if err != nil || stored.Record.Status != protocolstate.OperationFailed {
+				t.Fatalf("interrupted stop = %s, %v; want failed", stored.Record.Status, err)
+			}
+			requireStopCalls(t, f, 0)
+			requireStopLock(t, f, false)
+			requireStopServerState(t, f, protocolstate.ServerDegraded)
+		})
+	}
+}
+
+// TestServerStopInspectionStopsAtTheAttemptLimit crashes the controller during
+// the only allowed attempt. The stop waits for an operator with the server
+// still ready and locked.
 func TestServerStopInspectionStopsAtTheAttemptLimit(t *testing.T) {
 	f := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
-	cutShortStop(t, f, "hosting.instance.inspect", false, 1)
+	cutShortStop(t, f, "hosting.instance.inspect", true, 1)
 	before := countStopCalls(f, "hosting.instance.inspect")
 	held, err := stopTestEngine(t, f, f.base.store, 1).Run(context.Background(), f.operation.Record.OperationID)
 	if err != nil || held.Record.Status != protocolstate.OperationNeedsOperator {
@@ -181,6 +271,7 @@ func TestServerStopInspectionStopsAtTheAttemptLimit(t *testing.T) {
 	if got := countStopCalls(f, "hosting.instance.inspect"); got != before {
 		t.Errorf("inspections after the limit = %d, want none after the first %d", got, before)
 	}
+	requireStopLock(t, f, true)
 	requireStopServerState(t, f, protocolstate.ServerReady)
 }
 
