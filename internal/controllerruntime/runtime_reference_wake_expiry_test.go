@@ -35,20 +35,44 @@ func TestReferenceControllerRestartsWithExpiredWakeStaging(t *testing.T) {
 	pending := c.stopAfterWakeReadback(t, request)
 	c.expireWakeStaging(t)
 
-	c.controller = c.start(t)
-	failed := waitReferenceOperationState(t, c.ctx, c.controller, pending.OperationID, protocolstate.OperationFailed)
-	assertReferenceUpgradeIdentity(t, pending, failed)
-	prior, replay, err := acceptKeyedReferenceOperation(t, c.ctx, c.controller, request)
-	if err != nil || !replay || prior.Record.OperationID != failed.OperationID || !bytes.Equal(prior.Record.Error, failed.Error) {
-		t.Fatalf("expired wake replay = %q, replay %t, error %v", prior.Record.OperationID, replay, err)
+	failed := c.restartExpiredWake(t, request, pending)
+	c.requireNewCalls(t, map[string]int{"hosting.instance.create": 0, "hosting.instance.find_by_resource_key": 0})
+	if _, err := c.controller.Store.GetCapacityReservation(failed.OperationID); !errors.Is(err, store.ErrCapacityNotFound) {
+		t.Fatalf("capacity after expired wake = %v, want none", err)
 	}
+	requireReferenceServerState(t, c.controller, protocolstate.ServerDestroyed)
 
-	c.requireExpiredWakeRefused(t, failed)
 	request.key = "fresh-after-expiry"
 	woken := runKeyedReferenceOperation(t, c.ctx, c.controller, request)
 	c.requireNewCalls(t, map[string]int{"storage.object.get": 2, "hosting.instance.create": 1,
 		"game.restore": 1, "execution.unit.start": 1, "hosting.instance.destroy": 0})
 	c.requireRestoredReady(t, woken)
+}
+
+// Once the provider applied the create, expiry must leave the VM visible
+// and counted against capacity even though the world cannot be restored.
+func TestReferenceControllerReconcilesLostCreateAfterWakeStagingExpires(t *testing.T) {
+	c := openColdReference(t)
+	request := c.wake(c.backup.OperationID)
+	interrupted := c.interrupt(t, c.controller, "hosting.instance.create", request)
+	c.expireWakeStaging(t)
+
+	failed := c.restartExpiredWake(t, request, interrupted)
+	c.requireNewCalls(t, map[string]int{"hosting.instance.create": 1, "hosting.instance.find_by_resource_key": 1})
+	assertReferenceStepStatus(t, failed, "create-instance", protocolstate.StepSucceeded)
+	server := requireReferenceServerState(t, c.controller, protocolstate.ServerFailed)
+	instance := referenceInstance()
+	instance["external_id"] = referenceReplacement
+	if !sameReferenceJSON(server.InstanceRef, referenceJSON(t, instance)) {
+		t.Fatalf("failed wake retained instance %s, want %v", server.InstanceRef, instance)
+	}
+	if server.DataGenerationStatus != "unknown" {
+		t.Fatalf("generation status = %q, want unknown before restore", server.DataGenerationStatus)
+	}
+	slot, err := c.controller.Store.GetCapacityReservation(failed.OperationID)
+	if err != nil || slot.State != store.CapacityActive || slot.ProviderInstanceID != referenceReplacement {
+		t.Fatalf("capacity after expiry = %q for %q, error %v, want active for %q", slot.State, slot.ProviderInstanceID, err, referenceReplacement)
+	}
 }
 
 // Drive the real engine without its background runner so the stop is at a
@@ -112,22 +136,26 @@ func (c *coldReference) expireWakeStaging(t *testing.T) {
 	}
 }
 
-func (c *coldReference) requireExpiredWakeRefused(t *testing.T, failed store.OperationRecord) {
+func (c *coldReference) restartExpiredWake(t *testing.T, request referenceRequest, pending store.OperationRecord) store.OperationRecord {
 	t.Helper()
+	c.controller = c.start(t)
+	failed := waitReferenceOperationState(t, c.ctx, c.controller, pending.OperationID, protocolstate.OperationFailed)
+	assertReferenceUpgradeIdentity(t, pending, failed)
+	prior, replay, err := acceptKeyedReferenceOperation(t, c.ctx, c.controller, request)
+	if err != nil || !replay || prior.Record.OperationID != failed.OperationID || !bytes.Equal(prior.Record.Error, failed.Error) {
+		t.Fatalf("expired wake replay = %q, replay %t, error %v", prior.Record.OperationID, replay, err)
+	}
 	if code := referenceErrorCode(t, failed); code != "core.restore.readback_unusable" {
 		t.Fatalf("expired wake failed with %q, want core.restore.readback_unusable", code)
 	}
-	c.requireNewCalls(t, map[string]int{"storage.object.get": 1, "hosting.instance.create": 0,
-		"hosting.instance.destroy": 0, "game.restore": 0, "execution.unit.start": 0})
-	if _, err := c.controller.Store.GetCapacityReservation(failed.OperationID); !errors.Is(err, store.ErrCapacityNotFound) {
-		t.Fatalf("capacity after expired wake = %v, want none", err)
-	}
+	c.requireNewCalls(t, map[string]int{"storage.object.get": 1, "hosting.instance.destroy": 0,
+		"game.restore": 0, "execution.unit.create": 0, "execution.unit.start": 0})
 	requireReferenceLockReleased(t, c.controller)
-	requireReferenceServerState(t, c.controller, protocolstate.ServerDestroyed)
 	c.requireNoStagedWake(t)
 	backup, err := c.controller.Store.GetOperation(c.backup.OperationID)
 	if err != nil || !bytes.Equal(backup.Record.Result, c.backup.Result) {
 		t.Fatalf("verified backup changed after expiry: %v", err)
 	}
 	assertReferenceBackupManifest(t, c.f.dir, backup.Record, c.destroyed.DataGenerationID)
+	return failed
 }

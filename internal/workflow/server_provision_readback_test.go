@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/fakeadapter"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/simulation"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
@@ -263,18 +265,74 @@ func TestProvisionRefusesUnusableStagedBytesBeforeTheCreate(t *testing.T) {
 	})
 	t.Run("expired", func(t *testing.T) {
 		checkUnusableProvisionReadback(t, func(broker *FileServerBackupTransferBroker, path string) {
-			removed, err := broker.SweepExpired(time.Now().Add(broker.artifactLifetime + time.Minute))
-			if err != nil || removed != 1 {
-				t.Fatalf("expired staging sweep = %d, %v, want one removal", removed, err)
-			}
-			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("staged bytes after expiry = %v, want absent before create", err)
-			}
+			expireProvisionReadback(t, broker, path)
 		})
 	})
 }
 
-func checkUnusableProvisionReadback(t *testing.T, invalidate func(*FileServerBackupTransferBroker, string)) {
+func expireProvisionReadback(t *testing.T, broker *FileServerBackupTransferBroker, path string) {
+	t.Helper()
+	removed, err := broker.SweepExpired(time.Now().Add(broker.artifactLifetime + time.Minute))
+	if err != nil || removed != 1 {
+		t.Fatalf("expired staging sweep = %d, %v, want one removal", removed, err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staged bytes after expiry = %v, want absent", err)
+	}
+}
+
+// An expired readback must block a new create, but it cannot cancel
+// reconciliation of a create that may already be billable.
+func TestProvisionReconcilesLostCreateAfterStagingExpires(t *testing.T) {
+	p, engine, path := provisionWithVerifiedReadback(t)
+	f := p.provisionPlanFixture
+	provisionR3Reply(t, f.hosting, "hosting.instance.create", fakeadapter.Reply{Err: simulation.ErrTimeout})
+	unknown, err := engine.Advance(t.Context(), p.operation.OperationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := provisionFaultState{Operation: protocolstate.OperationReconciling, Step: protocolstate.StepOutcomeUnknown,
+		ErrorCode: "core.adapter.outcome_unknown", Creates: 1, Capacity: store.CapacityCreateOutcomeUnknown}
+	if got := provisionFaultSnapshot(t, f, unknown); got != want {
+		t.Fatalf("lost create = %+v, want %+v", got, want)
+	}
+
+	expireProvisionReadback(t, p.broker, path)
+	// The inventory observation must postdate the capacity reservation.
+	scriptProvisionAfterLostCreate(t, f)
+	failed := requireUnusableReadbackFailure(t, p, engine)
+	want = provisionFaultState{Operation: protocolstate.OperationFailed, Step: protocolstate.StepSucceeded,
+		ErrorCode: "core.restore.readback_unusable", Creates: 1, Lookups: 1, Capacity: store.CapacityActive, InstanceRef: provisionR3InstanceRef}
+	if got := provisionFaultSnapshot(t, f, failed); got != want {
+		t.Fatalf("lookup after expiry = %+v, want %+v", got, want)
+	}
+	for _, call := range f.game.Calls() {
+		if call.Params.Capability == "game.restore" {
+			t.Fatal("dispatched a restore after staging expired")
+		}
+	}
+	if calls := len(f.execution.Calls()); calls != 0 {
+		t.Fatalf("execution calls after expiry = %d, want none", calls)
+	}
+}
+
+// Reuse only the adapter replies. The engine must persist the create,
+// observe capacity, and reach the restore guard on its own.
+func scriptProvisionAfterLostCreate(t *testing.T, f provisionPlanFixture) {
+	t.Helper()
+	sample := provisionR3Complete(t, true).operation
+	provisionR3Reply(t, f.hosting, "hosting.instance.find_by_resource_key", provisionLookupReply(t, f, true, provisionR3InstanceRef))
+	for _, id := range []string{provisionWaitStep, provisionBootstrapStep, provisionBootstrapInspect, provisionInstallStep} {
+		step := operationStep(sample, id)
+		target := f.hosting
+		if id == provisionInstallStep {
+			target = f.game
+		}
+		provisionR3Reply(t, target, step.CapabilityName, provisionR3Completed1(adapter.OutcomeCompleted, step.Output))
+	}
+}
+
+func provisionWithVerifiedReadback(t *testing.T) (*stagedProvision, *Engine, string) {
 	t.Helper()
 	p := newStagedProvision(t)
 	if _, _, err := p.store.AcceptOperation(p.operation, testProof(45), []string{store.LogicalServerLockScope(provisionTestEnv, provisionTestServer)}); err != nil {
@@ -286,7 +344,27 @@ func checkUnusableProvisionReadback(t *testing.T, invalidate func(*FileServerBac
 	engine := p.engine(t)
 	readback := advanceToProvisionReadback(t, engine, p.operation.OperationID)
 	path, _ := brokerR3Paths(t, p.broker, p.operation.OperationID, readback, readback.StepID)
+	return p, engine, path
+}
+
+func checkUnusableProvisionReadback(t *testing.T, invalidate func(*FileServerBackupTransferBroker, string)) {
+	t.Helper()
+	p, engine, path := provisionWithVerifiedReadback(t)
 	invalidate(p.broker, path)
+	requireUnusableReadbackFailure(t, p, engine)
+	if calls := len(p.hosting.Calls()); calls != 0 {
+		t.Fatalf("hosting was called %d times, want none", calls)
+	}
+	if _, err := p.store.GetCapacityReservation(p.operation.OperationID); !errors.Is(err, store.ErrCapacityNotFound) {
+		t.Fatalf("capacity after the refusal = %v, want none reserved", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staged bytes after the finished operation = %v, want them removed", err)
+	}
+}
+
+func requireUnusableReadbackFailure(t *testing.T, p *stagedProvision, engine *Engine) store.StoredOperation {
+	t.Helper()
 	finished, err := engine.Run(t.Context(), p.operation.OperationID)
 	if err != nil {
 		t.Fatal(err)
@@ -301,15 +379,7 @@ func checkUnusableProvisionReadback(t *testing.T, invalidate func(*FileServerBac
 	if _, err := p.store.GetResourceLock(store.LogicalServerLockScope(provisionTestEnv, provisionTestServer)); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("lock after the refusal = %v, want released", err)
 	}
-	if calls := len(p.hosting.Calls()); calls != 0 {
-		t.Fatalf("hosting was called %d times, want none", calls)
-	}
-	if _, err := p.store.GetCapacityReservation(p.operation.OperationID); !errors.Is(err, store.ErrCapacityNotFound) {
-		t.Fatalf("capacity after the refusal = %v, want none reserved", err)
-	}
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("staged bytes after the finished operation = %v, want them removed", err)
-	}
+	return finished
 }
 
 func advanceToProvisionReadback(t *testing.T, engine *Engine, operationID string) store.OperationStep {
