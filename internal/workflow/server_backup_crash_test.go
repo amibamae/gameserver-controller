@@ -137,6 +137,7 @@ func TestBackupContinuesAfterACrashInAStepProvenSafeToRetry(t *testing.T) {
 		for _, step := range plan.steps {
 			for name, acted := range map[string]bool{"before the call": false, "after the call": true} {
 				t.Run(plan.name+"/"+step+"/"+name, func(t *testing.T) {
+					t.Parallel()
 					f := newCrashedBackup(t, plan.resume)
 					f.finish(t, step, acted)
 					f.check(t, step, crashedBackupOutcome{protocolstate.OperationSucceeded, plan.server, 2})
@@ -164,6 +165,7 @@ func TestBackupNeverRepeatsAStopOrStartThatTookEffect(t *testing.T) {
 		{"readiness answered", backupReadinessStep, "execution.unit.start", true, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newCrashedBackup(t, true)
 			f.finish(t, tc.step, tc.acted)
 			f.check(t, tc.step, crashedBackupOutcome{protocolstate.OperationSucceeded, protocolstate.ServerReady, tc.attempts})
@@ -189,6 +191,7 @@ func TestBackupHoldsAfterACrashInAStepWithoutProof(t *testing.T) {
 	} {
 		for name, acted := range map[string]bool{"before the call": false, "after the call": true} {
 			t.Run(tc.step+"/"+name, func(t *testing.T) {
+				t.Parallel()
 				f := newCrashedBackup(t, true)
 				held := f.finish(t, tc.step, acted)
 				f.check(t, tc.step, crashedBackupOutcome{protocolstate.OperationNeedsOperator, tc.server, 1})
@@ -235,6 +238,7 @@ func TestRepeatedBackupReadinessProvesTheInspectedRuntime(t *testing.T) {
 				continue // the inspection comes after a repeated start
 			}
 			t.Run(step+"/"+name, func(t *testing.T) {
+				t.Parallel()
 				f := newCrashedBackup(t, true)
 				f.crash(t, step, false)
 				change(f.replies)

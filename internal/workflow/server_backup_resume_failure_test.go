@@ -111,6 +111,7 @@ func TestServerBackupOfADownServerReleasesTheLock(t *testing.T) {
 		{"stopped instance", "running", "stopped", "The exact provider instance is not active; the backup changed nothing."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			f := newResumedBackupFixture(t, false)
 			f.run(t)
 			before := f.server(t)

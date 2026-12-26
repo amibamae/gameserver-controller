@@ -354,18 +354,15 @@ func TestServerDestroyReconcileCharacterization(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			state := destroyReconcileFixture(t)
 			if test.withRef {
-				state.step.ExternalOperationRef = ref
-				state.operation.Steps[2].ExternalOperationRef = ref
+				state.bindProviderOperation(ref)
 			}
 			if test.setup != nil {
 				test.setup(t, state)
 			}
-			ctx := context.Background()
-			if test.ctx != nil {
-				ctx = test.ctx()
-			}
+			ctx := destroyReconcileContext(test.ctx)
 			workflow := state.workflow
 			if test.nilW {
 				workflow = nil
@@ -373,12 +370,7 @@ func TestServerDestroyReconcileCharacterization(t *testing.T) {
 			before := len(state.fixture.base.hosting.Calls())
 			got, err := workflow.Reconcile(ctx, state.operation, state.step)
 			destroyWantResolution(t, got, err, test.want(state))
-			if test.calls != nil {
-				calls := destroyHostingCapabilities(state.fixture.base.hosting.Calls()[before:])
-				if strings.Join(calls, ",") != strings.Join(test.calls, ",") {
-					t.Fatalf("provider calls = %v, want %v", calls, test.calls)
-				}
-			}
+			state.wantProviderCallsAfter(t, before, test.calls)
 		})
 	}
 }
@@ -490,4 +482,32 @@ func TestServerDestroyInspectProviderForReconciliationCharacterization(t *testin
 			t.Fatalf("inspection = %#v at %s, want destroying at reply time %s", observed, at, replyAt)
 		}
 	})
+}
+
+// bindProviderOperation records ref as the provider operation the destroy step
+// started.
+func (s *destroyReconcileState) bindProviderOperation(ref json.RawMessage) {
+	s.step.ExternalOperationRef = ref
+	s.operation.Steps[2].ExternalOperationRef = ref
+}
+
+// wantProviderCallsAfter requires exactly the hosting calls want, in order,
+// after the first before calls. A nil want checks nothing.
+func (s *destroyReconcileState) wantProviderCallsAfter(t *testing.T, before int, want []string) {
+	t.Helper()
+	if want == nil {
+		return
+	}
+	calls := destroyHostingCapabilities(s.fixture.base.hosting.Calls()[before:])
+	if strings.Join(calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("provider calls = %v, want %v", calls, want)
+	}
+}
+
+// destroyReconcileContext returns the context a case asks for, or a live one.
+func destroyReconcileContext(build func() context.Context) context.Context {
+	if build == nil {
+		return context.Background()
+	}
+	return build()
 }

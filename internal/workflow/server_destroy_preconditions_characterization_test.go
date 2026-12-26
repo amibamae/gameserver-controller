@@ -266,6 +266,7 @@ func TestServerDestroyPreconditionsExactMessages(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := newServerDestroyFixture(t)
 			operation := destroyOperationAfter(fixture, test.done)
 			step := operation.Steps[test.step]
@@ -284,12 +285,7 @@ func TestServerDestroyPreconditionsExactMessages(t *testing.T) {
 			}
 			before := fixture.authorizer.calls
 			err := workflow.CheckPreconditions(ctx, operation, step)
-			if test.want == "" && err != nil {
-				t.Fatalf("CheckPreconditions = %v, want nil", err)
-			}
-			if test.want != "" && (err == nil || err.Error() != test.want) {
-				t.Fatalf("CheckPreconditions = %v, want exactly %q", err, test.want)
-			}
+			wantExactDestroyPrecondition(t, err, test.want)
 			if got := fixture.authorizer.calls - before; got != test.authorized {
 				t.Fatalf("approval checks = %d, want %d", got, test.authorized)
 			}
@@ -304,5 +300,17 @@ func TestServerDestroyPreconditionsMissingContext(t *testing.T) {
 	err := fixture.workflow.CheckPreconditions(missing, operation, operation.Steps[0])
 	if err == nil || err.Error() != "server.destroy operation and context are required" {
 		t.Fatalf("CheckPreconditions = %v, want the required-context error", err)
+	}
+}
+
+// wantExactDestroyPrecondition requires exactly the message want, or no error
+// when want is empty.
+func wantExactDestroyPrecondition(t *testing.T, err error, want string) {
+	t.Helper()
+	if want == "" && err != nil {
+		t.Fatalf("CheckPreconditions = %v, want nil", err)
+	}
+	if want != "" && (err == nil || err.Error() != want) {
+		t.Fatalf("CheckPreconditions = %v, want exactly %q", err, want)
 	}
 }
