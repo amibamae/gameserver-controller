@@ -2,8 +2,8 @@
 // (https://pve.proxmox.com/pve-docs/api-viewer/). It covers the calls an
 // optional Proxmox hosting adapter needs: listing nodes and QEMU guests,
 // reading a guest's current status, starting, gracefully shutting down or
-// rebooting a guest, and reading or waiting for the asynchronous task (UPID)
-// that each of those mutations returns.
+// rebooting a guest, and reading, listing or waiting for the asynchronous task
+// (UPID) that each of those mutations returns.
 //
 // Status: library only. The staging attachment check and the unregistered
 // internal/proxmoxhosting adapter use it. No configuration or runtime
@@ -74,6 +74,21 @@ func NewClient(baseURL string, httpClient *http.Client) (*Client, error) {
 	return &Client{baseURL: parsed, http: boundedHTTPClient(httpClient)}, nil
 }
 
+// Endpoint returns the host and port this client calls, without credentials.
+func (c *Client) Endpoint() string {
+	return strings.ToLower(c.baseURL.Host)
+}
+
+// TokenUser returns the non-secret USER@REALM!TOKENID part of an API token,
+// which Proxmox records as the user of every task the token starts.
+func TokenUser(token []byte) (string, error) {
+	if !tokenPattern.Match(token) {
+		return "", fmt.Errorf("%w: malformed API token", ErrInvalidRequest)
+	}
+	user, _, _ := strings.Cut(string(token), "=")
+	return user, nil
+}
+
 // parseBaseURL accepts only an HTTPS origin without credentials, query or
 // fragment, and returns it with the /api2/json path.
 func parseBaseURL(baseURL string) (*url.URL, error) {
@@ -119,6 +134,7 @@ func boundedHTTPClient(httpClient *http.Client) *http.Client {
 type call struct {
 	method   string
 	path     string
+	query    url.Values
 	form     url.Values
 	mutation bool
 }
@@ -168,6 +184,7 @@ func (c *Client) checkReady(ctx context.Context, token []byte) error {
 func (c *Client) newRequest(ctx context.Context, token []byte, in call) (*http.Request, error) {
 	endpoint := *c.baseURL
 	endpoint.Path = apiPath + "/" + in.path
+	endpoint.RawQuery = in.query.Encode()
 	var body io.Reader
 	if in.form != nil {
 		body = strings.NewReader(in.form.Encode())
@@ -228,8 +245,13 @@ func decodeData[T any](body []byte) (T, error) {
 
 // getData performs a read and decodes its data member.
 func getData[T any](ctx context.Context, c *Client, token []byte, path string) (T, error) {
+	return queryData[T](ctx, c, token, path, nil)
+}
+
+// queryData is getData with query parameters.
+func queryData[T any](ctx context.Context, c *Client, token []byte, path string, query url.Values) (T, error) {
 	var zero T
-	body, err := c.do(ctx, token, call{method: http.MethodGet, path: path})
+	body, err := c.do(ctx, token, call{method: http.MethodGet, path: path, query: query})
 	if err != nil {
 		return zero, err
 	}

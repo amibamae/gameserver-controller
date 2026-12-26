@@ -81,31 +81,31 @@ func velocityR6ChangeActionCases() map[string]velocityR6ActionCase {
 	return map[string]velocityR6ActionCase{
 		"drain confirmed": {velocityR6Drain, input, velocityR6Routable,
 			velocityR6Want{velocityR6ActionJSON("confirmed", "draining", "not_routable", velocityR6Now, ""), adapter.OutcomeCompleted,
-				[]string{"drain paper-main", "inspect paper-main"}}},
+				[]string{"inspect paper-main", "drain paper-main", "inspect paper-main"}}},
 		"drain not applied hides routable": {velocityR6Drain, input, notApplied,
 			velocityR6Want{velocityR6ActionJSON("accepted", "registered", "unknown", velocityR6Seen, "postcondition_not_observed"), adapter.OutcomeAccepted,
-				[]string{"drain paper-main", "inspect paper-main", "resolve paper-main"}}},
+				[]string{"inspect paper-main", "drain paper-main", "inspect paper-main", "resolve paper-main"}}},
 		"drain uncertain": {velocityR6Drain, input, func(h *velocityR6Harness) { h.bridge.actionErr = errors.New("velocityR6 timeout") },
 			velocityR6Want{velocityR6ActionJSON("outcome_unknown", "unknown", "unknown", velocityR6Now, "proxy_action_outcome_unknown"), adapter.OutcomeUnknown,
-				[]string{"drain paper-main"}}},
+				[]string{"inspect paper-main", "drain paper-main"}}},
 		"unregister confirmed": {velocityR6Unregister, input, velocityR6Routable,
 			velocityR6Want{velocityR6ActionJSON("confirmed", "unregistered", "not_routable", velocityR6Now, ""), adapter.OutcomeCompleted,
-				[]string{"unregister paper-main", "inspect paper-main"}}},
+				[]string{"inspect paper-main", "unregister paper-main", "inspect paper-main"}}},
 		"unregister still draining": {velocityR6Unregister, input, func(h *velocityR6Harness) {
 			h.bridge.actionApplies = false
 			h.bridge.backends["paper-main"] = velocityR6Backend(Draining, velocityR6Ref(instance), false, nil, velocityR6SeenAt)
 		}, velocityR6Want{velocityR6ActionJSON("accepted", "draining", "not_routable", velocityR6Seen, "postcondition_not_observed"), adapter.OutcomeAccepted,
-			[]string{"unregister paper-main", "inspect paper-main"}}},
+			[]string{"inspect paper-main", "unregister paper-main", "inspect paper-main"}}},
 		"unregister not attempted without observation": {velocityR6Unregister, input, func(h *velocityR6Harness) {
 			h.bridge.actionErr = velocityR6NotAttempted
-			h.bridge.inspectFails = []bool{true}
+			h.bridge.inspectFails = []bool{false, true}
 		}, velocityR6Want{velocityR6ActionJSON("rejected", "unknown", "unknown", velocityR6Now, "proxy_action_not_attempted"), adapter.OutcomeCompleted,
-			[]string{"unregister paper-main", "inspect paper-main"}}},
+			[]string{"inspect paper-main", "unregister paper-main", "inspect paper-main"}}},
 		"unregister not attempted reports observed state": {velocityR6Unregister, input, func(h *velocityR6Harness) {
 			velocityR6Routable(h)
 			h.bridge.actionErr = velocityR6NotAttempted
 		}, velocityR6Want{velocityR6ActionJSON("rejected", "registered", "routable", velocityR6Seen, "proxy_action_not_attempted"), adapter.OutcomeCompleted,
-			[]string{"unregister paper-main", "inspect paper-main", "resolve paper-main"}}},
+			[]string{"inspect paper-main", "unregister paper-main", "inspect paper-main", "resolve paper-main"}}},
 	}
 }
 

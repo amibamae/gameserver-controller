@@ -21,6 +21,13 @@ import (
 func snapshotCommandFixture(t *testing.T) (configPath, statePath string) {
 	t.Helper()
 	statePath, _ = statusFixture(t)
+	return writeSnapshotConfig(t, statePath), statePath
+}
+
+// writeSnapshotConfig writes a configuration next to the state database that
+// names it, because the snapshot command reads the path from the file.
+func writeSnapshotConfig(t *testing.T, statePath string) string {
+	t.Helper()
 	example, err := os.ReadFile(filepath.Join("..", "..", "configs", "controller.example.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -30,12 +37,12 @@ func snapshotCommandFixture(t *testing.T) (configPath, statePath string) {
 		t.Fatalf("example configuration no longer has %q", examplePath)
 	}
 	// The path is relative, so it must resolve from the configuration.
-	configPath = filepath.Join(filepath.Dir(statePath), "controller.yaml")
+	configPath := filepath.Join(filepath.Dir(statePath), "controller.yaml")
 	text := strings.Replace(string(example), examplePath, "path: ./"+filepath.Base(statePath), 1)
 	if err := os.WriteFile(configPath, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return configPath, statePath
+	return configPath
 }
 
 func runSnapshotCommand(args ...string) (stateSnapshotManifest, error) {
