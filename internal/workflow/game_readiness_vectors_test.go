@@ -188,7 +188,7 @@ func startBoundReadinessError(t *testing.T, evaluation startBoundEvaluation) (di
 	if _, err := buildReadinessAssertionAt(schemas, operation, server, startReadinessStep, vectorReadinessTTL, now); err != nil {
 		return "", err.Error()
 	}
-	start, err := startedRuntimeOf(operation)
+	start, err := startReadiness.startedRuntime(operation)
 	if err != nil {
 		return "", err.Error()
 	}
