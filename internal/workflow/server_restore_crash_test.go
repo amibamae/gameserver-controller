@@ -151,7 +151,9 @@ func (f *interruptedRestore) restart(t *testing.T) {
 	restartRestoreStaging(t, f.restorePlanTestFixture, f.workflow.readbacks, readback, false)
 	f.engine = stagedRestoreEngine(t, f.restorePlanTestFixture)
 	f.replies.operations = f.operationStore
-	f.engine.adapters = f.replies
+	// Reconciliation inspects through the workflow, not through the engine. Its
+	// calls carry the ID of the step they settle and are not a crash of it.
+	f.engine.adapters, f.workflow.adapters = f.replies, f.world
 	if _, err := f.engine.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -412,19 +414,18 @@ var restoreChanges = []restoreChangeCase{
 	{restoreStartStep, "execution.unit.start", protocolstate.ServerStarting, generationRestored},
 }
 
-// TestRestoreHoldsAfterACrashInAWriteOrStart pins that a crash in a changing
-// call still waits for an operator and is never sent again.
-func TestRestoreHoldsAfterACrashInAWriteOrStart(t *testing.T) {
-	for _, change := range restoreChanges {
-		for name, acted := range map[string]bool{"before the call": false, "after the call": true} {
-			t.Run(change.step+"/"+name, func(t *testing.T) {
-				f := newInterruptedRestore(t, true)
-				f.crash(t, change.step, acted)
-				f.restart(t)
-				f.run(t)
-				f.checkChangeHeld(t, change, acted)
-			})
-		}
+// TestRestoreHoldsAfterACrashInItsWrite pins that a crash in the write still
+// waits for an operator and is never sent again. A crash in the runtime start
+// is covered by server_restore_start_crash_test.go.
+func TestRestoreHoldsAfterACrashInItsWrite(t *testing.T) {
+	for name, acted := range map[string]bool{"before the call": false, "after the call": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newInterruptedRestore(t, true)
+			f.crash(t, restoreApplyStep, acted)
+			f.restart(t)
+			f.run(t)
+			f.checkChangeHeld(t, restoreChanges[0], acted)
+		})
 	}
 }
 

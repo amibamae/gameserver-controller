@@ -744,9 +744,11 @@ func checkRestoreInspect(_ context.Context, w *ServerRestoreWorkflow, check rest
 }
 
 func checkRestoreStart(_ context.Context, w *ServerRestoreWorkflow, check restorePrecondition) error {
-	if !check.parameters.StartAfterRestore || check.server.LifecycleState != protocolstate.ServerRestoring ||
-		!restoreInspectionSucceeded(check.operation, w.schemas, check.parameters.BackupID, check.server) {
-		return errors.New("runtime start requires an explicitly requested and verified restore")
+	if err := checkRestoreStartAttempt(check); err != nil {
+		return err
+	}
+	if !check.parameters.StartAfterRestore || !restoreInspectionSucceeded(check.operation, w.schemas, check.parameters.BackupID, check.server) {
+		return errRestoreStartUnverified
 	}
 	if !w.restoreReadinessDeclared(check.server, check.profile) {
 		return errors.New("runtime start requires the current trusted readiness policy")
@@ -1067,12 +1069,15 @@ func validateRestoreExecutionRef(schemas schemaRuntime, raw json.RawMessage, ada
 }
 
 // Reconcile can retry any read. A restore write requires proof from the exact
-// execution it started before it can continue. Nothing here proves what an
-// interrupted runtime start did, so that waits for an operator.
+// execution it started before it can continue. A runtime start is settled by an
+// inspection of the exact unit.
 func (w *ServerRestoreWorkflow) Reconcile(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (Resolution, error) {
 	_, read := restoreReadStep(step)
 	if read && liveContext(ctx) && w != nil && operation.OperationType == "server.restore" {
 		return Resolution{State: ResolutionSafeToRetry}, nil
+	}
+	if isRestoreStartCall(operation, step) {
+		return w.reconcileRestoreStart(ctx, operation, step), nil
 	}
 	return w.reconcileRestoreExecution(ctx, operation, step), nil
 }

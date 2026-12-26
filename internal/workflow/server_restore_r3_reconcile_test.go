@@ -324,7 +324,8 @@ func TestServerRestoreR3ReconcileNeedsOperator(t *testing.T) {
 }
 
 // TestServerRestoreR3ReconcileRepeatsOnlyReads pins which planned steps a
-// restarted controller repeats, and that this needs no adapter call.
+// restarted controller repeats without asking an adapter. Only the unit start
+// is inspected first; this fixture's inspection fails, so it is not repeated.
 func TestServerRestoreR3ReconcileRepeatsOnlyReads(t *testing.T) {
 	fixture := newPlannedRestoreR3Fixture(t, restoreR3ReplaceStart)
 	readback := store.OperationStep{StepID: restoreReadbackStepID(0), CapabilityName: "storage.object.get"}
@@ -342,8 +343,9 @@ func TestServerRestoreR3ReconcileRepeatsOnlyReads(t *testing.T) {
 		checkRestoreRepeat(t, fixture.workflow, fixture.operation, otherCall, false)
 	}
 	restoreResolutionCase{nil, context.Background(), fixture.operation, readback}.check(t, ResolutionNeedsOperator)
-	if calls := len(fixture.adapters.calls); calls != 0 {
-		t.Errorf("reconciliation called an adapter %d times", calls)
+	calls := fixture.adapters.calls
+	if len(calls) != 1 || calls[0].Params.Capability != "execution.unit.inspect" || calls[0].Params.RequestContext.StepID != restoreStartStep {
+		t.Errorf("reconciliation called adapters with %+v, want only the inspection of the started unit", calls)
 	}
 }
 
