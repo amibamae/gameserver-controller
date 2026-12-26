@@ -215,8 +215,17 @@ func quotedJSON(value string) []byte {
 	return []byte(fmt.Sprintf("%q", value))
 }
 
+// recoverReadState is the state a read after the restart requires. Dispatching
+// the read moves the server on from first, so a repeat finds it in repeated.
+func recoverReadState(step store.OperationStep, first, repeated protocolstate.ServerState) protocolstate.ServerState {
+	if step.Attempt > 0 {
+		return repeated
+	}
+	return first
+}
+
 func checkRecoverVerifyRuntime(c recoverCheck) error {
-	if err := requireState(c.server, "runtime verification requires the stopped server after a clean restart", protocolstate.ServerStopped); err != nil {
+	if err := requireState(c.server, "runtime verification requires the stopped server after a clean restart", recoverReadState(c.step, protocolstate.ServerStopped, protocolstate.ServerStarting)); err != nil {
 		return err
 	}
 	if _, completed := recoverRestartOutputOf(c.operation); !completed {
@@ -226,7 +235,7 @@ func checkRecoverVerifyRuntime(c recoverCheck) error {
 }
 
 func checkRecoverReadiness(c recoverCheck) error {
-	if err := requireState(c.server, "game readiness requires the starting server", protocolstate.ServerStarting); err != nil {
+	if err := requireState(c.server, "game readiness requires the starting server", recoverReadState(c.step, protocolstate.ServerStarting, protocolstate.ServerValidating)); err != nil {
 		return err
 	}
 	if _, fresh := recoverNewRuntime(c.operation); fresh {

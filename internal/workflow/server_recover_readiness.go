@@ -35,7 +35,7 @@ func (w *ServerRecoverWorkflow) recoverFreshReadiness(operation store.OperationR
 // recoverStartedRuntime is the restart attempt readiness must prove: the
 // readiness dispatch, less the clock-skew allowance, and the new runtime.
 func recoverStartedRuntime(operation store.OperationRecord) (startedRuntime, error) {
-	dispatchedAt := operationStep(operation, recoverReadinessStep).StartedAt
+	dispatchedAt := recoverReadinessDispatch(operationStep(operation, recoverReadinessStep))
 	if dispatchedAt == nil || dispatchedAt.IsZero() {
 		return startedRuntime{}, errors.New("readiness step has no recorded dispatch time")
 	}
