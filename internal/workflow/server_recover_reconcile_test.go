@@ -134,3 +134,41 @@ func TestServerRecoverControllerCrashAfterRestartDispatchDoesNotRestartTwice(t *
 		t.Fatalf("server state = %s, want stopping", state)
 	}
 }
+
+// TestServerRecoverRestartReconcileRefusals inspects a unit that is still
+// starting. A bound restart waits for it. A step that is not tied to the
+// pinned inspection is never inspected, and a failed inspection proves nothing.
+func TestServerRecoverRestartReconcileRefusals(t *testing.T) {
+	f := newRecoverFixture(t)
+	f.run(t)
+	record := f.storedOperation(t)
+	starting := recoverUnitReply("starting", "")
+	failed := fakeadapter.Reply{Err: &adapter.InvocationError{Cause: context.DeadlineExceeded}}
+	unchanged := func(*store.OperationStep) {}
+	for _, test := range []struct {
+		name        string
+		change      func(*store.OperationStep)
+		reply       fakeadapter.Reply
+		want        ResolutionState
+		inspections int
+	}{
+		{"bound restart", unchanged, starting, ResolutionPending, 1},
+		{"another capability", func(step *store.OperationStep) { step.CapabilityName = "execution.unit.start" }, starting, ResolutionNeedsOperator, 0},
+		{"another adapter", func(step *store.OperationStep) { step.AdapterID = "execution.other" }, starting, ResolutionNeedsOperator, 0},
+		{"failed inspection", unchanged, failed, ResolutionNeedsOperator, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f.script(t, f.execution, "execution.unit.inspect", test.reply)
+			before := f.log.count("execution.unit.inspect")
+			step := operationStep(record, recoverRestartStep)
+			test.change(&step)
+			resolution, err := f.workflow.Reconcile(context.Background(), record, step)
+			if err != nil || resolution.State != test.want || len(resolution.Output) != 0 {
+				t.Fatalf("resolution = %#v, %v; want %s", resolution, err, test.want)
+			}
+			if got := f.log.count("execution.unit.inspect") - before; got != test.inspections {
+				t.Fatalf("inspections = %d, want %d", got, test.inspections)
+			}
+		})
+	}
+}
