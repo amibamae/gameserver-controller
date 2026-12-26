@@ -5,12 +5,18 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amibamae/gameserver-controller/internal/adapter"
+	"github.com/amibamae/gameserver-controller/internal/panicguard"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
 // runnerWorkers bounds how many operations run at once.
 const runnerWorkers = 4
+
+// runnerPanicLimit is how many times a run of one operation may panic before
+// the runner leaves that operation alone until the controller restarts.
+const runnerPanicLimit = 3
 
 // runnerScanInterval is the production pause between durable store scans.
 // The workflow engine retains responsibility for safe retries and reconciliation.
@@ -26,10 +32,12 @@ type runner struct {
 	wg     sync.WaitGroup
 	mu     sync.Mutex
 	queued map[string]bool
+	// panics counts the panicked runs of each operation; mu guards it.
+	panics map[string]int
 	// interval is the pause between scans; newRunner sets runnerScanInterval
 	// and tests shorten it before startScan.
 	interval time.Duration
-	// log receives dropped hints and scan failures. Workers never read it.
+	// log receives dropped hints, scan failures and contained panics.
 	log func(string, map[string]any)
 }
 
@@ -45,6 +53,10 @@ func (r *Runtime) StartRunner(ctx context.Context, log func(string, map[string]a
 	if log == nil {
 		log = func(string, map[string]any) {}
 	}
+	r.Registry.ReportPanics(func(call adapter.CallPanic) {
+		log("adapter call panicked", map[string]any{"adapter_id": call.AdapterID, "capability": call.Capability,
+			"panic_type": call.Panic.Kind, "stack": call.Panic.Stack})
+	})
 	r.applyOperatorResumes(ctx, log)
 	ctx, cancel := context.WithCancel(ctx)
 	run := func(ctx context.Context, operationID string) {
@@ -62,13 +74,17 @@ func (r *Runtime) StartRunner(ctx context.Context, log func(string, map[string]a
 }
 
 func newRunner(ctx context.Context, cancel context.CancelFunc, run func(context.Context, string)) *runner {
-	w := &runner{run: run, queue: make(chan string, 1024), cancel: cancel, queued: map[string]bool{},
+	w := &runner{run: run, queue: make(chan string, 1024), cancel: cancel, queued: map[string]bool{}, panics: map[string]int{},
 		interval: runnerScanInterval, log: func(string, map[string]any) {}}
+	w.startWorkers(ctx)
+	return w
+}
+
+func (w *runner) startWorkers(ctx context.Context) {
 	for range runnerWorkers {
 		w.wg.Add(1)
 		go w.work(ctx)
 	}
-	return w
 }
 
 func (w *runner) work(ctx context.Context) {
@@ -78,12 +94,39 @@ func (w *runner) work(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case operationID := <-w.queue:
-			if ctx.Err() == nil {
-				w.run(ctx, operationID)
+			if ctx.Err() == nil && !w.runContained(ctx, operationID) {
+				continue
 			}
 			w.release(operationID)
 		}
 	}
+}
+
+// runContained runs an operation and keeps the worker and every other
+// operation alive if the run panics. Nothing is written for the panic, so the
+// stored operation is as a crash would leave it: a claimed step is reconciled
+// before anything is repeated. It returns false once the operation has reached
+// runnerPanicLimit; the caller then keeps it reserved, which stops both hints
+// and scans from running it again in this process.
+func (w *runner) runContained(ctx context.Context, operationID string) (release bool) {
+	defer func() {
+		if cause := recover(); cause != nil {
+			contained := panicguard.New("operation run", cause)
+			count := w.countPanic(operationID)
+			release = count < runnerPanicLimit
+			w.log("operation run panicked", map[string]any{"operation_id": operationID, "panic_type": contained.Kind,
+				"stack": contained.Stack, "panic_count": count, "stopped_until_restart": !release})
+		}
+	}()
+	w.run(ctx, operationID)
+	return true
+}
+
+func (w *runner) countPanic(operationID string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.panics[operationID]++
+	return w.panics[operationID]
 }
 
 func (w *runner) reserve(operationID string) bool {

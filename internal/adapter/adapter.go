@@ -151,6 +151,8 @@ type Registry struct {
 	version  string
 	mu       sync.RWMutex
 	adapters map[string]registeredAdapter
+	// reportPanic receives contained adapter panics; mu guards it.
+	reportPanic func(CallPanic)
 }
 
 func NewRegistry(schemas *schemaregistry.Registry) (*Registry, error) {
@@ -214,7 +216,7 @@ func (r *Registry) invoke(ctx context.Context, adapterID string, request InvokeR
 	if err := callContext.Err(); err != nil {
 		return InvokeResponse{}, err
 	}
-	response, err := registered.implementation.Invoke(callContext, request)
+	response, err := r.callAdapter(callContext, registered, request)
 	if err != nil {
 		return InvokeResponse{}, &InvocationError{MayHaveSideEffects: capability.Mutating, Cause: err}
 	}
