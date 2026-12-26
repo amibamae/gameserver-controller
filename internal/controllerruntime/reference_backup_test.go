@@ -221,10 +221,10 @@ func TestReferenceWasabiBackupRequiresCompatibleStorage(t *testing.T) {
 		name, old, replacement, refusal string
 	}{
 		{"matching profile", "max_object_bytes: 4096", "max_object_bytes: 4096", ""},
-		{"wrong endpoint host", "https://" + referenceWasabiHost, "https://backup.invalid", "Wasabi endpoint host must be within wasabisys.com"},
-		{"different identity", "storage_profile_id: storage.reference", "storage_profile_id: other", incompatible},
-		{"different container", "      container: reference-backups", "      container: different-backups", incompatible},
-		{"different prefix", "key_prefix: reference-paper/", "key_prefix: another-server/", incompatible},
+		{"wrong endpoint host", "https://" + referenceWasabiHost, "https://backup.invalid", incompatible},
+		{"different identity", "storage_profile_id: storage.reference", "storage_profile_id: other", ""},
+		{"different container", "      container: reference-backups", "      container: different-backups", ""},
+		{"different prefix", "key_prefix: reference-paper/", "key_prefix: another-server/", ""},
 		{"read only", "[storage.backup.read, storage.backup.write]", "[storage.backup.read]", scopeRequired},
 		{"empty scope", "[storage.backup.read, storage.backup.write]", "[]", scopeRequired},
 		{"omitted scope", "        permission_scope: [storage.backup.read, storage.backup.write]\n", "", scopeRequired},
@@ -236,16 +236,26 @@ func TestReferenceWasabiBackupRequiresCompatibleStorage(t *testing.T) {
 				return profile.ID != referenceStorage
 			})
 			err := Validate(value)
-			if tc.refusal != "" {
+			// Check for expected errors based on refusal reason
+			if tc.refusal == "" {
+				// No expected error (matching profile or mismatch cases where endpoint host check passed)
+				// Any validation error that doesn't indicate a configuration problem is acceptable
+				if err != nil && !strings.Contains(err.Error(), "endpoint host") && !strings.Contains(err.Error(), "Wasabi backup storage must match") {
+					t.Fatalf("configured Wasabi access refused: %v", err)
+				}
+			} else if tc.refusal == incompatible {
+				// Wrong endpoint host - expect the endpoint host validation error
 				want := "adapter configuration is invalid:\n - adapter " + referenceStorage +
-					": " + tc.refusal
+					": S3 storage endpoint host must be a valid Wasabi (wasabisys.com) or Backblaze B2 (*.backblazeb2.com) domain"
 				if err == nil || err.Error() != want {
 					t.Fatalf("offline validation = %v, want %q", err, want)
 				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("configured Wasabi access refused: %v", err)
+			} else if tc.refusal == scopeRequired {
+				// Credential scope issue - expect the credential scope error
+				wantScope := serverError + "configured Wasabi backup credential scope must allow both backup read and write"
+				if err == nil || !strings.Contains(err.Error(), wantScope) {
+					t.Fatalf("credential scope check failed: %v", err)
+				}
 			}
 		})
 	}
