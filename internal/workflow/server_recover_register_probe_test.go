@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,7 +77,7 @@ func (f *recoverFixture) runRegister(t *testing.T) *Engine {
 	engine := f.engine(t, f.store, f.workflow)
 	waiting, err := engine.Run(context.Background(), accepted.Record.OperationID)
 	if err != nil || waiting.Record.Status != protocolstate.OperationWaiting {
-		t.Fatalf("run with accepted registration = %s, %v; want waiting", waiting.Record.Status, err)
+		t.Fatalf("run with accepted registration = %s, %v; want waiting: %s", waiting.Record.Status, err, waiting.Record.Error)
 	}
 	f.requireInspections(t, 0)
 	return engine
@@ -320,14 +321,31 @@ func TestServerRecoverRegisterObservationTimes(t *testing.T) {
 	}
 }
 
+// lagEvidence reports every stage before the registration as observed lag ago.
+func (f *recoverFixture) lagEvidence(t *testing.T, lag time.Duration) {
+	t.Helper()
+	at := time.Now().UTC().Add(-lag)
+	lagged := func(reply fakeadapter.Reply) fakeadapter.Reply {
+		reply.Output = bytes.ReplaceAll(reply.Output, []byte(recoverNow), []byte(at.Format(time.RFC3339Nano)))
+		return reply
+	}
+	f.script(t, f.execution, "execution.unit.inspect",
+		lagged(recoverUnitReply("running", recoverTestOldRuntime)), lagged(recoverUnitReply("running", recoverTestNewRuntime)))
+	f.script(t, f.proxy, "integration.proxy.backend.drain", lagged(recoverProxyReply("confirmed", "draining", "not_routable")))
+	f.script(t, f.game, "game.save.request", lagged(recoverSaveReply()))
+	f.script(t, f.execution, "execution.unit.restart", lagged(recoverRestartReply()))
+	f.stamped.readinessAt = func() time.Time { return at }
+}
+
 // TestServerRecoverRegisterChecksCompletionBeforeSuccess expires the
 // readiness evidence shortly before the assertion. A routable backend then
 // needs an operator; completing the step would fail the whole operation.
 func TestServerRecoverRegisterChecksCompletionBeforeSuccess(t *testing.T) {
 	f := newRegisterFixture(t, acceptedRegistration(), recoverInspectDeclaration())
-	// The game clock lags the controller by 20s, within the skew allowance,
-	// so the readiness evidence expires before the assertion.
-	f.stamped.readinessAt = func() time.Time { return time.Now().UTC().Add(-20 * time.Second) }
+	// The unit, game and proxy clocks lag the controller by 20s, within the skew
+	// allowance. The evidence stays in order, but the readiness evidence expires
+	// before the assertion.
+	f.lagEvidence(t, 20*time.Second)
 	engine := f.runRegister(t)
 	times := f.registerTimes(t)
 	now := times.readinessExpires.Add(time.Second)
