@@ -77,9 +77,14 @@ func (*ServerRestoreWorkflow) RetryInterruptedRead(_ store.OperationRecord, step
 }
 
 // FailInterruptedLastRead is true because no operator can resume a held
-// restore, so a hold would keep its server locked for good. The failed restore
-// never leaves the server looking intact after the write: it is then failed,
-// with its data unknown. Before the write, nothing has changed.
+// restore, while a failed one releases its server. After the write that server
+// is failed and its data unknown, so it never looks intact. Before the write,
+// nothing has changed.
+//
+// This settles only a controller stop in the last attempt of a read. A restore
+// is still held when a crash ends that attempt, or when a precondition refuses
+// the restart: for example because the approval expired or the backup record
+// cannot be resolved.
 func (*ServerRestoreWorkflow) FailInterruptedLastRead() bool { return true }
 
 var _ InterruptedReadRetrier = (*ServerRestoreWorkflow)(nil)
