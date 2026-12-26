@@ -186,14 +186,7 @@ func (p referenceProfile) checkRecordedRecover(server store.LogicalServer, recor
 	if p.recover == nil {
 		return ErrUnsupportedOperation
 	}
-	pins := p.referenceRecoverPins(server)
-	for _, step := range record.Steps {
-		fields, pinned := pins[step.CapabilityName]
-		if !pinned || !matchesReferenceStepPin(step.Input, fields) {
-			return fmt.Errorf("recorded %s input does not match the configured reference deployment", step.CapabilityName)
-		}
-	}
-	return nil
+	return checkEveryStepPinned(record, p.referenceRecoverPins(server))
 }
 
 func (p referenceProfile) referenceRecoverPins(server store.LogicalServer) map[string]map[string]any {

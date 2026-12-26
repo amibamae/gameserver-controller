@@ -22,15 +22,9 @@ var stopStepChecks = map[string]stopStepCheck{
 }
 
 func (w *ServerStopWorkflow) CheckPreconditions(ctx context.Context, operation store.OperationRecord, step store.OperationStep) error {
-	if ctx == nil || w == nil || operation.OperationType != "server.stop" || operation.ProtocolVersion != w.schemas.ProtocolVersion() {
-		return errors.New("server.stop operation and context are required")
-	}
-	server, err := loadPreconditionServer(ctx, w.servers, operation)
+	server, err := w.plannedStopServer(ctx, operation)
 	if err != nil {
 		return err
-	}
-	if !stepBindsRef(operationStep(operation, stopInspectInstanceStep).Input, "instance_ref", server.InstanceRef) {
-		return errors.New("server.stop plan is not bound to the current managed instance")
 	}
 	check, supported := stopStepChecks[step.StepID]
 	if !supported {
@@ -40,6 +34,22 @@ func (w *ServerStopWorkflow) CheckPreconditions(ctx context.Context, operation s
 		return err
 	}
 	return check(operation, server)
+}
+
+// plannedStopServer returns the stored server when the stop's plan is still
+// bound to its current instance.
+func (w *ServerStopWorkflow) plannedStopServer(ctx context.Context, operation store.OperationRecord) (store.LogicalServer, error) {
+	if ctx == nil || w == nil || operation.OperationType != "server.stop" || operation.ProtocolVersion != w.schemas.ProtocolVersion() {
+		return store.LogicalServer{}, errors.New("server.stop operation and context are required")
+	}
+	server, err := loadPreconditionServer(ctx, w.servers, operation)
+	if err != nil {
+		return store.LogicalServer{}, err
+	}
+	if !stepBindsRef(operationStep(operation, stopInspectInstanceStep).Input, "instance_ref", server.InstanceRef) {
+		return store.LogicalServer{}, errors.New("server.stop plan is not bound to the current managed instance")
+	}
+	return server, nil
 }
 
 // checkStopNeedsNoDrain repeats the planning check, because the controller
