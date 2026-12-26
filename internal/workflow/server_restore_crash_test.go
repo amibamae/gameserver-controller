@@ -96,9 +96,10 @@ func (w *restoreWorld) readiness(now string) map[string]any {
 }
 
 // interruptedRestore is an accepted restore over the known data of a stopped
-// server.
+// server. acceptAgain moves it to a later restore of the same server.
 type interruptedRestore struct {
 	*restorePlanTestFixture
+	id      string
 	engine  *Engine
 	world   *restoreWorld
 	replies *startedRuntimeReplies
@@ -106,7 +107,7 @@ type interruptedRestore struct {
 
 func newInterruptedRestore(t *testing.T, start bool) *interruptedRestore {
 	t.Helper()
-	f := &interruptedRestore{restorePlanTestFixture: newRestorePlanTestFixture(t)}
+	f := &interruptedRestore{restorePlanTestFixture: newRestorePlanTestFixture(t), id: interruptedRestoreID}
 	operation, plan := f.defaultPlan(t)
 	f.verifyBackupStream(t, operation, plan)
 	seedKnownGeneration(t, f.operationStore, f.version, generationBefore)
@@ -125,7 +126,7 @@ func newInterruptedRestore(t *testing.T, start bool) *interruptedRestore {
 
 func (f *interruptedRestore) record(t *testing.T) store.OperationRecord {
 	t.Helper()
-	current, err := f.operationStore.GetOperation(interruptedRestoreID)
+	current, err := f.operationStore.GetOperation(f.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func (f *interruptedRestore) record(t *testing.T) store.OperationRecord {
 func (f *interruptedRestore) crash(t *testing.T, step string, acted bool) {
 	t.Helper()
 	f.replies.crashAt, f.replies.acted = step, acted
-	run := startingRun{store: f.operationStore, engine: f.engine, id: interruptedRestoreID, replies: f.replies}
+	run := startingRun{store: f.operationStore, engine: f.engine, id: f.id, replies: f.replies}
 	if !run.crashes(t) {
 		t.Fatalf("the restore finished without reaching %s", step)
 	}
@@ -158,7 +159,7 @@ func (f *interruptedRestore) restart(t *testing.T) {
 
 func (f *interruptedRestore) run(t *testing.T) store.OperationRecord {
 	t.Helper()
-	finished, err := f.engine.Run(t.Context(), interruptedRestoreID)
+	finished, err := f.engine.Run(t.Context(), f.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,6 +371,30 @@ func TestRestoreContinuesAfterACrashInARead(t *testing.T) {
 				f.run(t)
 				f.checkRestored(t, plan, read.step)
 			})
+		})
+	}
+}
+
+// TestRestoreOfAFailedServerContinuesAfterACrash pins that a repeated read also
+// accepts a server that was failed, here by an earlier restore, before the
+// write.
+func TestRestoreOfAFailedServerContinuesAfterACrash(t *testing.T) {
+	for _, read := range restoreReadsOfEveryPlan {
+		t.Run(read.step, func(t *testing.T) {
+			f := newInterruptedRestore(t, false)
+			f.stop(t, restoreApplyStep, stopBeforeCall)
+			f.restart(t)
+			f.acceptAgain(t, "restore-again", 91)
+			f.crash(t, read.step, true)
+			during := protocolstate.ServerFailed
+			if read.step == restoreInspectStep {
+				during = protocolstate.ServerRestoring
+			}
+			f.check(t, read.step, stoppedState{protocolstate.OperationRunning, protocolstate.StepRunning, 1, during, "unknown", f.id})
+			f.restart(t)
+			f.run(t)
+			f.check(t, read.step, stoppedState{protocolstate.OperationSucceeded, protocolstate.StepSucceeded, 2, protocolstate.ServerStopped, "known", ""})
+			f.checkSent(t, 1, 0)
 		})
 	}
 }

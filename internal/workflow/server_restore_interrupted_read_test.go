@@ -33,7 +33,7 @@ func (f *interruptedRestore) stop(t *testing.T, step string, call stoppedCall) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	f.engine.adapters = stoppingAdapters{f.replies, step, call, stop}
-	if _, err := f.engine.Run(ctx, interruptedRestoreID); err != nil && !errors.Is(err, context.Canceled) {
+	if _, err := f.engine.Run(ctx, f.id); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if ctx.Err() == nil {
@@ -160,6 +160,14 @@ func (f *interruptedRestore) checkNextRestore(t *testing.T) {
 
 func (f *interruptedRestore) restoreAgain(t *testing.T, id string, proof byte) store.OperationRecord {
 	t.Helper()
+	f.acceptAgain(t, id, proof)
+	return f.run(t)
+}
+
+// acceptAgain accepts a new restore of the released server, which the fixture
+// follows from here on.
+func (f *interruptedRestore) acceptAgain(t *testing.T, id string, proof byte) {
+	t.Helper()
 	next := f.newOperation(id, `{"backup_id":"backup-1","replace_existing_data":true,"approval_id":"approval-1"}`)
 	next.IdempotencyKey, next.RequestFingerprint = id, f.record(t).RequestFingerprint
 	next.Target.InstanceRef = json.RawMessage(startTestInstance)
@@ -170,11 +178,7 @@ func (f *interruptedRestore) restoreAgain(t *testing.T, id string, proof byte) s
 	if _, _, err := f.operationStore.AcceptOperation(next, testProof(proof), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)}); err != nil {
 		t.Fatal(err)
 	}
-	finished, err := f.engine.Run(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return finished.Record
+	f.id, f.replies.id = id, id
 }
 
 // TestRestoreHoldsAfterACrashInItsLastRead pins the limit of a crash: nothing
