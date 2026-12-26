@@ -29,7 +29,7 @@ func TestOnlyTheEnrolledGuestIsAccepted(t *testing.T) {
 	for name, input := range inputs {
 		for _, capability := range []string{capabilityInspect, capabilityStart, capabilityStop} {
 			t.Run(name+"/"+capability, func(t *testing.T) {
-				f := newFixture(t, testCredentials{}, nil)
+				f := newFixture(t, testCredentials{}, map[string][]reply{})
 				_, err := f.registry.Invoke(context.Background(), testAdapterID, request(capability, input))
 				if err == nil || err.Error() != refused {
 					t.Fatalf("error = %v, want %q", err, refused)
@@ -41,7 +41,7 @@ func TestOnlyTheEnrolledGuestIsAccepted(t *testing.T) {
 }
 
 func TestInvokeRefusesBeforeSendingAnything(t *testing.T) {
-	f := newFixture(t, testCredentials{}, nil)
+	f := newFixture(t, testCredentials{}, map[string][]reply{})
 	unauthorized := request(capabilityStart, inputFor("pve01/101"))
 	unauthorized.Params.RequestContext.SecretRefs = nil
 	extraField := request(capabilityStart, strings.Replace(inputFor("pve01/101"), "{", `{"force":true,`, 1))
@@ -69,7 +69,7 @@ func TestInvokeRefusesBeforeSendingAnything(t *testing.T) {
 }
 
 func TestOverlappingCallSendsNothing(t *testing.T) {
-	f := newFixture(t, testCredentials{}, nil)
+	f := newFixture(t, testCredentials{}, map[string][]reply{})
 	f.adapter.turn <- struct{}{}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -167,16 +167,16 @@ func TestNewRejectsIncompleteConfiguration(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			config := testConfig()
 			tt.change(&config)
-			if _, err := New(config, "1.0.0", testCredentials{}, client); err == nil || err.Error() != tt.message {
+			if _, err := New(config, "1.0.0", testCredentials{}, client, &storeFaults{}); err == nil || err.Error() != tt.message {
 				t.Fatalf("error = %v, want %q", err, tt.message)
 			}
 		})
 	}
 	const dependencies = "Proxmox hosting adapter needs a protocol version, a credential resolver, and an API client"
 	for name, build := range map[string]func() (*Adapter, error){
-		"version":     func() (*Adapter, error) { return New(testConfig(), "", testCredentials{}, client) },
-		"credentials": func() (*Adapter, error) { return New(testConfig(), "1.0.0", nil, client) },
-		"client":      func() (*Adapter, error) { return New(testConfig(), "1.0.0", testCredentials{}, nil) },
+		"version":     func() (*Adapter, error) { return New(testConfig(), "", testCredentials{}, client, &storeFaults{}) },
+		"credentials": func() (*Adapter, error) { return New(testConfig(), "1.0.0", nil, client, &storeFaults{}) },
+		"client":      func() (*Adapter, error) { return New(testConfig(), "1.0.0", testCredentials{}, nil, &storeFaults{}) },
 	} {
 		if _, err := build(); err == nil || err.Error() != dependencies {
 			t.Fatalf("missing %s: error = %v, want %q", name, err, dependencies)
@@ -185,6 +185,6 @@ func TestNewRejectsIncompleteConfiguration(t *testing.T) {
 }
 
 func TestCredentialFailures(t *testing.T) {
-	unavailable := newFixture(t, testCredentials{err: errors.New("no credential")}, nil)
+	unavailable := newFixture(t, testCredentials{err: errors.New("no credential")}, map[string][]reply{})
 	unavailable.checkError(t, "start without a token", capabilityStart, "Proxmox guest inspection failed; the guest state is unknown")
 }

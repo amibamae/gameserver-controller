@@ -40,17 +40,26 @@ func (e *Engine) failStep(ctx context.Context, running store.StoredOperation, st
 	return e.fail(ctx, running, failed, stepIndex, definition, errValue)
 }
 
+// finishSuccess checks the postconditions and records the typed result once
+// every step has succeeded. It writes nothing when either check was cut short
+// or could not read its evidence.
 func (e *Engine) finishSuccess(ctx context.Context, current store.StoredOperation, definition Definition) (store.StoredOperation, error) {
 	if !allStepsComplete(current.Record) {
 		return e.suspend(current, "core.workflow.incomplete_steps", "The workflow cannot succeed while any step remains unresolved.")
 	}
 	if validator, ok := definition.(CompletionValidator); ok {
 		if err := validator.ValidateCompletion(ctx, current.Record); err != nil {
+			if unchecked := completionNotChecked(ctx, err); unchecked != nil {
+				return current, unchecked
+			}
 			failure := protocolError("core.workflow.postcondition_unmet", "safety_blocked", "Completed adapter steps did not satisfy the operation's required postconditions.", current.Record.OperationID, false, "inspect_operation", false)
 			return e.fail(ctx, current, current.Record, -1, definition, failure)
 		}
 	}
 	result, err := definition.BuildSuccessResult(ctx, current.Record)
+	if unchecked := completionNotChecked(ctx, err); unchecked != nil {
+		return current, unchecked
+	}
 	if err != nil || !validOperationResult(e.schemas, current.Record, result, true) {
 		return e.suspend(current, "core.workflow.result_invalid", "The workflow could not produce a schema-valid success result.")
 	}

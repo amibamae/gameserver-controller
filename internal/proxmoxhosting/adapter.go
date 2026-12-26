@@ -23,9 +23,10 @@ import (
 
 const (
 	contractVersion       = "hosting.v1-draft"
-	implementationVersion = "0.1.0"
+	implementationVersion = "0.2.0"
 	capabilityVersion     = "1"
 	resourceKind          = "instance"
+	powerProvider         = "proxmox-ve"
 	taskResourceKind      = "task"
 
 	capabilityInspect = "hosting.instance.inspect"
@@ -92,25 +93,33 @@ type Adapter struct {
 	protocolVersion string
 	credentials     CredentialResolver
 	client          *proxmoxapi.Client
+	powers          PowerStore
 	now             func() time.Time
 
 	// turn holds one token. A call owns it while it reads or changes the
-	// guest, so power requests never overlap; pending is guarded by it.
+	// guest, so power requests never overlap. It guards pending, which is
+	// reloaded from powers by every call, latest and seen. latest is the
+	// generation of the last saved request, or zero.
 	turn    chan struct{}
 	pending *pendingPower
+	latest  uint64
+	seen    evidence
 }
 
 // New builds an adapter for the guest that config enrolls.
-func New(config Config, protocolVersion string, credentials CredentialResolver, client *proxmoxapi.Client) (*Adapter, error) {
+func New(config Config, protocolVersion string, credentials CredentialResolver, client *proxmoxapi.Client, powers PowerStore) (*Adapter, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
 	if protocolVersion == "" || credentials == nil || client == nil {
 		return nil, errors.New("Proxmox hosting adapter needs a protocol version, a credential resolver, and an API client")
 	}
+	if powers == nil {
+		return nil, errors.New("Proxmox hosting adapter needs a durable store for its power requests")
+	}
 	return &Adapter{
 		config: config, protocolVersion: protocolVersion, credentials: credentials,
-		client: client, now: time.Now, turn: make(chan struct{}, 1),
+		client: client, powers: powers, now: time.Now, turn: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -153,10 +162,11 @@ func (a *Adapter) Invoke(ctx context.Context, request adapter.InvokeRequest) (ad
 	if !authorizedToken(request.Params.RequestContext.SecretRefs, a.config.APITokenRef) {
 		return adapter.InvokeResponse{}, errors.New("the Proxmox API token reference is not authorized for this invocation")
 	}
+	by := origin{operationID: request.Params.RequestContext.OperationID, stepID: request.Params.RequestContext.StepID}
 	handler, ok := map[string]func(context.Context) (result, error){
 		capabilityInspect: a.inspect,
-		capabilityStart:   func(ctx context.Context) (result, error) { return a.power(ctx, startAction) },
-		capabilityStop:    func(ctx context.Context) (result, error) { return a.power(ctx, stopAction) },
+		capabilityStart:   func(ctx context.Context) (result, error) { return a.power(ctx, startAction, by) },
+		capabilityStop:    func(ctx context.Context) (result, error) { return a.power(ctx, stopAction, by) },
 	}[request.Params.Capability]
 	if !ok {
 		return adapter.InvokeResponse{}, errors.New("unsupported Proxmox hosting capability")
@@ -168,6 +178,9 @@ func (a *Adapter) Invoke(ctx context.Context, request adapter.InvokeRequest) (ad
 		return adapter.InvokeResponse{}, err
 	}
 	defer func() { <-a.turn }()
+	if err := a.loadPending(); err != nil {
+		return adapter.InvokeResponse{}, err
+	}
 	outcome, err := handler(ctx)
 	if err != nil {
 		return adapter.InvokeResponse{}, err

@@ -19,11 +19,11 @@ const (
 )
 
 var (
-	// errRefused means Cloudflare answered with a 4xx status, so the request
-	// changed nothing.
+	// errRefused means Cloudflare answered with a 4xx status other than 408,
+	// or the request was never sent, so it changed nothing.
 	errRefused = errors.New("Cloudflare refused the request")
-	// errUncertain covers transport errors, 5xx replies, and malformed
-	// replies: a mutating request may or may not have been applied.
+	// errUncertain covers transport errors, 408 and 5xx replies, and
+	// malformed replies: a mutating request may or may not have been applied.
 	errUncertain = errors.New("Cloudflare request outcome is unknown")
 
 	recordIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -72,6 +72,10 @@ func (c *client) records(ctx context.Context, token []byte, name, recordType str
 	}
 	var records []dnsRecord
 	if err := json.Unmarshal(envelope.Result, &records); err != nil {
+		return nil, errUncertain
+	}
+	// An empty list is []. A null result does not show that no record exists.
+	if records == nil {
 		return nil, errUncertain
 	}
 	if envelope.ResultInfo != nil && envelope.ResultInfo.TotalCount > len(records) {
@@ -147,6 +151,9 @@ func (c *client) newRequest(ctx context.Context, token []byte, spec apiRequest) 
 func decodeAPIResponse(response *http.Response, envelope *apiEnvelope) error {
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil || len(data) > maxResponseBytes {
+		return errUncertain
+	}
+	if response.StatusCode == http.StatusRequestTimeout {
 		return errUncertain
 	}
 	if response.StatusCode >= 400 && response.StatusCode < 500 {
