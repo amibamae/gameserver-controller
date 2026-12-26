@@ -71,8 +71,8 @@ func checkRegisteredAssertion(operation store.OperationRecord, step store.Operat
 }
 
 // checkRecoverRegister is the gate before routing returns: the server must
-// be validating, readiness fresh for the new runtime, and the assertion
-// sent with the registration current.
+// be validating, readiness fresh for the new runtime, the assertion
+// sent with the registration current, and all evidence so far in order.
 func checkRecoverRegister(c recoverCheck) error {
 	if err := requireState(c.server, "registration requires the validating server", protocolstate.ServerValidating); err != nil {
 		return err
@@ -82,6 +82,9 @@ func checkRecoverRegister(c recoverCheck) error {
 	}
 	if err := checkRegisteredAssertion(c.operation, c.step, c.workflow.clock()); err != nil {
 		return refuseRecovery("The readiness assertion for re-registration is not current (" + err.Error() + "); the backend stays drained.")
+	}
+	if err := checkEventOrder(recoverEvents(c.operation)[:eventsBeforeRegister]); err != nil {
+		return refuseRecovery("The recovery evidence is out of order (" + err.Error() + "); the backend stays drained.")
 	}
 	return nil
 }
