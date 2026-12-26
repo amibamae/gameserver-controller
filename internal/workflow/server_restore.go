@@ -931,32 +931,6 @@ func restoreApplySucceeded(operation store.OperationRecord, schemas schemaRuntim
 	return true
 }
 
-func restoreInspectionSucceeded(operation store.OperationRecord, schemas schemaRuntime, backupID string, server store.LogicalServer) bool {
-	step := operationStep(operation, restoreInspectStep)
-	if step.Status != protocolstate.StepSucceeded || schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":game:restore-output", step.Output) != nil {
-		return false
-	}
-	var output restoreGameResult
-	apply := operationStep(operation, restoreApplyStep)
-	var applied restoreGameResult
-	if json.Unmarshal(step.Output, &output) != nil || output.BackupID != backupID || output.EnvironmentID != server.EnvironmentID || output.Outcome != "restored" ||
-		output.TargetGenerationID != restoreDataGeneration(operation.OperationID) || !restoreTargetMatches(stepField(apply.Input, "target"), server) ||
-		!equalJSON(stepField(apply.Input, "target"), output.Target) ||
-		!equalJSON(output.RestoreExecutionRef, stepField(apply.Output, "restore_execution_ref")) ||
-		json.Unmarshal(apply.Output, &applied) != nil || output.SourceGenerationID == "" || output.SourceGenerationID != applied.SourceGenerationID {
-		return false
-	}
-	if !restoreInspectionFollowsDispatch(step, output.ObservedAt) || !restoreValidationChecksCurrentAt(output.ValidationChecks, output.ObservedAt, maxReadinessAssertionTTL) {
-		return false
-	}
-	for _, item := range output.ValidationChecks {
-		if item.Result != "pass" {
-			return false
-		}
-	}
-	return restoreRequiredChecksPass(output.ValidationChecks, restoreRequiredChecks(operation))
-}
-
 func restoreRequiredChecks(operation store.OperationRecord) []string {
 	var input struct {
 		Required []string `json:"required_check_ids"`

@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -57,6 +58,55 @@ func checkRepeatedRestoreRead(step store.OperationStep, state protocolstate.Serv
 		return fmt.Errorf("repeated restore step %q requires the server to be %s", step.StepID, read.repeatedIn)
 	}
 	return nil
+}
+
+// restoreInspectionSucceeded reports whether the recorded inspection proves
+// that this operation's restore call put the backup on the exact target.
+func restoreInspectionSucceeded(operation store.OperationRecord, schemas schemaRuntime, backupID string, server store.LogicalServer) bool {
+	step := operationStep(operation, restoreInspectStep)
+	if step.Status != protocolstate.StepSucceeded || schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":game:restore-output", step.Output) != nil {
+		return false
+	}
+	var output restoreGameResult
+	if json.Unmarshal(step.Output, &output) != nil || output.BackupID != backupID || output.Outcome != "restored" {
+		return false
+	}
+	if !restoreInspectionNamesTarget(operation, output, server) || !restoreInspectionNamesCall(operationStep(operation, restoreApplyStep), output) {
+		return false
+	}
+	if !restoreInspectionFollowsDispatch(step, output.ObservedAt) || !restoreValidationChecksCurrentAt(output.ValidationChecks, output.ObservedAt, maxReadinessAssertionTTL) {
+		return false
+	}
+	return restoreInspectionChecksPass(operation, output.ValidationChecks)
+}
+
+// restoreInspectionNamesTarget requires the planned target, which is still the
+// server's, and the data generation of this operation.
+func restoreInspectionNamesTarget(operation store.OperationRecord, output restoreGameResult, server store.LogicalServer) bool {
+	planned := stepField(operationStep(operation, restoreApplyStep).Input, "target")
+	if output.EnvironmentID != server.EnvironmentID || output.TargetGenerationID != restoreDataGeneration(operation.OperationID) {
+		return false
+	}
+	return restoreTargetMatches(planned, server) && equalJSON(planned, output.Target)
+}
+
+// restoreInspectionNamesCall requires the execution and the source data that
+// the restore call itself reported.
+func restoreInspectionNamesCall(apply store.OperationStep, output restoreGameResult) bool {
+	var applied restoreGameResult
+	if json.Unmarshal(apply.Output, &applied) != nil || !equalJSON(output.RestoreExecutionRef, stepField(apply.Output, "restore_execution_ref")) {
+		return false
+	}
+	return output.SourceGenerationID != "" && output.SourceGenerationID == applied.SourceGenerationID
+}
+
+func restoreInspectionChecksPass(operation store.OperationRecord, checks []restoreValidationCheck) bool {
+	for _, item := range checks {
+		if item.Result != "pass" {
+			return false
+		}
+	}
+	return restoreRequiredChecksPass(checks, restoreRequiredChecks(operation))
 }
 
 // restoreInspectionFollowsDispatch bounds an inspection of the restored data by
