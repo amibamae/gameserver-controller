@@ -79,13 +79,15 @@ func (w *ServerRecoverWorkflow) BuildSuccessResult(ctx context.Context, operatio
 func recoverFailureSummary(operation store.OperationRecord, mutated bool) string {
 	switch {
 	case recoverDrainRejected(operation):
-		return "Server recovery stopped because the proxy rejected the backend drain; it changed nothing, and no game save or restart was issued."
+		return "Server recovery stopped because the proxy rejected the backend drain; this recovery changed nothing, and no game save or restart was issued."
 	case !mutated:
 		return "Server recovery stopped before any mutation; the backend, game and runtime were left unchanged."
 	case recoverRegisterConfirmed(operation):
 		return "The proxy confirmed the backend registered, but server recovery was not proven; check the backend and the server before relying on them."
 	case operationStep(operation, recoverRegisterStep).Attempt > 0 && !recoverBackendDrained(operation, recoverRegisterStep):
 		return "Server recovery did not complete, and the proxy did not confirm the backend registration it was sent; check whether the proxy routes players to the backend."
+	// The engine sends every such drain to an operator today, so this only
+	// keeps the default below from claiming an unconfirmed drain.
 	case !recoverDrainConfirmed(operation):
 		return "Server recovery did not complete, and the proxy did not confirm the backend drained; check whether the proxy still routes players to it."
 	default:

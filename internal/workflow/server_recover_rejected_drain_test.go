@@ -289,3 +289,13 @@ func TestServerRecoverRefusedDispatchLeavesServerDegraded(t *testing.T) {
 		t.Fatalf("summary/partial = %s/%s, want nothing changed", summary, partial)
 	}
 }
+
+// TestRecoverFailureSummaryOfAnUnconfirmedDrain builds the summary directly,
+// because no workflow run fails with an unconfirmed drain.
+func TestRecoverFailureSummaryOfAnUnconfirmedDrain(t *testing.T) {
+	operation := store.OperationRecord{Steps: []store.OperationStep{{StepID: recoverDrainStep, Status: protocolstate.StepOutcomeUnknown, Attempt: 1}}}
+	want := "Server recovery did not complete, and the proxy did not confirm the backend drained; check whether the proxy still routes players to it."
+	if got := recoverFailureSummary(operation, recoverDrainMayHaveEffect(operation)); got != want {
+		t.Fatalf("failure summary = %q", got)
+	}
+}

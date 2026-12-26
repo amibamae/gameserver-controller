@@ -77,8 +77,9 @@ func projectRecoverFromDegraded(operation store.OperationRecord) (protocolstate.
 
 // recoverDrainMayHaveEffect reports whether the drain has an outcome other
 // than a definite "nothing changed". A running drain has no outcome yet: its
-// server stays degraded, which is not routable either, and a controller
-// restart records it as unknown. A failed step was never sent.
+// server stays degraded, which is not routable either, and the next run or a
+// controller restart records it as unknown. A failed step was never sent; a
+// Reconcile that fails or retries a drain would have to change this.
 func recoverDrainMayHaveEffect(operation store.OperationRecord) bool {
 	switch operationStep(operation, recoverDrainStep).Status {
 	case protocolstate.StepWaiting, protocolstate.StepOutcomeUnknown:
