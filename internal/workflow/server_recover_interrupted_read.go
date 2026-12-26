@@ -6,11 +6,12 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
-// RetryInterruptedRead keeps a read that a controller stop cut short after the
-// restart, so the next controller repeats it. Failing the operation there
+// RetryInterruptedRead keeps a read after the restart that ended without a
+// definite answer, such as one a controller stop cut short, so it is repeated. Failing the operation there
 // would leave a healthy game behind a drained backend, and a new recovery is
-// refused while the game is healthy. A read before the drain still fails the
-// operation, which has changed nothing.
+// refused while the game is healthy. A read before the drain that a
+// normal stop cuts short still fails the operation, which has changed nothing.
+// After a crash there, Reconcile asks for an operator.
 //
 // Readiness must be observed no earlier than its own dispatch, but the step
 // keeps only the start time of its first attempt. recoverStartedRuntime
