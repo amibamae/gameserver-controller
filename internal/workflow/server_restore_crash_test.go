@@ -389,6 +389,26 @@ func TestRepeatedRestoreReadinessProvesTheInspectedRuntime(t *testing.T) {
 	}
 }
 
+// checkRepeatRefusal checks step after attempt attempts in every server state
+// that a restore can meet. Only the accepted ones may let it repeat.
+func checkRepeatRefusal(t *testing.T, stepID, refusal string, attempt int, accepts []protocolstate.ServerState) {
+	t.Helper()
+	f := newPlannedRestoreR3Fixture(t, restoreR3ReplaceStart)
+	restoreR3CompleteThrough(t, f, stepID)
+	f.step(stepID).Attempt, f.step(stepID).Status = attempt, protocolstate.StepOutcomeUnknown
+	for _, state := range []protocolstate.ServerState{protocolstate.ServerReady, protocolstate.ServerDegraded, protocolstate.ServerStopped, protocolstate.ServerRestoring,
+		protocolstate.ServerStarting, protocolstate.ServerValidating, protocolstate.ServerFailed} {
+		f.server().LifecycleState = state
+		want := refusal
+		if slices.Contains(accepts, state) {
+			want = ""
+		}
+		if got := restoreR3ErrText(restoreR3Check(f, stepID)); got != want {
+			t.Errorf("%s after %d attempts while %s = %q, want %q", stepID, attempt, state, got, want)
+		}
+	}
+}
+
 // TestRepeatedRestoreReadRequiresItsLifecycleState pins the server in which each
 // read may be repeated. A read after the write accepts one state. The operation
 // does not record whether a server was stopped or failed before the write, so
@@ -396,8 +416,6 @@ func TestRepeatedRestoreReadinessProvesTheInspectedRuntime(t *testing.T) {
 func TestRepeatedRestoreReadRequiresItsLifecycleState(t *testing.T) {
 	stoppedOrFailed := []protocolstate.ServerState{protocolstate.ServerStopped, protocolstate.ServerFailed}
 	const beforeWrite = "a repeated read before the restore write requires a server that is still stopped or failed"
-	states := []protocolstate.ServerState{protocolstate.ServerReady, protocolstate.ServerDegraded, protocolstate.ServerStopped, protocolstate.ServerRestoring,
-		protocolstate.ServerStarting, protocolstate.ServerValidating, protocolstate.ServerFailed}
 	for _, tc := range []struct {
 		step, refusal string
 		accepts       []protocolstate.ServerState
@@ -410,19 +428,7 @@ func TestRepeatedRestoreReadRequiresItsLifecycleState(t *testing.T) {
 		{restoreReadinessStep, `repeated restore step "check-readiness" requires the server to be validating`, []protocolstate.ServerState{protocolstate.ServerValidating}},
 	} {
 		for _, attempt := range []int{1, 2} {
-			f := newPlannedRestoreR3Fixture(t, restoreR3ReplaceStart)
-			restoreR3CompleteThrough(t, f, tc.step)
-			f.step(tc.step).Attempt, f.step(tc.step).Status = attempt, protocolstate.StepOutcomeUnknown
-			for _, state := range states {
-				f.server().LifecycleState = state
-				want := tc.refusal
-				if slices.Contains(tc.accepts, state) {
-					want = ""
-				}
-				if got := restoreR3ErrText(restoreR3Check(f, tc.step)); got != want {
-					t.Errorf("%s after %d attempts while %s = %q, want %q", tc.step, attempt, state, got, want)
-				}
-			}
+			checkRepeatRefusal(t, tc.step, tc.refusal, attempt, tc.accepts)
 		}
 	}
 	// A first readback also accepts a restoring server.

@@ -327,10 +327,6 @@ func TestServerRestoreR3ReconcileNeedsOperator(t *testing.T) {
 // restarted controller repeats, and that this needs no adapter call.
 func TestServerRestoreR3ReconcileRepeatsOnlyReads(t *testing.T) {
 	fixture := newPlannedRestoreR3Fixture(t, restoreR3ReplaceStart)
-	ended, end := context.WithCancel(context.Background())
-	end()
-	otherOperation := fixture.operation
-	otherOperation.OperationType = "server.provision"
 	readback := store.OperationStep{StepID: restoreReadbackStepID(0), CapabilityName: "storage.object.get"}
 	for _, step := range append(slices.Clone(fixture.operation.Steps), readback) {
 		read := step.StepID != restoreApplyStep && step.StepID != restoreStartStep
@@ -342,36 +338,45 @@ func TestServerRestoreR3ReconcileRepeatsOnlyReads(t *testing.T) {
 		if fixture.workflow.RetryInterruptedRead(fixture.operation, otherCall) {
 			t.Errorf("RetryInterruptedRead %s calling game.restore = true", step.StepID)
 		}
-		repeated := ResolutionNeedsOperator
-		if read {
-			repeated = ResolutionSafeToRetry
-		}
-		for _, tc := range []struct {
-			name      string
-			ctx       context.Context
-			operation store.OperationRecord
-			step      store.OperationStep
-			want      ResolutionState
-		}{
-			{"planned step", context.Background(), fixture.operation, step, repeated},
-			{"ended run", ended, fixture.operation, step, ResolutionNeedsOperator},
-			{"another operation type", context.Background(), otherOperation, step, ResolutionNeedsOperator},
-			{"another capability", context.Background(), fixture.operation, otherCall, ResolutionNeedsOperator},
-		} {
-			resolution, err := fixture.workflow.Reconcile(tc.ctx, tc.operation, tc.step)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(resolution, Resolution{State: tc.want}) {
-				t.Errorf("%s of %s = %+v, want %s", tc.name, step.StepID, resolution, tc.want)
-			}
-		}
+		checkRestoreRepeat(t, fixture.workflow, fixture.operation, step, read)
+		checkRestoreRepeat(t, fixture.workflow, fixture.operation, otherCall, false)
 	}
-	var missing *ServerRestoreWorkflow
-	if resolution, err := missing.Reconcile(context.Background(), fixture.operation, readback); err != nil || resolution.State != ResolutionNeedsOperator {
-		t.Errorf("nil workflow = %+v, %v, want needs_operator", resolution, err)
-	}
+	restoreResolutionCase{nil, context.Background(), fixture.operation, readback}.check(t, ResolutionNeedsOperator)
 	if calls := len(fixture.adapters.calls); calls != 0 {
 		t.Errorf("reconciliation called an adapter %d times", calls)
+	}
+}
+
+// checkRestoreRepeat requires step to be repeated only when it is a read, in a
+// live run of a restore.
+func checkRestoreRepeat(t *testing.T, workflow *ServerRestoreWorkflow, operation store.OperationRecord, step store.OperationStep, read bool) {
+	t.Helper()
+	want := ResolutionNeedsOperator
+	if read {
+		want = ResolutionSafeToRetry
+	}
+	restoreResolutionCase{workflow, context.Background(), operation, step}.check(t, want)
+	ended, end := context.WithCancel(context.Background())
+	end()
+	restoreResolutionCase{workflow, ended, operation, step}.check(t, ResolutionNeedsOperator)
+	operation.OperationType = "server.provision"
+	restoreResolutionCase{workflow, context.Background(), operation, step}.check(t, ResolutionNeedsOperator)
+}
+
+type restoreResolutionCase struct {
+	workflow  *ServerRestoreWorkflow
+	ctx       context.Context
+	operation store.OperationRecord
+	step      store.OperationStep
+}
+
+func (tc restoreResolutionCase) check(t *testing.T, want ResolutionState) {
+	t.Helper()
+	resolution, err := tc.workflow.Reconcile(tc.ctx, tc.operation, tc.step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(resolution, Resolution{State: want}) {
+		t.Errorf("%s calling %s in %s = %+v, want %s", tc.step.StepID, tc.step.CapabilityName, tc.operation.OperationType, resolution, want)
 	}
 }
