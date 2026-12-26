@@ -45,7 +45,7 @@ func assertControllerRefusesNegotiatedDowngrade(t *testing.T, supported, rejecte
 	frames := make(chan frameResult, 1)
 	frames <- frameResult{frame: frame}
 	close(frames)
-	connection := &Process{schemas: loadSchemas(t), cmd: &exec.Cmd{}, stdin: input, frames: frames, closed: make(chan struct{})}
+	connection := &child{schemas: loadSchemas(t), cmd: &exec.Cmd{}, stdin: input, frames: frames, closed: make(chan struct{})}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

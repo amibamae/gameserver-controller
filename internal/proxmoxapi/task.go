@@ -13,8 +13,8 @@ import (
 var ErrTaskWaitInterrupted = errors.New("Proxmox VE task wait interrupted")
 
 // upidPattern matches UPID:node:pid:pstart:starttime:type:id:user: and
-// captures the node, task type and ID.
-var upidPattern = regexp.MustCompile(`^UPID:([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?):[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:([A-Za-z0-9_-]+):([A-Za-z0-9._-]*):[^\s:/]+:$`)
+// captures the node, task type, ID and user.
+var upidPattern = regexp.MustCompile(`^UPID:([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?):[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:[0-9A-Fa-f]{8,16}:([A-Za-z0-9_-]+):([A-Za-z0-9._-]*):([^\s:/]+):$`)
 
 type upidParts struct {
 	node, taskType, id string
