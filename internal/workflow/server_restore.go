@@ -946,7 +946,7 @@ func restoreInspectionSucceeded(operation store.OperationRecord, schemas schemaR
 		json.Unmarshal(apply.Output, &applied) != nil || output.SourceGenerationID == "" || output.SourceGenerationID != applied.SourceGenerationID {
 		return false
 	}
-	if !observationIsFreshForStep(output.ObservedAt, step) || !restoreValidationChecksCurrentAt(output.ValidationChecks, output.ObservedAt, maxReadinessAssertionTTL) {
+	if !restoreInspectionFollowsDispatch(step, output.ObservedAt) || !restoreValidationChecksCurrentAt(output.ValidationChecks, output.ObservedAt, maxReadinessAssertionTTL) {
 		return false
 	}
 	for _, item := range output.ValidationChecks {

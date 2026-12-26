@@ -31,7 +31,9 @@ type restoreWorld struct {
 	fixture *restorePlanTestFixture
 	storage *stagedRestoreStorage
 	unit    string
-	calls   []string
+	// inspectionAge is how old the evidence of a restore inspection is.
+	inspectionAge time.Duration
+	calls         []string
 }
 
 func (w *restoreWorld) Invoke(ctx context.Context, adapterID string, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
@@ -39,7 +41,11 @@ func (w *restoreWorld) Invoke(ctx context.Context, adapterID string, request ada
 	fakes := map[string]*fakeadapter.Scripted{"hosting.fake": w.fixture.hosting, "execution.fake": w.fixture.execution,
 		"game.paper": w.fixture.gameScript, "storage.fake": w.storage.Scripted}
 	now := time.Now().UTC()
-	output, err := json.Marshal(w.reply(name, decodeObject(request.Params.Input), now.Format(time.RFC3339Nano)))
+	observed := now
+	if name == "game.restore.inspect" {
+		observed = now.Add(-w.inspectionAge)
+	}
+	output, err := json.Marshal(w.reply(name, decodeObject(request.Params.Input), observed.Format(time.RFC3339Nano)))
 	if err != nil {
 		return adapter.InvokeResponse{}, err
 	}
@@ -228,6 +234,72 @@ func (f *interruptedRestore) checkProvenRuntime(t *testing.T, finished store.Ope
 		if named := stepFieldString(operationStep(finished, step).Output, "runtime_id"); named != running {
 			t.Errorf("%s names runtime %q, want %q", step, named, running)
 		}
+	}
+}
+
+// TestRestoreInspectionIsBoundByItsOwnAttempt pins the oldest observation that
+// proves a restore. A first attempt is bounded by its start and a repeated one
+// by its recorded reply, both less the clock-skew allowance.
+func TestRestoreInspectionIsBoundByItsOwnAttempt(t *testing.T) {
+	recorded := time.Now().UTC()
+	started := recorded.Add(-10 * time.Minute)
+	for _, tc := range []struct {
+		name     string
+		attempt  int
+		recorded *time.Time
+		observed time.Time
+		want     bool
+	}{
+		{"first attempt, oldest accepted", 1, &recorded, started.Add(-readinessClockSkew), true},
+		{"first attempt, too old", 1, &recorded, started.Add(-readinessClockSkew - time.Nanosecond), false},
+		{"first attempt without a recorded reply", 1, nil, started, true},
+		{"repeated attempt, oldest accepted", 2, &recorded, recorded.Add(-readinessClockSkew), true},
+		{"repeated attempt, too old", 2, &recorded, recorded.Add(-readinessClockSkew - time.Nanosecond), false},
+		{"repeated attempt, as old as the first", 2, &recorded, started, false},
+		{"repeated attempt without a recorded reply", 2, nil, recorded, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPlannedRestoreR3Fixture(t, restoreR3ReplaceStart)
+			restoreR3CompleteThrough(t, f, restoreStartStep)
+			observed := tc.observed.Format(time.RFC3339Nano)
+			restoreR3Output(restoreInspectStep, observed, "observed_at")(t, f)
+			restoreR3Output(restoreInspectStep, []any{map[string]any{"check_id": "world.loaded", "result": "pass", "observed_at": observed}}, "validation_checks")(t, f)
+			step := f.step(restoreInspectStep)
+			step.Attempt, step.StartedAt, step.CompletedAt = tc.attempt, &started, tc.recorded
+			want := "runtime start requires an explicitly requested and verified restore"
+			if tc.want {
+				want = ""
+			}
+			if got := restoreR3ErrText(restoreR3Check(f, restoreStartStep)); got != want {
+				t.Errorf("start after the inspection = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestRepeatedRestoreInspectionNeedsItsOwnEvidence pins what a repeated
+// inspection that is too old leaves behind: no unit start, and a server whose
+// data is unknown. A first inspection of that age still passes.
+func TestRepeatedRestoreInspectionNeedsItsOwnEvidence(t *testing.T) {
+	refused := map[bool]stoppedState{
+		true:  {protocolstate.OperationNeedsOperator, protocolstate.StepSucceeded, 2, protocolstate.ServerRestoring, "unknown", interruptedRestoreID},
+		false: {protocolstate.OperationFailed, protocolstate.StepSucceeded, 2, protocolstate.ServerFailed, "unknown", ""},
+	}
+	for _, plan := range restoreReadPlans {
+		t.Run(plan.name, func(t *testing.T) {
+			first := newInterruptedRestore(t, plan.start)
+			first.world.inspectionAge = readinessClockSkew
+			first.run(t)
+			first.check(t, restoreInspectStep, stoppedState{protocolstate.OperationSucceeded, protocolstate.StepSucceeded, 1, plan.server, "known", ""})
+
+			repeated := newInterruptedRestore(t, plan.start)
+			repeated.world.inspectionAge = readinessClockSkew
+			repeated.crash(t, restoreInspectStep, true)
+			repeated.restart(t)
+			repeated.run(t)
+			repeated.check(t, restoreInspectStep, refused[plan.start])
+			repeated.checkSent(t, 1, 0)
+		})
 	}
 }
 

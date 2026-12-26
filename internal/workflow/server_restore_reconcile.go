@@ -59,6 +59,15 @@ func checkRepeatedRestoreRead(step store.OperationStep, state protocolstate.Serv
 	return nil
 }
 
+// restoreInspectionFollowsDispatch bounds an inspection of the restored data by
+// the attempt that made it. The step keeps the start of its first attempt, so
+// a repeated one is bounded as a repeated readiness check is, with the same
+// limit: see readinessDispatch.
+func restoreInspectionFollowsDispatch(step store.OperationStep, observedAt string) bool {
+	step.StartedAt = readinessDispatch(step)
+	return observationIsFreshForStep(observedAt, step)
+}
+
 // RetryInterruptedRead keeps a read that a controller stop cut short, so the
 // restarted controller repeats it, as it does after a crash, instead of
 // failing the restore.
