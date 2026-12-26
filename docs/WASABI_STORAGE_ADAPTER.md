@@ -14,11 +14,18 @@ controller. Treat it as not yet validated against a live Wasabi account.
 The adapter uses AWS SDK for Go v2 with a regional Wasabi S3 endpoint. It only
 accepts HTTPS hosts under `wasabisys.com`, uses path-style bucket addressing,
 and does not load the AWS environment, shared credential files, or instance
-metadata credential chains. Upload and download bodies stay outside JSON-RPC.
+metadata credential chains. It does not follow redirects, so only the configured
+endpoint receives signed requests. Upload and download bodies stay outside JSON-RPC.
 Before sending an upload, the adapter spools it into a private temporary file
 and verifies the declared length and SHA-256. This avoids writing malformed
 data to Wasabi, at the cost of temporary disk space up to `MaxObjectBytes`.
-The upload is multipart-capable and uses one part at a time. Downloads stream
+The upload is multipart-capable and uses one part at a time. If it
+fails, including by running out of time, the adapter spends up to 5 more seconds
+removing the parts already stored. That needs the
+`s3:AbortMultipartUpload` permission, and a failed removal is not reported. Parts
+can still stay behind, for example when the controller is killed or the provider
+is unreachable, so set a bucket lifecycle rule that aborts incomplete multipart
+uploads. Downloads stream
 directly to the controller-provided bounded destination and are only reported
 complete after size and SHA-256 checks pass. Provider version IDs are returned
 when available. ETags are reported as metadata and are never treated as
@@ -86,12 +93,16 @@ complete.
   destination, and reports `copied` only after reading the new object back and
   matching the expected size and SHA-256. A copy that fails after the provider
   call is reported as a possible side effect so the core reconciles it. The
+  copy request is sent once and never retried, because each repeat could create
+  another object version. The
   existence check and the copy are not atomic; the core must still allocate
   unique destination keys.
 - **Delete** removes exactly one version. Requests without a real version ID,
   including the mutable `null` version, are rejected, so the adapter cannot
   broaden a delete. An `if_match_etag` is compared against the exact version
   before deletion. The result comes from inspecting the version afterwards.
+  A delete without a reply may be sent again, because that version can only be
+  removed once.
   Core authorization, retention checks, and audit remain the core's job.
 - **Versioning inspection** maps the bucket status to `enabled`, `suspended`, or
   `disabled`; a failed call reports `unknown`.
@@ -102,7 +113,8 @@ complete.
 ## Validation status
 
 The package tests use an in-memory S3 API fake and validate every request and
-result against the embedded protocol schemas. They do not contact Wasabi, validate a live key policy, or test a
+result against the embedded protocol schemas. The retry and cleanup tests run the
+real AWS client over a scripted HTTP transport. None of them contacts Wasabi, validates a live key policy, or tests a
 real Wasabi account. Before wiring the adapter into a runtime, finish
 configuration and secret-reference integration, add lifecycle and
 cross-environment tests, and run an isolated staging upload/readback using a

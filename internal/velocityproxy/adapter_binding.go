@@ -2,8 +2,52 @@ package velocityproxy
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// Reasons for refusing a drain or unregister before it is sent.
+const (
+	reasonOtherInstance         = "backend_bound_to_other_instance"
+	reasonInspectionUnavailable = "backend_inspection_unavailable"
+	reasonObservationInvalid    = "backend_observation_invalid"
+)
+
+// changeProblem returns why a drain or unregister for the instance must not be
+// sent after an inspection, or "" when it may be. It ignores the backend's
+// address: taking players away from the requested instance stays safe after its
+// address changed. An unregistered backend belongs to no instance, so the
+// proxy decides what the request does.
+func changeProblem(observed BackendObservation, inspectErr error, instance ResourceRef) string {
+	switch {
+	case errors.Is(inspectErr, errBridgeResponse):
+		return reasonObservationInvalid
+	case inspectErr != nil:
+		return reasonInspectionUnavailable
+	case observed.ObservedAt.IsZero():
+		return reasonObservationInvalid
+	}
+	switch observed.Registration {
+	case Unregistered:
+		return ""
+	case Registered, Draining:
+		return instanceProblem(observed.InstanceRef, instance)
+	default:
+		return reasonObservationInvalid
+	}
+}
+
+// instanceProblem compares the instance a backend is bound to with the
+// requested one.
+func instanceProblem(bound *ResourceRef, instance ResourceRef) string {
+	if bound == nil {
+		return reasonObservationInvalid
+	}
+	if *bound != instance {
+		return reasonOtherInstance
+	}
+	return ""
+}
 
 // boundState maps a proxy observation to the protocol state of the exact
 // requested instance. A backend name bound to another instance, or to an

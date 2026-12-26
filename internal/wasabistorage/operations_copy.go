@@ -33,7 +33,7 @@ func (a *Adapter) copyObject(ctx context.Context, request adapter.InvokeRequest)
 	if err := a.checkCopyDestination(ctx, client, input.Destination); err != nil {
 		return nil, err
 	}
-	result, err := client.CopyObject(ctx, a.copyRequest(input))
+	result, err := client.CopyObject(ctx, a.copyRequest(input), sendOnce)
 	if err != nil {
 		return nil, sideEffectError("Wasabi server-side copy failed")
 	}

@@ -29,11 +29,11 @@ func TestPowerFollowsTheTaskAndConfirmsTheGuest(t *testing.T) {
 		stopTask:   {finished(stopUPID)},
 	})
 	f.checkPower(t, "start", capabilityStart, wantPower{outcome: "completed", state: "active", upid: startUPID,
-		calls: []string{statusPath, startPath, startTask, startTask, statusPath}})
+		calls: []string{statusPath, tasksPath, startPath, startTask, startTask, statusPath}})
 	f.checkPower(t, "start again", capabilityStart, wantPower{outcome: "completed", state: "active", calls: []string{statusPath}})
 	f.proxmox.set(statusPath, running, stopped)
 	f.checkPower(t, "stop", capabilityStop, wantPower{outcome: "completed", state: "stopped", upid: stopUPID,
-		calls: []string{statusPath, stopPath, stopTask, statusPath}})
+		calls: []string{statusPath, tasksPath, stopPath, stopTask, statusPath}})
 	if got := f.proxmox.bodies[stopPath]; got != "timeout=75" {
 		t.Fatalf("shutdown form = %q, want only the timeout", got)
 	}
@@ -70,12 +70,12 @@ func TestLostReplyIsNeverSentTwice(t *testing.T) {
 			t.Run(tt.name+"/"+name, func(t *testing.T) {
 				f := newFixture(t, testCredentials{}, map[string][]reply{statusPath: {tt.before}, tt.route: {answer}})
 				f.checkPower(t, "first", tt.capability, wantPower{outcome: "outcome_unknown", state: "unknown",
-					diagnostic: "the reply to the " + tt.action + " request was lost or unclear", calls: []string{statusPath, tt.route}})
-				unresolved := wantPower{outcome: "outcome_unknown", state: "unknown", calls: []string{statusPath},
+					diagnostic: "the reply to the " + tt.action + " request was lost or unclear", calls: []string{statusPath, tasksPath, tt.route}})
+				unresolved := wantPower{outcome: "outcome_unknown", state: "unknown", calls: []string{tasksPath, statusPath},
 					diagnostic: "an earlier " + tt.action + " request is unresolved; the guest's state may still change"}
 				f.checkPower(t, "retry", tt.capability, unresolved)
 				f.proxmox.set(statusPath, tt.after)
-				f.checkPower(t, "retry after it took effect", tt.capability, wantPower{outcome: "completed", state: tt.state, calls: []string{statusPath}})
+				f.checkPower(t, "retry after it took effect", tt.capability, wantPower{outcome: "completed", state: tt.state, calls: []string{tasksPath, statusPath}})
 			})
 		}
 	}
@@ -92,14 +92,16 @@ func TestHoldLength(t *testing.T) {
 // effect. An early read cannot tell it from a task still running.
 func TestLostRequestIsRetriedOnlyAfterTheHold(t *testing.T) {
 	f := newFixture(t, testCredentials{}, map[string][]reply{statusPath: {stopped}, startPath: {lost}})
-	unresolved := wantPower{outcome: "outcome_unknown", state: "unknown", diagnostic: unresolvedStart, calls: []string{statusPath}}
-	f.checkPower(t, "first", capabilityStart, wantPower{outcome: "outcome_unknown", state: "unknown", diagnostic: lostStart, calls: []string{statusPath, startPath}})
+	unresolved := wantPower{outcome: "outcome_unknown", state: "unknown", diagnostic: unresolvedStart, calls: []string{tasksPath, statusPath}}
+	f.checkPower(t, "first", capabilityStart, wantPower{outcome: "outcome_unknown", state: "unknown", diagnostic: lostStart, calls: []string{statusPath, tasksPath, startPath}})
 
-	f.now = testClock.Add(unresolvedHold - time.Second)
-	f.checkPendingInspect(t, "early inspection", wantPower{state: "stopped", diagnostic: unresolvedStart, calls: []string{statusPath}})
+	firstLook := testClock.Add(time.Hour) // The hold starts here, not when the request was sent.
+	f.now = firstLook
+	f.checkPendingInspect(t, "first look", wantPower{state: "stopped", diagnostic: unresolvedStart, calls: []string{tasksPath, statusPath}})
+	f.now = firstLook.Add(unresolvedHold - time.Second)
 	f.checkPower(t, "retry inside the hold", capabilityStart, unresolved)
 
-	f.now = testClock.Add(unresolvedHold)
+	f.now = firstLook.Add(unresolvedHold)
 	f.proxmox.set(statusPath, guestReply("running", "paused"))
 	f.checkPower(t, "retry with the guest unclear", capabilityStart, unresolved)
 
@@ -107,11 +109,11 @@ func TestLostRequestIsRetriedOnlyAfterTheHold(t *testing.T) {
 	f.proxmox.set(startTask, finished(startUPID))
 	f.proxmox.set(statusPath, stopped, stopped, running)
 	f.checkPower(t, "retry after the hold", capabilityStart, wantPower{outcome: "completed", state: "active", upid: startUPID,
-		calls: []string{statusPath, statusPath, startPath, startTask, statusPath}})
+		calls: []string{tasksPath, statusPath, statusPath, tasksPath, startPath, startTask, statusPath}})
 }
 
-// TestInspectionSettlesAStart pins that an earlier start never blocks a stop
-// once the guest is seen running, whether or not its task is known.
+// TestInspectionSettlesAStart pins that an earlier start stops blocking a stop
+// once the guest is seen running and Proxmox shows that its task is over.
 func TestInspectionSettlesAStart(t *testing.T) {
 	forbidden := reply{http.StatusForbidden, ""}
 	tests := map[string]struct {
@@ -120,9 +122,9 @@ func TestInspectionSettlesAStart(t *testing.T) {
 		inspections []string
 	}{
 		"lost reply": {lost, forbidden, wantPower{outcome: "outcome_unknown", state: "unknown", diagnostic: lostStart,
-			calls: []string{statusPath, startPath}}, []string{statusPath}},
+			calls: []string{statusPath, tasksPath, startPath}}, []string{tasksPath, statusPath}},
 		"unreadable task": {startSent, forbidden, wantPower{outcome: "outcome_unknown", state: "unknown", upid: startUPID, diagnostic: unresolvedStart,
-			calls: []string{statusPath, startPath, startTask, statusPath}}, []string{startTask, statusPath}},
+			calls: []string{statusPath, tasksPath, startPath, startTask, tasksPath, statusPath}}, []string{startTask, tasksPath, statusPath}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -133,10 +135,17 @@ func TestInspectionSettlesAStart(t *testing.T) {
 			f.checkPower(t, "start", capabilityStart, tt.first)
 			f.checkError(t, "stop while the start is unresolved", capabilityStop, startBlocksStop, tt.inspections...)
 			f.proxmox.set(statusPath, running)
-			f.checkPendingInspect(t, "inspection", wantPower{state: "active", calls: tt.inspections})
+			settling := tt.inspections
+			if name == "lost reply" {
+				f.proxmox.set(tasksPath, taskListReply(listed(startUPID, false)))
+				f.proxmox.set(startTask, finished(startUPID))
+				settling = []string{tasksPath, startTask, statusPath}
+			}
+			f.checkPendingInspect(t, "inspection", wantPower{state: "active", calls: settling})
+			f.proxmox.set(tasksPath, taskListReply())
 			f.proxmox.set(statusPath, running, stopped)
 			f.checkPower(t, "stop", capabilityStop, wantPower{outcome: "completed", state: "stopped", upid: stopUPID,
-				calls: []string{statusPath, stopPath, stopTask, statusPath}})
+				calls: []string{statusPath, tasksPath, stopPath, stopTask, statusPath}})
 		})
 	}
 }
@@ -148,23 +157,23 @@ func TestStopSettlesAnEarlierStart(t *testing.T) {
 		stopPath: {ok(`{"data":"` + stopUPID + `"}`)}, stopTask: {finished(stopUPID)},
 	})
 	f.checkPower(t, "start", capabilityStart, wantPower{outcome: "outcome_unknown", state: "unknown", upid: startUPID, diagnostic: unresolvedStart,
-		calls: []string{statusPath, startPath, startTask, statusPath}})
+		calls: []string{statusPath, tasksPath, startPath, startTask, tasksPath, statusPath}})
 	f.checkPower(t, "stop", capabilityStop, wantPower{outcome: "completed", state: "stopped", upid: stopUPID,
-		calls: []string{startTask, statusPath, statusPath, stopPath, stopTask, statusPath}})
+		calls: []string{startTask, tasksPath, statusPath, statusPath, tasksPath, stopPath, stopTask, statusPath}})
 }
 
 func TestUnreadableGuestKeepsTheRequestPending(t *testing.T) {
 	const unreadable = "the start request is unresolved and the guest could not be read"
 	f := newFixture(t, testCredentials{}, map[string][]reply{statusPath: {stopped, lost}, startPath: {lost}})
-	f.checkPower(t, "start", capabilityStart, wantPower{outcome: "outcome_unknown", state: "unknown", diagnostic: lostStart, calls: []string{statusPath, startPath}})
+	f.checkPower(t, "start", capabilityStart, wantPower{outcome: "outcome_unknown", state: "unknown", diagnostic: lostStart, calls: []string{statusPath, tasksPath, startPath}})
 	f.now = testClock.Add(unresolvedHold)
 	if _, err := f.invoke(capabilityInspect); err == nil || err.Error() != "Proxmox guest inspection failed; the guest state is unknown" {
 		t.Fatalf("inspect error = %v", err)
 	}
 	f.proxmox.set(statusPath, reply{http.StatusForbidden, ""})
 	f.proxmox.takeCalls()
-	f.checkPower(t, "retry", capabilityStart, wantPower{outcome: "outcome_unknown", state: "unknown", diagnostic: unreadable, calls: []string{statusPath}})
-	f.checkError(t, "stop", capabilityStop, startBlocksStop, statusPath)
+	f.checkPower(t, "retry", capabilityStart, wantPower{outcome: "outcome_unknown", state: "unknown", diagnostic: unreadable, calls: []string{tasksPath, statusPath}})
+	f.checkError(t, "stop", capabilityStop, startBlocksStop, tasksPath, statusPath)
 }
 
 // TestRunningTaskIsResumed pins that a retry follows the known task and never
@@ -177,7 +186,7 @@ func TestRunningTaskIsResumed(t *testing.T) {
 	f.adapter.config.TaskWait = 200 * time.Millisecond
 	f.adapter.config.PollInterval = time.Second
 	accepted := wantPower{outcome: "accepted", state: "stopped", upid: startUPID, diagnostic: taskStillRuns}
-	accepted.calls = []string{statusPath, startPath, startTask, statusPath}
+	accepted.calls = []string{statusPath, tasksPath, startPath, startTask, statusPath}
 	f.checkPower(t, "start", capabilityStart, accepted)
 
 	f.now = testClock.Add(2 * unresolvedHold)
@@ -191,6 +200,7 @@ func TestRunningTaskIsResumed(t *testing.T) {
 	f.checkPower(t, "retry with the guest unclear", capabilityStart, unknown)
 	f.proxmox.set(statusPath, stopped)
 	f.proxmox.set(startTask, reply{http.StatusForbidden, ""})
+	unknown.calls = []string{startTask, tasksPath, statusPath}
 	f.checkPower(t, "retry with the task unreadable", capabilityStart, unknown)
 
 	f.proxmox.set(startTask, finished(startUPID))
@@ -203,7 +213,7 @@ func TestRunningTaskIsResumed(t *testing.T) {
 // expire the hold in the call that loses sight of the task.
 func TestHoldStartsWhenTheTaskStopsLookingActive(t *testing.T) {
 	forbidden, runs := reply{http.StatusForbidden, ""}, taskReply(startUPID, "101", "running", "")
-	unknown := wantPower{outcome: "outcome_unknown", state: "unknown", upid: startUPID, diagnostic: unresolvedStart, calls: []string{startTask, statusPath}}
+	unknown := wantPower{outcome: "outcome_unknown", state: "unknown", upid: startUPID, diagnostic: unresolvedStart, calls: []string{startTask, tasksPath, statusPath}}
 	accepted := wantPower{outcome: "accepted", state: "stopped", upid: startUPID, diagnostic: taskStillRuns, calls: []string{startTask, startTask, statusPath}}
 	start := func(t *testing.T, first ...reply) *fixture {
 		f := newFixture(t, testCredentials{}, map[string][]reply{statusPath: {stopped}, startPath: {startSent}, startTask: first})
@@ -225,9 +235,9 @@ func TestHoldStartsWhenTheTaskStopsLookingActive(t *testing.T) {
 		f.now = testClock.Add(2 * unresolvedHold)
 		f.checkPower(t, "first failed look", capabilityStart, unknown)
 		f.now = f.now.Add(unresolvedHold - time.Second)
-		f.checkError(t, "stop inside the hold", capabilityStop, startBlocksStop, startTask, statusPath)
+		f.checkError(t, "stop inside the hold", capabilityStop, startBlocksStop, startTask, tasksPath, statusPath)
 		f.now = f.now.Add(time.Second)
-		f.checkPendingInspect(t, "after the hold", wantPower{state: "stopped", calls: []string{startTask, statusPath}})
+		f.checkPendingInspect(t, "after the hold", wantPower{state: "stopped", calls: []string{startTask, tasksPath, statusPath}})
 	})
 }
 
@@ -238,7 +248,7 @@ func TestRunningTaskBlocksTheOppositeAction(t *testing.T) {
 		statusPath: {stopped, running}, startPath: {startSent}, startTask: {taskReply(startUPID, "101", "running", ""), {http.StatusForbidden, ""}},
 	})
 	f.checkPower(t, "start", capabilityStart, wantPower{outcome: "completed", state: "active", upid: startUPID,
-		calls: []string{statusPath, startPath, startTask, startTask, statusPath}})
+		calls: []string{statusPath, tasksPath, startPath, startTask, startTask, statusPath}})
 	f.proxmox.set(startTask, taskReply(startUPID, "101", "running", ""))
 	f.checkError(t, "stop while the task runs", capabilityStop, startBlocksStop, startTask, statusPath)
 	f.proxmox.set(startTask, finished(startUPID))
@@ -253,12 +263,14 @@ func TestFinishedTaskWithoutEffectIsNotRepeated(t *testing.T) {
 	tests := map[string]struct {
 		task, after reply
 		diagnostic  string
+		// listed is set if the task list has to be read too.
+		listed bool
 	}{
-		"task failed":      {taskReply(startUPID, "101", "stopped", "start failed"), stopped, "the Proxmox task failed and " + notReached},
-		"guest unchanged":  {finished(startUPID), stopped, "the Proxmox task finished but " + notReached},
-		"guest unreadable": {finished(startUPID), forbidden, "the start request is unresolved and the guest could not be read"},
-		"another guest":    {taskReply(startUPID, "102", "stopped", "OK"), stopped, unresolvedStart},
-		"unknown status":   {taskReply(startUPID, "101", "queued", ""), stopped, unresolvedStart},
+		"task failed":      {taskReply(startUPID, "101", "stopped", "start failed"), stopped, "the Proxmox task failed and " + notReached, false},
+		"guest unchanged":  {finished(startUPID), stopped, "the Proxmox task finished but " + notReached, false},
+		"guest unreadable": {finished(startUPID), forbidden, "the start request is unresolved and the guest could not be read", false},
+		"another guest":    {taskReply(startUPID, "102", "stopped", "OK"), stopped, unresolvedStart, true},
+		"unknown status":   {taskReply(startUPID, "101", "queued", ""), stopped, unresolvedStart, true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -267,10 +279,14 @@ func TestFinishedTaskWithoutEffectIsNotRepeated(t *testing.T) {
 			})
 			f.adapter.config.TaskWait = 200 * time.Millisecond
 			f.adapter.config.PollInterval = time.Second
+			look := []string{startTask, statusPath}
+			if tt.listed {
+				look = []string{startTask, tasksPath, statusPath}
+			}
 			want := wantPower{outcome: "outcome_unknown", state: "unknown", upid: startUPID, diagnostic: tt.diagnostic,
-				calls: []string{statusPath, startPath, startTask, statusPath}}
+				calls: append([]string{statusPath, tasksPath, startPath}, look...)}
 			f.checkPower(t, "start", capabilityStart, want)
-			want.calls = []string{startTask, statusPath}
+			want.calls = look
 			f.checkPower(t, "retry", capabilityStart, want)
 		})
 	}
@@ -290,25 +306,14 @@ func TestHighAvailabilityGuestGetsNoRequest(t *testing.T) {
 	f.checkError(t, "stop", capabilityStop, refused, statusPath)
 }
 
-// TestRestartForgetsAPendingRequest documents the limit in README.md: a new
-// adapter sees only a stopped guest and sends the request again.
-func TestRestartForgetsAPendingRequest(t *testing.T) {
-	f := newFixture(t, testCredentials{}, map[string][]reply{statusPath: {stopped}, startPath: {lost}})
-	first := wantPower{outcome: "outcome_unknown", state: "unknown", diagnostic: lostStart, calls: []string{statusPath, startPath}}
-	f.checkPower(t, "before the restart", capabilityStart, first)
-	f.adapter.pending = nil
-	f.checkInspect(t, "after the restart", "stopped")
-	f.checkPower(t, "start after the restart", capabilityStart, first)
-}
-
 func TestRejectedRequestLeavesNothingPending(t *testing.T) {
 	f := newFixture(t, testCredentials{}, map[string][]reply{statusPath: {stopped}, startPath: {{http.StatusForbidden, ""}}})
 	for _, attempt := range []string{"first", "second"} {
-		f.checkError(t, attempt, capabilityStart, "Proxmox did not accept the start request", statusPath, startPath)
+		f.checkError(t, attempt, capabilityStart, "Proxmox did not accept the start request", statusPath, tasksPath, startPath)
 	}
 }
 
-// secondUseFails lends the token for the state read and then fails, before
+// secondUseFails lends the token for the two reads and then fails, before
 // or after the power request ran.
 type secondUseFails struct {
 	uses     int
@@ -317,7 +322,7 @@ type secondUseFails struct {
 
 func (c *secondUseFails) WithCredential(reference string, use func([]byte) error) error {
 	c.uses++
-	if c.uses != 2 {
+	if c.uses != 3 {
 		return testCredentials{}.WithCredential(reference, use)
 	}
 	if c.afterUse {
@@ -331,10 +336,10 @@ func TestTokenFailureAroundTheRequest(t *testing.T) {
 		return map[string][]reply{statusPath: {stopped, running}, startPath: {ok(`{"data":"` + startUPID + `"}`)}, startTask: {finished(startUPID)}}
 	}
 	before := newFixture(t, &secondUseFails{}, script())
-	before.checkError(t, "before", capabilityStart, "the Proxmox API token is unavailable; no request was sent", statusPath)
+	before.checkError(t, "before", capabilityStart, "the Proxmox API token is unavailable or has changed; no request was sent", statusPath, tasksPath)
 	after := newFixture(t, &secondUseFails{afterUse: true}, script())
 	after.checkPower(t, "after", capabilityStart, wantPower{outcome: "completed", state: "active", upid: startUPID,
-		calls: []string{statusPath, startPath, startTask, statusPath}})
+		calls: []string{statusPath, tasksPath, startPath, startTask, statusPath}})
 }
 
 func TestConcurrentStartsSendOneRequest(t *testing.T) {

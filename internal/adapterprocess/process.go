@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
@@ -21,6 +20,8 @@ import (
 // ErrProcessFailed means the adapter process can no longer be trusted to keep
 // requests and responses in step. In-flight mutations must be reconciled.
 var ErrProcessFailed = errors.New("adapter process failed")
+
+var errProcessClosed = fmt.Errorf("%w: closed", ErrProcessFailed)
 
 // Config describes how to start one adapter executable. The executable path
 // must be absolute and is run directly, never through a shell. Env is the
@@ -42,12 +43,17 @@ type Config struct {
 	StreamSocketRoot string
 }
 
-// Process is a controller-side adapter.Implementation backed by a child
-// process speaking jsonrpc-stdio-v1. Calls are serialized.
-type Process struct {
+// pipeDrainDelay bounds how long an exited child's stderr may be held open by
+// a process it left behind, so that its exit is always noticed.
+const pipeDrainDelay = time.Second
+
+// child is one launched adapter process. Process owns it and serializes every
+// method except waitForExit and readFrames. Once failed, it is never reused.
+type child struct {
 	schemas     *schemaregistry.Registry
 	cmd         *exec.Cmd
 	stdin       io.WriteCloser
+	stdout      *os.File
 	frames      chan frameResult
 	exited      chan struct{}
 	closed      chan struct{} // closed once the process is failed or closed; stops the reader
@@ -57,10 +63,8 @@ type Process struct {
 	descriptor  adapter.Descriptor
 	streams     *localStreamSession
 	streamReady bool
-
-	mu     sync.Mutex
-	nextID uint64
-	failed error
+	nextID      uint64
+	failed      error
 }
 
 type frameResult struct {
@@ -68,35 +72,24 @@ type frameResult struct {
 	err   error
 }
 
-// Start launches the adapter, negotiates the protocol version, and reads and
-// checks its descriptor. The caller should then pass the Process to
-// adapter.Registry.Register, which validates the descriptor against the schema.
-func Start(ctx context.Context, schemas *schemaregistry.Registry, config Config) (*Process, error) {
-	if schemas == nil || !filepath.IsAbs(config.Path) || config.ControllerID == "" || config.ControllerVersion == "" {
-		return nil, errors.New("schema registry, absolute adapter path, and controller identity are required")
-	}
+func launchChild(schemas *schemaregistry.Registry, config Config) (*child, error) {
 	streams, err := optionalStreamSession(config.StreamSocketRoot)
 	if err != nil {
 		return nil, err
 	}
-	p, err := launchProcess(schemas, config, streams)
+	launched, err := startChildProcess(schemas, config, streams)
 	if err != nil {
 		closeStreamSession(streams)
 		return nil, err
 	}
-	startContext, cancel := context.WithTimeout(ctx, orDefault(config.StartTimeout))
-	defer cancel()
-	if err := p.handshake(startContext, config); err != nil {
-		p.kill()
-		return nil, err
-	}
-	return p, nil
+	return launched, nil
 }
 
-func launchProcess(schemas *schemaregistry.Registry, config Config, streams *localStreamSession) (*Process, error) {
+func startChildProcess(schemas *schemaregistry.Registry, config Config, streams *localStreamSession) (*child, error) {
 	cmd := exec.Command(config.Path, config.Args...)
 	cmd.Env = append([]string{}, config.Env...) // non-nil: never inherit the controller environment
 	cmd.Dir = config.Dir
+	cmd.WaitDelay = pipeDrainDelay
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -118,14 +111,14 @@ func launchProcess(schemas *schemaregistry.Registry, config Config, streams *loc
 		return nil, fmt.Errorf("could not start adapter process: %w", err)
 	}
 	_ = childStdout.Close()
-	p := &Process{schemas: schemas, cmd: cmd, stdin: stdin, frames: make(chan frameResult), exited: make(chan struct{}),
+	p := &child{schemas: schemas, cmd: cmd, stdin: stdin, stdout: stdout, frames: make(chan frameResult), exited: make(chan struct{}),
 		closed: make(chan struct{}), stderr: stderr, stop: orDefault(config.StopTimeout), streams: streams}
-	go p.readFrames(stdout)
+	go p.readFrames()
 	go p.waitForExit()
 	return p, nil
 }
 
-func (p *Process) waitForExit() {
+func (p *child) waitForExit() {
 	_ = p.cmd.Wait()
 	closeStreamSession(p.streams)
 	close(p.exited)
@@ -138,7 +131,7 @@ func orDefault(value time.Duration) time.Duration {
 	return value
 }
 
-func (p *Process) handshake(ctx context.Context, config Config) error {
+func (p *child) handshake(ctx context.Context, config Config) error {
 	version := p.schemas.ProtocolVersion()
 	params := map[string]any{
 		"protocol_versions": []string{version},
@@ -178,7 +171,7 @@ func (p *Process) handshake(ctx context.Context, config Config) error {
 	return p.readDescriptor(ctx)
 }
 
-func (p *Process) readDescriptor(ctx context.Context) error {
+func (p *child) readDescriptor(ctx context.Context) error {
 	version := p.schemas.ProtocolVersion()
 	frame, err := p.call(ctx, "adapter.describe", map[string]any{})
 	if err != nil {
@@ -203,20 +196,9 @@ func (p *Process) readDescriptor(ctx context.Context) error {
 	return nil
 }
 
-// Descriptor returns the descriptor read during Start.
-func (p *Process) Descriptor() adapter.Descriptor { return p.descriptor }
-
-// Invoke sends one adapter.invoke request and waits for its response. Any
-// transport failure marks the process failed; the registry then reports the
-// call as possibly having side effects when the capability is mutating.
-// Controller-provided stream endpoints must let Close interrupt outstanding
-// reads and writes so a canceled invocation can release them.
-func (p *Process) Invoke(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.failed != nil {
-		return adapter.InvokeResponse{}, p.failed
-	}
+// invoke sends one adapter.invoke request and waits for its response. Any
+// transport failure marks the child failed.
+func (p *child) invoke(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
 	if len(request.Params.RequestContext.StreamTransfers) > 0 {
 		return p.invokeStreamed(ctx, request)
 	}
@@ -226,7 +208,7 @@ func (p *Process) Invoke(ctx context.Context, request adapter.InvokeRequest) (ad
 	return p.invokeRPC(ctx, request)
 }
 
-func (p *Process) invokeRPC(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
+func (p *child) invokeRPC(ctx context.Context, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
 	frame, err := p.exchange(ctx, request.ID, request)
 	if err != nil {
 		return adapter.InvokeResponse{}, err
@@ -239,8 +221,8 @@ func (p *Process) invokeRPC(ctx context.Context, request adapter.InvokeRequest) 
 	return response, nil
 }
 
-// Health asks the adapter for its health report.
-func (p *Process) Health(ctx context.Context) (string, error) {
+// health asks the adapter for its health report.
+func (p *child) health(ctx context.Context) (string, error) {
 	frame, err := p.call(ctx, "adapter.health", map[string]any{})
 	if err != nil {
 		return "", err
@@ -258,44 +240,25 @@ func (p *Process) Health(ctx context.Context) (string, error) {
 }
 
 // call sends a controller-generated request and returns the full response frame.
-func (p *Process) call(ctx context.Context, method string, params any) ([]byte, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+func (p *child) call(ctx context.Context, method string, params any) ([]byte, error) {
 	p.nextID++
 	id := "gsc-" + strconv.FormatUint(p.nextID, 10)
 	return p.exchange(ctx, id, map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
 }
 
-// exchange writes one request and reads its response. The caller holds mu.
-func (p *Process) exchange(ctx context.Context, id string, request any) ([]byte, error) {
+// exchange writes one request and reads its response.
+func (p *child) exchange(ctx context.Context, id string, request any) ([]byte, error) {
 	if p.failed != nil {
 		return nil, p.failed
 	}
-	written := make(chan error, 1)
-	go func() { written <- writeFrame(p.stdin, request) }()
-	select {
-	case err := <-written:
-		if err != nil {
-			p.markFailed(errors.New("could not write to the adapter process"))
-			return nil, p.failed
-		}
-	case <-ctx.Done():
-		p.markFailed(errors.New("deadline reached while sending to the adapter process"))
-		return nil, p.failed
+	if err := p.send(ctx, request); err != nil {
+		return nil, err
 	}
-	var result frameResult
-	select {
-	case result = <-p.frames:
-	case <-ctx.Done():
-		// A late response could otherwise be matched to the next request.
-		p.markFailed(errors.New("deadline reached before the adapter responded"))
-		return nil, p.failed
+	frame, err := p.receive(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if result.err != nil {
-		p.markFailed(fmt.Errorf("adapter output stopped: %w", result.err))
-		return nil, p.failed
-	}
-	message, responseID, _, err := parseEnvelope(result.frame)
+	message, responseID, _, err := parseEnvelope(frame)
 	if err != nil || responseID != id || message.Method != "" || (message.Result == nil) == (message.Error == nil) {
 		p.markFailed(errors.New("adapter wrote an unexpected or malformed frame to stdout"))
 		return nil, p.failed
@@ -303,12 +266,42 @@ func (p *Process) exchange(ctx context.Context, id string, request any) ([]byte,
 	if message.Error != nil {
 		return nil, message.Error
 	}
-	return result.frame, nil
+	return frame, nil
 }
 
-func (p *Process) readFrames(stdout io.ReadCloser) {
-	defer stdout.Close()
-	frames := newFrameReader(stdout)
+// send writes one request. A failure marks the child failed.
+func (p *child) send(ctx context.Context, request any) error {
+	written := make(chan error, 1)
+	go func() { written <- writeFrame(p.stdin, request) }()
+	select {
+	case err := <-written:
+		if err != nil {
+			p.markFailed(errors.New("could not write to the adapter process"))
+		}
+	case <-ctx.Done():
+		p.markFailed(errors.New("deadline reached while sending to the adapter process"))
+	}
+	return p.failed
+}
+
+// receive reads the next frame. A failure marks the child failed.
+func (p *child) receive(ctx context.Context) ([]byte, error) {
+	select {
+	case result := <-p.frames:
+		if result.err != nil {
+			p.markFailed(fmt.Errorf("adapter output stopped: %w", result.err))
+		}
+		return result.frame, p.failed
+	case <-ctx.Done():
+		// A late response could otherwise be matched to the next request.
+		p.markFailed(errors.New("deadline reached before the adapter responded"))
+		return nil, p.failed
+	}
+}
+
+func (p *child) readFrames() {
+	defer p.stdout.Close()
+	frames := newFrameReader(p.stdout)
 	for {
 		frame, err := frames.next()
 		select {
@@ -322,16 +315,35 @@ func (p *Process) readFrames(stdout io.ReadCloser) {
 	}
 }
 
-// markFailed records the first failure and stops the process. The caller holds mu.
-func (p *Process) markFailed(cause error) {
+// markFailed records the first failure and stops the process.
+func (p *child) markFailed(cause error) {
 	if p.failed == nil {
 		p.failed = fmt.Errorf("%w: %v", ErrProcessFailed, cause)
 		p.kill()
 	}
 }
 
-func (p *Process) kill() {
+// stopReading releases readFrames, even when a process the child left behind
+// still holds its stdout open.
+func (p *child) stopReading() {
 	p.closeOnce.Do(func() { close(p.closed) })
+	// Platforms without pipe deadlines refuse this. The reader then ends when
+	// the last holder of stdout exits, and what it reads is discarded.
+	_ = p.stdout.SetReadDeadline(time.Now())
+}
+
+// hasExited reports whether the child is gone and its stream session closed.
+func (p *child) hasExited() bool {
+	select {
+	case <-p.exited:
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *child) kill() {
+	p.stopReading()
 	if p.cmd.Process != nil {
 		_ = p.cmd.Process.Kill()
 	}
@@ -363,18 +375,16 @@ func processDescriptorForTransport(descriptor adapter.Descriptor, selected bool)
 	return descriptor, nil
 }
 
-// Close asks the adapter to exit by closing stdin, then kills it after the
+// close asks the adapter to exit by closing stdin, then kills it after the
 // stop timeout. Killing the process does not prove provider work stopped.
-func (p *Process) Close() error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+func (p *child) close() error {
 	if p.failed == nil {
-		p.failed = fmt.Errorf("%w: closed", ErrProcessFailed)
+		p.failed = errProcessClosed
 	}
 	_ = p.stdin.Close()
 	select {
 	case <-p.exited:
-		p.closeOnce.Do(func() { close(p.closed) })
+		p.stopReading()
 		return nil
 	case <-time.After(p.stop):
 		p.kill()
@@ -382,11 +392,6 @@ func (p *Process) Close() error {
 		return errors.New("adapter process did not exit after stdin closed; it was killed")
 	}
 }
-
-// Diagnostics returns the last few kilobytes the adapter wrote to stderr.
-// A session that has selected byte streams disables this buffer. Adapters
-// must redact stderr, and callers should still treat it as untrusted.
-func (p *Process) Diagnostics() string { return p.stderr.String() }
 
 type boundedBuffer struct {
 	mu    sync.Mutex

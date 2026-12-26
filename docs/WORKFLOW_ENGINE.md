@@ -97,10 +97,53 @@ than the limit allows, the operation instead suspends for an operator with
 `core.operation.retry_limit`, still holding the VM. A mutating call is never
 kept this way.
 
+A panic in an adapter call or an operation run is contained to that operation;
+other operations keep running. A panicking adapter call is an ordinary failed
+call: a mutating step becomes `outcome_unknown` and is reconciled, and a
+read-only step fails. A panic in workflow code leaves the stored operation as a
+crash would, so the next scan continues it: a step that was already claimed is
+reconciled before anything is repeated. After three panics in total the
+controller stops running that operation until it restarts. The operation keeps
+its last state, such as `running`, and its locks, so look for
+`stopped_until_restart` in the controller log. For these panics the log gets
+the type and stack but not the value, which can contain a credential.
+
 The current bbolt deployment supports one controller process per database
 file. The engine has an in-process dispatcher guard and the store uses
 revision-checked updates; there is no distributed worker lease. Multiple
 controllers or remote workers need a different transactional locking design.
+
+When every step has succeeded, the engine checks the operation's postconditions
+and builds its typed result. An unmet postcondition fails the operation with
+`core.workflow.postcondition_unmet`, and an unusable result suspends it with
+`core.workflow.result_invalid`. A check that proves nothing does neither. This
+applies when the run ended, or when the error shows a damaged store record, a
+lookup that timed out, or a file that could not be accessed. The operation then
+stays `running`, and the next run repeats the check without calling an adapter.
+Suspending instead would strand the operation, because an operation without an
+unfinished step cannot be resumed.
+
+This hold has no time limit of its own, although a readiness result can expire
+meanwhile and fail the operation. It ignores the operation's deadline and keeps
+the server lock, and the API shows only `running`. The one sign of it is the runner's
+`operation run finished` log line with the error, repeated after each 5-second
+scan.
+
+A damaged operation record affects every server. The scan fails on the first one
+and queues nothing, which is logged as `durable operation scan failed`, and the
+controller refuses to open the store at its next start. Unfinished operations
+are not picked up again until the store is repaired.
+
+Some read failures still count as an unmet postcondition, because the engine
+cannot recognise them:
+
+- `server.backup`: the stream broker reports an error reading a staged stream
+  record or its bytes without the cause.
+- `server.provision` and `server.restore`: any profile error is reported without
+  the cause.
+
+A record or file that is absent, and a readiness result that has expired by the
+next run, are also unmet postconditions.
 
 ## Limits
 
