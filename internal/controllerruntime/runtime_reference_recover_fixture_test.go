@@ -74,6 +74,8 @@ type recoverBridge struct {
 	state     string
 	instance  json.RawMessage
 	address   string
+	// unhealthy is a registered backend whose health probe misses.
+	unhealthy bool
 	changes   []recoverBridgeChange
 }
 
@@ -134,7 +136,7 @@ func (b *recoverBridge) register(r *http.Request) (int, any) {
 }
 
 func (b *recoverBridge) view() referenceDocument {
-	view := referenceDocument{"backend_id": recoverBackend, "registration": b.state, "routable": b.state == "registered",
+	view := referenceDocument{"backend_id": recoverBackend, "registration": b.state, "routable": b.state == "registered" && !b.unhealthy,
 		"observed_at": time.Now().UTC().Format(time.RFC3339Nano)}
 	if b.state != "unregistered" {
 		view["instance_ref"], view["address"] = b.instance, b.address
@@ -163,6 +165,13 @@ func (b *recoverBridge) observed() (state, address string, changes []recoverBrid
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.state, b.address, append([]recoverBridgeChange(nil), b.changes...)
+}
+
+// setUnhealthy makes a registered backend miss, or pass, its health probe.
+func (b *recoverBridge) setUnhealthy(unhealthy bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.unhealthy = unhealthy
 }
 
 // recoverFixture is a reference controller whose server sits behind the real

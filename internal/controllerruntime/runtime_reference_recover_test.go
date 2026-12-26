@@ -55,11 +55,12 @@ func TestReferenceControllerRecoversAnUnhealthyGame(t *testing.T) {
 func TestReferenceControllerRecoveryStopsBeforeHarm(t *testing.T) {
 	for _, tc := range []struct {
 		name, health, backend, want string
+		state                       protocolstate.ServerState
 		changes                     []recoverBridgeChange
 	}{
-		{"healthy game", "pass", "registered", "The game health check reported healthy, so recovery is not needed", nil},
-		{"unknown health", "unknown", "registered", "The game health check could not establish the server's health", nil},
-		{"backend never registered", "fail", "unregistered", "The proxy rejected the backend drain; no game save or restart was issued.",
+		{"healthy game", "pass", "registered", "The game health check reported healthy, so recovery is not needed", protocolstate.ServerReady, nil},
+		{"unknown health", "unknown", "registered", "The game health check could not establish the server's health", protocolstate.ServerReady, nil},
+		{"backend never registered", "fail", "unregistered", "The proxy rejected the backend drain; no game save or restart was issued.", protocolstate.ServerDegraded,
 			[]recoverBridgeChange{{"drain", 0, 0}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -75,6 +76,7 @@ func TestReferenceControllerRecoveryStopsBeforeHarm(t *testing.T) {
 			if !strings.Contains(string(failed.Error), tc.want) {
 				t.Fatalf("failure = %s, want %q", failed.Error, tc.want)
 			}
+			requireReferenceServerState(t, controller, tc.state)
 			f.requireBridge(t, tc.backend, tc.changes...)
 			f.requireUnit(t, "running", 1)
 		})
@@ -142,6 +144,27 @@ func TestReferenceControllerFinishesARecoveryStoppedDuringReadiness(t *testing.T
 	restarted := f.start(t)
 	requireOnlyRepeat(t, waitReferenceOperation(t, f.ctx, restarted, interrupted.OperationID), "check-readiness")
 	requireReferenceServerState(t, restarted, protocolstate.ServerReady)
+	f.requireBridge(t, "registered", recoverBridgeChange{"drain", 0, 0}, recoverBridgeChange{"register", 1, 1})
+	f.requireUnit(t, "running", 2)
+}
+
+// TestReferenceControllerWaitsForARegisteredBackend registers a backend that
+// misses the proxy's health probe at first. The recovery waits, and finishes by
+// inspection once players can be routed, without registering again.
+func TestReferenceControllerWaitsForARegisteredBackend(t *testing.T) {
+	f := newRecoverFixture(t)
+	controller := f.startReady(t)
+	f.setHealth(t, "fail")
+	f.bridge.setUnhealthy(true)
+	accepted, _, err := acceptKeyedReferenceOperation(t, f.ctx, controller, recoverRequest("recover-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitReferenceOperationState(t, f.ctx, controller, accepted.Record.OperationID, protocolstate.OperationWaiting)
+
+	f.bridge.setUnhealthy(false)
+	waitReferenceOperation(t, f.ctx, controller, accepted.Record.OperationID)
+	requireReferenceServerState(t, controller, protocolstate.ServerReady)
 	f.requireBridge(t, "registered", recoverBridgeChange{"drain", 0, 0}, recoverBridgeChange{"register", 1, 1})
 	f.requireUnit(t, "running", 2)
 }
