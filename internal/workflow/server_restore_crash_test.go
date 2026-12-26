@@ -372,6 +372,8 @@ func TestRepeatedRestoreReadinessProvesTheInspectedRuntime(t *testing.T) {
 		"reply names an older runtime":    func(r *startedRuntimeReplies) { r.previous = true },
 		"reply names no runtime":          func(r *startedRuntimeReplies) { r.unnamed = true },
 		"reply is an old observation":     func(r *startedRuntimeReplies) { r.age = 35 * time.Second },
+		// The allowance before the first dispatch would still accept this one.
+		"reply is older than the repeated check": func(r *startedRuntimeReplies) { r.age = readinessClockSkew },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newInterruptedRestore(t, true)

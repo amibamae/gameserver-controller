@@ -367,6 +367,10 @@ func TestServerRestoreR3ReconcileRepeatsOnlyReads(t *testing.T) {
 			}
 		}
 	}
+	var missing *ServerRestoreWorkflow
+	if resolution, err := missing.Reconcile(context.Background(), fixture.operation, readback); err != nil || resolution.State != ResolutionNeedsOperator {
+		t.Errorf("nil workflow = %+v, %v, want needs_operator", resolution, err)
+	}
 	if calls := len(fixture.adapters.calls); calls != 0 {
 		t.Errorf("reconciliation called an adapter %d times", calls)
 	}
