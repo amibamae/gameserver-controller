@@ -282,9 +282,9 @@ func scenarioProvisionScripts(t *testing.T, adapters provisionPlanFixture, game 
 			"definition_checksum": profile.ArtifactChecksum, "outcome": "created", "state": "stopped", "started_by_request": false,
 			"persistent_data_preserved": true, "observed_at": now})},
 		{adapters.execution, "execution.unit.start", one(map[string]any{"unit_ref": unit, "outcome": "completed", "state": "running", "observed_at": now})},
-		{adapters.execution, "execution.unit.inspect", one(map[string]any{"unit_ref": unit, "state": "running", "observed_at": now})},
+		{adapters.execution, "execution.unit.inspect", one(map[string]any{"unit_ref": unit, "state": "running", "observed_at": now, "runtime_id": startTestRuntimeID})},
 		{adapters.game, "game.readiness.check", one(map[string]any{"server_id": startTestServerID, "environment_id": startTestEnvID, "instance_ref": instance,
-			"game_release_id": "paper-test-1", "observed_at": now, "check_results": readiness})},
+			"game_release_id": "paper-test-1", "observed_at": now, "runtime_id": startTestRuntimeID, "check_results": readiness})},
 	}
 }
 

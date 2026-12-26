@@ -42,6 +42,7 @@ type restorePlanTestFixture struct {
 	backupBytes         string
 	observedAt          string
 	compatibilityOutput json.RawMessage
+	editPlan            func([]store.OperationStep) // changes the accepted restore plan
 }
 
 func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
@@ -64,7 +65,7 @@ func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
 	execution := fakeadapter.New(adapter.Descriptor{AdapterID: "execution.fake", Category: adapter.CategoryExecution, DisplayName: "fake runtime",
 		ImplementationVersion: "test-1", ProtocolVersions: []string{version}, ContractVersions: []string{"1"}, RequiredPermissions: []string{},
 		Capabilities: []adapter.Capability{
-			capability("execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false),
+			reportsRuntimeIdentity(capability("execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false)),
 			capability("execution.unit.start", "execution:systemd-unit-start-input", "execution:systemd-unit-start-output", true),
 		}})
 	readiness := []ReadinessRequirement{{CheckID: "paper.startup-complete", CheckVersion: "1"}, {CheckID: "paper.world-loaded", CheckVersion: "2"}}
@@ -80,7 +81,7 @@ func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
 				OutputSchemaURI: "urn:gameserver-controller:" + version + ":game:restore-output", RequiredPermissions: []string{},
 				Constraints: map[string]any{"stream_transfer_direction": "controller_to_adapter"}},
 			capability("game.restore.inspect", "game:restore-inspect-input", "game:restore-output", false),
-			{Name: "game.readiness.check", Version: "1", Mutating: false, InputSchemaURI: "urn:gameserver-controller:" + version + ":game:readiness-check-input",
+			{Name: "game.readiness.check", Version: "2", Mutating: false, InputSchemaURI: "urn:gameserver-controller:" + version + ":game:readiness-check-input",
 				OutputSchemaURI: "urn:gameserver-controller:" + version + ":game:readiness-check-output", RequiredPermissions: []string{},
 				Constraints: map[string]any{"readiness_check_sets": []any{map[string]any{
 					"game_release_id": "paper-1", "environment_ids": []string{"staging"},
@@ -222,8 +223,20 @@ func (f *restorePlanTestFixture) explicitStartPlan(t *testing.T) {
 
 func (f *restorePlanTestFixture) runStoppedRestore(t *testing.T) {
 	t.Helper()
-	const replaceParameters = `{"backup_id":"backup-1","replace_existing_data":true,"approval_id":"approval-1"}`
-	e2e := f.newOperation("restore-e2e", replaceParameters)
+	e2e, engine := f.acceptRestore(t, `{"backup_id":"backup-1","replace_existing_data":true,"approval_id":"approval-1"}`)
+	f.scriptRestore(t, e2e)
+	completed, err := engine.Run(context.Background(), e2e.OperationID)
+	if err != nil {
+		f.reportRestoreRunFailure(t, e2e.OperationID, err)
+	}
+	f.assertStoppedRestore(t, completed)
+}
+
+// acceptRestore plans and accepts the "restore-e2e" operation and returns it
+// with an engine for it.
+func (f *restorePlanTestFixture) acceptRestore(t *testing.T, parameters string) (store.OperationRecord, *Engine) {
+	t.Helper()
+	e2e := f.newOperation("restore-e2e", parameters)
 	e2e.IdempotencyKey = "restore-e2e-key"
 	e2e.RequestFingerprint = "sha256:" + strings.Repeat("e", 64)
 	logicalServer, err := f.operationStore.GetLogicalServer(startTestEnvID, startTestServerID)
@@ -235,7 +248,10 @@ func (f *restorePlanTestFixture) runStoppedRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	accepted, _, err := f.operationStore.AcceptOperation(e2e, testProof(88), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)})
+	if f.editPlan != nil {
+		f.editPlan(e2e.Steps)
+	}
+	_, _, err = f.operationStore.AcceptOperation(e2e, testProof(88), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,12 +263,7 @@ func (f *restorePlanTestFixture) runStoppedRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.scriptRestore(t, e2e)
-	completed, err := engine.Run(context.Background(), accepted.Record.OperationID)
-	if err != nil {
-		f.reportRestoreRunFailure(t, accepted.Record.OperationID, err)
-	}
-	f.assertStoppedRestore(t, completed)
+	return e2e, engine
 }
 
 func (f *restorePlanTestFixture) scriptRestore(t *testing.T, e2e store.OperationRecord) {

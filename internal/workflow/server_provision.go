@@ -346,6 +346,9 @@ func (w *ServerProvisionWorkflow) HandlePreconditionFailure(_ context.Context, o
 	if step.StepID == provisionWaitStep && stepSucceeded(operation, provisionCreateStep) {
 		return Resolution{State: ResolutionNeedsOperator}, nil
 	}
+	if step.StepID == provisionStartUnitStep && startNeverIssued(step, cause) {
+		return preconditionUnmet(operation.OperationID, startWithoutRuntimeIdentity), nil
+	}
 	if step.StepID == provisionBootstrapStep && stepSucceeded(operation, provisionWaitStep) && !provisionWaitSucceeded(operation) {
 		return Resolution{State: ResolutionDefinitiveError, Error: protocolError("core.safety.precondition_unmet", "safety_blocked",
 			"The exact provider instance did not reach active state; no bootstrap or game changes were issued.", operation.OperationID, false, "inspect_operation", false)}, nil

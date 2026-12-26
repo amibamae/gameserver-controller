@@ -303,3 +303,35 @@ func TestEngineR5PreconditionHandlerIsNotAskedAboutAnUnresolvedAttempt(t *testin
 		})
 	}
 }
+
+// TestEngineR5DefinitiveRefusalSettlesTheStepItRefused pins that a step whose
+// earlier attempt was settled fails with its operation, because the store
+// refuses to finish an operation with an unknown outcome. A step that never
+// ran stays pending.
+func TestEngineR5DefinitiveRefusalSettlesTheStepItRefused(t *testing.T) {
+	refusal := advanceRefactorDefinitiveError("engine-r5")
+	for _, tc := range []struct {
+		before, after protocolstate.StepStatus
+		settled       bool
+		stepError     string
+	}{
+		{before: protocolstate.StepPending, after: protocolstate.StepPending},
+		{before: protocolstate.StepOutcomeUnknown, after: protocolstate.StepFailed, settled: true, stepError: string(refusal)},
+	} {
+		env := engineR5NewEnv(t, engineR5Options{seed: engineR5Seed(protocolstate.OperationRunning, "", tc.before)})
+		current, err := env.store.GetOperation(env.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		failed, err := env.engine.handlePreconditionFailure(env.ctx, current, engineR5CountingHandler{env.fixture.definition, &calls},
+			preconditionFailure{step: current.Record.Steps[0], cause: errors.New("no"), priorEffectResolved: tc.settled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		step := failed.Record.Steps[0]
+		if failed.Record.Status != protocolstate.OperationFailed || step.Status != tc.after || string(step.Error) != tc.stepError {
+			t.Errorf("%s step: operation %s, step %s with error %s; want failed, %s, %s", tc.before, failed.Record.Status, step.Status, step.Error, tc.after, tc.stepError)
+		}
+	}
+}

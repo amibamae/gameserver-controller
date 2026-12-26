@@ -18,7 +18,7 @@ func (w *ServerProvisionWorkflow) BuildSuccessResult(ctx context.Context, operat
 	if err != nil {
 		return nil, err
 	}
-	assertion, err := BuildReadinessAssertion(w.schemas, operation, server.Record, provisionReadinessStep, w.assertionTTL)
+	assertion, err := provisionReadiness.assertion(w.schemas, operation, server.Record, w.assertionTTL)
 	if err != nil {
 		return nil, err
 	}

@@ -17,14 +17,12 @@ func (w *ServerBackupWorkflow) Reconcile(ctx context.Context, operation store.Op
 	if ctx == nil || ctx.Err() != nil {
 		return Resolution{State: ResolutionNeedsOperator, ExternalOperationRef: step.ExternalOperationRef}, nil
 	}
-	if _, ok := backupDataSetIDFromStep(operation, step.StepID, "readback"); ok {
+	if backupReadOnlyStep(operation, step.StepID) {
+		// Any stream read is reissued with a fresh handle and a new
+		// attempt-scoped staging slot before the safe retry.
 		return Resolution{State: ResolutionSafeToRetry, ExternalOperationRef: step.ExternalOperationRef}, nil
 	}
 	switch step.StepID {
-	case backupInspectInstanceStep, backupInspectRuntimeStep, backupDescribeDataStep, backupValidateStep, backupVerifyRuntimeStep, backupVerifyStoppedStep, backupReadinessStep:
-		// These are read-only. Any stream read is reissued with a fresh handle
-		// and a new attempt-scoped staging slot before the safe retry.
-		return Resolution{State: ResolutionSafeToRetry, ExternalOperationRef: step.ExternalOperationRef}, nil
 	case backupStopRuntimeStep, backupStartRuntimeStep:
 		return w.reconcileBackupRuntime(ctx, operation, step), nil
 	default:
@@ -34,6 +32,31 @@ func (w *ServerBackupWorkflow) Reconcile(ctx context.Context, operation store.Op
 		return Resolution{State: ResolutionNeedsOperator, ExternalOperationRef: step.ExternalOperationRef}, nil
 	}
 }
+
+// backupReadOnlyStep reports whether stepID only observes, so that repeating
+// it changes nothing: the instance and runtime inspections, the data
+// description, a planned storage readback, the backup validation and the
+// readiness check.
+func backupReadOnlyStep(operation store.OperationRecord, stepID string) bool {
+	switch stepID {
+	case backupInspectInstanceStep, backupInspectRuntimeStep, backupDescribeDataStep, backupValidateStep,
+		backupVerifyRuntimeStep, backupVerifyStoppedStep, backupReadinessStep:
+		return true
+	}
+	_, readback := backupDataSetIDFromStep(operation, stepID, "readback")
+	return readback
+}
+
+// RetryInterruptedRead keeps a read-only step that a controller stop cut
+// short, so the restarted controller repeats the read, as it does after a
+// crash, instead of failing the backup and leaving its server down.
+func (*ServerBackupWorkflow) RetryInterruptedRead(operation store.OperationRecord, step store.OperationStep) bool {
+	return backupReadOnlyStep(operation, step.StepID)
+}
+
+// FailInterruptedLastRead is true because a backup held for an operator keeps
+// its server locked, while a failed one releases it.
+func (*ServerBackupWorkflow) FailInterruptedLastRead() bool { return true }
 
 func (w *ServerBackupWorkflow) reconcileBackupRuntime(ctx context.Context, operation store.OperationRecord, step store.OperationStep) Resolution {
 	result := Resolution{State: ResolutionNeedsOperator, ExternalOperationRef: step.ExternalOperationRef}

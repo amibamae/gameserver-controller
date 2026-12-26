@@ -32,18 +32,10 @@ func (w *ServerBackupWorkflow) BuildSuccessResult(ctx context.Context, operation
 	if err != nil {
 		return nil, err
 	}
-	validationStep := operationStep(operation, backupValidateStep)
-	var validation backupValidationObservation
-	if json.Unmarshal(validationStep.Output, &validation) != nil {
-		return nil, errors.New("decode completed backup validation output")
+	validation, manifest, err := completedBackupValidation(operation)
+	if err != nil {
+		return nil, err
 	}
-	var validationInput struct {
-		Manifest json.RawMessage `json:"manifest"`
-	}
-	if json.Unmarshal(effectiveStepInput(validationStep), &validationInput) != nil || !isObject(validationInput.Manifest) {
-		return nil, errors.New("completed backup validation has no resolved manifest")
-	}
-	manifest := decodeObject(validationInput.Manifest)
 	dataGenerationID := stringValueMap(manifest, "data_generation_id")
 	prepared, prepareErr := backupPrepareOutput(operation)
 	if prepareErr != nil || !backupManifestGenerationBound(operation, dataGenerationID, prepared.DataGenerationID, stored.Record.DataGenerationID) {
@@ -57,7 +49,7 @@ func (w *ServerBackupWorkflow) BuildSuccessResult(ctx context.Context, operation
 	}
 	if backupResumeAfterBackup(operation) {
 		finalState = string(protocolstate.ServerReady)
-		assertion, err := BuildReadinessAssertion(w.schemas, operation, stored.Record, backupReadinessStep, w.readinessTTL)
+		assertion, err := backupReadiness.assertion(w.schemas, operation, stored.Record, w.readinessTTL)
 		if err != nil {
 			return nil, err
 		}
@@ -79,6 +71,23 @@ func (w *ServerBackupWorkflow) BuildSuccessResult(ctx context.Context, operation
 		return nil, fmt.Errorf("server.backup result does not match protocol schema: %w", err)
 	}
 	return encoded, nil
+}
+
+// completedBackupValidation returns the game's validation of the backup and the
+// manifest it validated.
+func completedBackupValidation(operation store.OperationRecord) (backupValidationObservation, map[string]any, error) {
+	step := operationStep(operation, backupValidateStep)
+	var validation backupValidationObservation
+	if json.Unmarshal(step.Output, &validation) != nil {
+		return validation, nil, errors.New("decode completed backup validation output")
+	}
+	var input struct {
+		Manifest json.RawMessage `json:"manifest"`
+	}
+	if json.Unmarshal(effectiveStepInput(step), &input) != nil || !isObject(input.Manifest) {
+		return validation, nil, errors.New("completed backup validation has no resolved manifest")
+	}
+	return validation, decodeObject(input.Manifest), nil
 }
 
 // A resumed server can already have a new generation. Its manifest must

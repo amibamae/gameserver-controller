@@ -11,7 +11,9 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
-var stopPlanRule = newRuntimePlanRule("stop", protocolstate.ServerReady)
+// A degraded server stops like a ready one: the plan still proves that its
+// instance and unit run, and still needs a confirmed save before the stop.
+var stopPlanRule = newRuntimePlanRule("stop", protocolstate.ServerReady, protocolstate.ServerDegraded)
 
 // BuildPlan pins the exact instance, runtime unit, release, and capabilities
 // before the first dispatch. The first implementation supports graceful stop;
@@ -28,12 +30,15 @@ func (w *ServerStopWorkflow) BuildPlan(ctx context.Context, operation store.Oper
 	if err != nil {
 		return nil, err
 	}
-	if stopDrainUnsupported(server, parameters) {
-		return nil, errors.New("configured proxy drain requires a trusted proxy profile and adapter integration")
+	if server.NetworkProfile != "" && parameters.drainRequested() {
+		return nil, errStopDrainUnsupported
 	}
 	profile, err := resolveTrustedProfile(ctx, server, w.profiles.ResolveServerStop, validateStopProfile, "stop")
 	if err != nil {
 		return nil, err
+	}
+	if profile.ProxyRouted && parameters.drainRequested() {
+		return nil, errStopDrainUnsupported
 	}
 	rows := stopPlanRows(server, profile, gracePeriod)
 	capabilities, err := resolvePlannedCapabilities(w.adapters, w.schemas.ProtocolVersion(), rows)
@@ -43,11 +48,10 @@ func (w *ServerStopWorkflow) BuildPlan(ctx context.Context, operation store.Oper
 	return encodePlannedSteps(w.schemas, rows, capabilities)
 }
 
-// stopDrainUnsupported reports whether the request needs a proxy drain on a
-// server with a network profile; proxy drain is not integrated yet.
-func stopDrainUnsupported(server store.LogicalServer, parameters serverStopParameters) bool {
-	return server.NetworkProfile != "" && parameters.drainRequested()
-}
+// errStopDrainUnsupported refuses a stop that asks for a proxy drain on a routed
+// server. Drain is requested by default and is not integrated yet, so the
+// operator drains at the proxy and stops with drain false.
+var errStopDrainUnsupported = errors.New("configured proxy drain requires a trusted proxy profile and adapter integration")
 
 // decodeStopParameters decodes the request and refuses options the graceful
 // stop cannot honour yet, in a fixed order, before it resolves the grace period.

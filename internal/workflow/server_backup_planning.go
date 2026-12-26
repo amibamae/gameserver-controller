@@ -355,8 +355,8 @@ func backupValidationObjectBindings(index int, dataSetID string) []inputbinding.
 	}
 }
 
-// finishSteps either restart the server and confirm readiness, or confirm
-// it is left stopped.
+// finishSteps either restart the server and confirm the readiness of the
+// started runtime, or confirm it is left stopped.
 func (p *backupPlanner) finishSteps(shouldResume bool) error {
 	if !shouldResume {
 		return p.add(backupVerifyStoppedStep, p.server.ExecutionAdapterID, backupUnitInspect, p.unitInput())
@@ -367,10 +367,13 @@ func (p *backupPlanner) finishSteps(shouldResume bool) error {
 	if err := p.add(backupVerifyRuntimeStep, p.server.ExecutionAdapterID, backupUnitInspect, p.unitInput()); err != nil {
 		return err
 	}
-	return p.add(backupReadinessStep, p.server.GameAdapterID, backupReadinessCheck, map[string]any{
+	if err := p.add(backupReadinessStep, p.server.GameAdapterID, backupReadinessCheck, map[string]any{
 		"server_id": p.server.ServerID, "environment_id": p.server.EnvironmentID,
 		"instance_ref": p.server.InstanceRef, "game_release_id": p.profile.GameReleaseID,
 		"readiness_check_set_id": p.profile.ReadinessCheckSetID,
 		"required_checks":        p.profile.RequiredReadinessChecks,
-	})
+	}); err != nil {
+		return err
+	}
+	return backupReadiness.checkCapabilities(p.steps)
 }

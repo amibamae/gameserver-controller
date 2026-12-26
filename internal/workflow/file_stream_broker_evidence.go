@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"errors"
+	"os"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -59,16 +60,36 @@ func (b *FileServerBackupTransferBroker) verifyCompletedStream(streams stepStrea
 	}
 	record, err := readStagedStreamRecord(metaPath)
 	if err != nil {
-		return errors.New("stream completion evidence is missing")
+		return missingEvidence(metaPath, "stream completion evidence is missing")
 	}
 	if !stagedRecordMatches(record, streams, expectation) ||
 		!recordMeasuresExpectation(record, expectation) {
 		return errors.New("stream completion evidence does not match the exact operation, step, data set, size, and checksum")
 	}
 	if streams.storesBytes && !stagedBytesMatch(dataPath, expectation.MaximumBytes, expectation.SizeBytes, expectation.SHA256) {
-		return errors.New("staged stream bytes do not match the adapter output and trusted expectation")
+		return missingEvidence(dataPath, "staged stream bytes do not match the adapter output and trusted expectation")
 	}
 	return nil
+}
+
+// stagedEvidenceGoneError is evidence that was not found in staging, usually
+// because it expired or was removed, so it cannot prove its stream.
+type stagedEvidenceGoneError struct{ message string }
+
+func (e stagedEvidenceGoneError) Error() string { return e.message }
+
+// missingEvidence reports unusable evidence at path. It is gone only when the
+// file does not exist. A file that is damaged or cannot be read may still be
+// recovered. The caller has just listed the staging root for its expiry
+// sweep, so a root that went missing while the controller runs was already
+// reported as its own error. After a restart that is no longer visible: the
+// broker creates a missing root when it is built, so evidence on an unmounted
+// volume or under an earlier staging path also reads as gone.
+func missingEvidence(path, message string) error {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return stagedEvidenceGoneError{message}
+	}
+	return errors.New(message)
 }
 
 // recordMeasuresExpectation reports whether a completed record measured

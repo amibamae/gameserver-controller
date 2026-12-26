@@ -99,7 +99,7 @@ func checkStartReadiness(operation store.OperationRecord, step store.OperationSt
 // inspection proves the next side effect cannot proceed. Unknown observations
 // remain suspended so the controller never guesses about provider state.
 func (w *ServerStartWorkflow) HandlePreconditionFailure(_ context.Context, operation store.OperationRecord, step store.OperationStep, _ error) (Resolution, error) {
-	message := startPreconditionFailureMessage(operation, step.StepID)
+	message := startPreconditionFailureMessage(operation, step)
 	if message == "" {
 		return Resolution{State: ResolutionNeedsOperator}, nil
 	}
@@ -108,14 +108,14 @@ func (w *ServerStartWorkflow) HandlePreconditionFailure(_ context.Context, opera
 
 // startPreconditionFailureMessage explains a proven-unmet precondition, or
 // returns "" when the stored evidence does not prove one.
-func startPreconditionFailureMessage(operation store.OperationRecord, stepID string) string {
-	switch stepID {
+func startPreconditionFailureMessage(operation store.OperationRecord, step store.OperationStep) string {
+	switch step.StepID {
 	case startRuntimeStep:
 		if checkRuntimeIdentityCapabilities(operation.Steps) != nil {
-			return "The selected execution or game capability does not report runtime identity; no runtime start was issued."
+			return startRefusal("The selected execution or game capability does not report runtime identity", step)
 		}
 		if startInstanceProvenInactive(operation) {
-			return "The exact provider instance is not active; no runtime start was issued."
+			return startRefusal("The exact provider instance is not active", step)
 		}
 	case startReadinessStep:
 		if startUnitProvenNotRunning(operation) {
@@ -123,6 +123,16 @@ func startPreconditionFailureMessage(operation store.OperationRecord, stepID str
 		}
 	}
 	return ""
+}
+
+// startRefusal completes the reason for refusing a unit start with what became
+// of the starts so far. The engine asks about a start that was already sent only
+// after Reconcile proved that it did not take effect.
+func startRefusal(reason string, start store.OperationStep) string {
+	if start.Attempt > 0 && start.Status != protocolstate.StepSucceeded {
+		return reason + "; the earlier runtime start did not take effect and no further start was issued."
+	}
+	return reason + "; no runtime start was issued."
 }
 
 func startInstanceProvenInactive(operation store.OperationRecord) bool {

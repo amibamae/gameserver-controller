@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+// provisionReadiness names the steps that prove the provisioned runtime ready.
+var provisionReadiness = startedReadiness{operationType: "server.provision", inspectStep: provisionInspectUnitStep, readinessStep: provisionReadinessStep,
+	dispatchedAt: readinessDispatch}
+
 func (w *ServerProvisionWorkflow) ValidateCompletion(ctx context.Context, operation store.OperationRecord) error {
 	if ctx == nil || operation.OperationType != "server.provision" {
 		return errors.New("server.provision completion validation requires an operation and context")
@@ -82,7 +86,7 @@ func (w *ServerProvisionWorkflow) checkProvisionCompletionServer(operation store
 	if server.DataGenerationStatus != "known" || server.DataGenerationID != provisionDataGeneration(operation.OperationID) {
 		return errors.New("server.provision has no controller-owned data generation for the installed world")
 	}
-	_, err := BuildReadinessAssertion(w.schemas, operation, server, provisionReadinessStep, w.assertionTTL)
+	_, err := provisionReadiness.assertion(w.schemas, operation, server, w.assertionTTL)
 	return err
 }
 

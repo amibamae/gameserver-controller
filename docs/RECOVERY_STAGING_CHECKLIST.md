@@ -23,7 +23,7 @@ Evidence column legend: **Awaiting live proof** (nothing yet), **Component test*
 | P5 | Proxmox VM ID recorded; snapshot taken before the test and its name recorded | Awaiting live proof |
 | P6 | SSH host keys pinned in the controller known-hosts; no TOFU | Component test (host-key handoff tests, `internal/hosthandoff`); live pin Awaiting live proof |
 | P7 | Velocity staging backend registered and reachable only from the staging proxy | Awaiting live proof |
-| P8 | `server.recover` and Paper game/execution adapters exist in the controller under test | Awaiting live proof (not on main as of 09aaa75; see #425) |
+| P8 | `server.recover` and Paper game/execution adapters exist in the controller under test | `server.recover` can be enabled with a [`recover` block](CONFIGURATION.md#reference-recovery) (offline tests: `internal/controllerruntime/runtime_reference_recover_test.go`). The Paper game and execution adapters are still missing. Awaiting live proof; see #425 |
 | P9 | Wasabi key can read/write/delete only the staging prefix; confirm a read of a production key is denied | Awaiting live proof |
 
 ## Backup retention (applies to every scenario)

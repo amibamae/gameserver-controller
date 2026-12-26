@@ -23,6 +23,13 @@ func acceptProvisionForFaults(t *testing.T, f provisionPlanFixture) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return acceptProvisionSteps(t, f, steps)
+}
+
+// acceptProvisionSteps accepts the provision with these steps and its capacity
+// slot reserved and returns an engine for it.
+func acceptProvisionSteps(t *testing.T, f provisionPlanFixture, steps []store.OperationStep) *Engine {
+	t.Helper()
 	f.operation.Steps = steps
 	if _, _, err := f.store.AcceptOperation(f.operation, testProof(46), []string{store.LogicalServerLockScope(provisionTestEnv, provisionTestServer)}); err != nil {
 		t.Fatal(err)

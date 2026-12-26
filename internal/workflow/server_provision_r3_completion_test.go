@@ -112,9 +112,9 @@ func provisionR3Complete(t *testing.T, restore bool) provisionR3Completed {
 			"definition_checksum": f.profile.ArtifactChecksum, "outcome": "created", "state": "stopped", "started_by_request": false,
 			"persistent_data_preserved": true, "observed_at": observed}),
 		provisionStartUnitStep:   mustMarshal(t, map[string]any{"unit_ref": json.RawMessage(provisionTestUnit), "outcome": "completed", "state": "running", "observed_at": observed}),
-		provisionInspectUnitStep: mustMarshal(t, map[string]any{"unit_ref": json.RawMessage(provisionTestUnit), "state": "running", "observed_at": observed}),
+		provisionInspectUnitStep: mustMarshal(t, map[string]any{"unit_ref": json.RawMessage(provisionTestUnit), "state": "running", "observed_at": observed, "runtime_id": startTestRuntimeID}),
 		provisionReadinessStep: mustMarshal(t, map[string]any{"server_id": provisionTestServer, "environment_id": provisionTestEnv, "instance_ref": instance,
-			"game_release_id": "paper-test-1", "observed_at": observed, "check_results": readinessChecks}),
+			"game_release_id": "paper-test-1", "observed_at": observed, "runtime_id": startTestRuntimeID, "check_results": readinessChecks}),
 	}
 	for i := range steps {
 		if steps[i].StepID == provisionCompatibilityStep {
@@ -122,6 +122,7 @@ func provisionR3Complete(t *testing.T, restore bool) provisionR3Completed {
 		}
 		steps[i].Status = protocolstate.StepSucceeded
 		steps[i].Attempt = 1
+		steps[i].StartedAt, steps[i].CompletedAt = &now, &now
 		steps[i].Output = outputs[steps[i].StepID]
 	}
 	provisionR3ResolveAll(t, steps)

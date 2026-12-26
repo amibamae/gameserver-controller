@@ -116,7 +116,7 @@ func newBackupPlanFixture(t *testing.T, resume bool) (*ServerBackupWorkflow, sto
 			backupCapability(schemas.ProtocolVersion(), "hosting.instance.inspect", "hosting:instance-inspect-input", "hosting:instance-inspect-output", false, nil),
 		}),
 		"execution.fake": backupDescriptor(schemas.ProtocolVersion(), adapter.CategoryExecution, []adapter.Capability{
-			backupCapability(schemas.ProtocolVersion(), "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false, nil),
+			reportsRuntimeIdentity(backupCapability(schemas.ProtocolVersion(), "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false, nil)),
 			backupCapability(schemas.ProtocolVersion(), "execution.unit.graceful_stop", "execution:systemd-unit-graceful-stop-input", "execution:systemd-unit-graceful-stop-output", true, nil),
 			backupCapability(schemas.ProtocolVersion(), "execution.unit.start", "execution:systemd-unit-start-input", "execution:systemd-unit-start-output", true, nil),
 		}),
@@ -126,7 +126,7 @@ func newBackupPlanFixture(t *testing.T, resume bool) (*ServerBackupWorkflow, sto
 			backupCapability(schemas.ProtocolVersion(), "game.backup.prepare", "game:backup-prepare-input", "game:backup-prepare-output", true, nil),
 			backupCapability(schemas.ProtocolVersion(), "game.backup.capture", "game:backup-capture-input", "game:backup-capture-output", true, nil),
 			backupCapability(schemas.ProtocolVersion(), "game.backup.validate", "game:backup-validate-input", "game:backup-validate-output", false, nil),
-			backupCapability(schemas.ProtocolVersion(), "game.readiness.check", "game:readiness-check-input", "game:readiness-check-output", false, readinessDeclaration),
+			reportsRuntimeIdentity(backupCapability(schemas.ProtocolVersion(), "game.readiness.check", "game:readiness-check-input", "game:readiness-check-output", false, readinessDeclaration)),
 		}),
 		"storage.fake": backupDescriptor(schemas.ProtocolVersion(), adapter.CategoryStorage, []adapter.Capability{
 			backupCapability(schemas.ProtocolVersion(), "storage.object.put", "storage:object-put-input", "storage:object-put-output", true, nil),

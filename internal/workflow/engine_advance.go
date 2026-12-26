@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
@@ -307,7 +308,18 @@ func (e *Engine) handlePreconditionFailure(ctx context.Context, current store.St
 	if err != nil || resolution.State != ResolutionDefinitiveError || !validProtocolError(e.schemas, resolution.Error) {
 		return e.suspendPreconditionUnmet(current)
 	}
-	return e.fail(ctx, current, current.Record, -1, definition, resolution.Error)
+	return e.fail(ctx, current, current.Record, failure.settledStepIndex(current.Record), definition, resolution.Error)
+}
+
+// settledStepIndex is the step that fails together with its operation, or -1
+// for a step that never ran, which stays pending. A step whose earlier
+// attempt was settled still has an unknown outcome on record, and the store
+// refuses to finish an operation with one.
+func (f preconditionFailure) settledStepIndex(operation store.OperationRecord) int {
+	if !f.priorEffectResolved {
+		return -1
+	}
+	return slices.IndexFunc(operation.Steps, func(step store.OperationStep) bool { return step.StepID == f.step.StepID })
 }
 
 func (e *Engine) suspendPreconditionUnmet(current store.StoredOperation) (store.StoredOperation, error) {

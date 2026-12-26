@@ -164,7 +164,7 @@
       "status": "pending",
       "adapter_id": "execution.fake",
       "capability_name": "execution.unit.inspect",
-      "capability_version": "1",
+      "capability_version": "2",
       "input": {
         "unit_ref": {
           "adapter_id": "execution.fake",
@@ -180,7 +180,7 @@
       "status": "pending",
       "adapter_id": "game.paper",
       "capability_name": "game.readiness.check",
-      "capability_version": "1",
+      "capability_version": "2",
       "input": {
         "environment_id": "staging",
         "game_release_id": "paper-test-1",
@@ -372,7 +372,7 @@
       "status": "pending",
       "adapter_id": "execution.fake",
       "capability_name": "execution.unit.inspect",
-      "capability_version": "1",
+      "capability_version": "2",
       "input": {
         "unit_ref": {
           "adapter_id": "execution.fake",
@@ -388,7 +388,7 @@
       "status": "pending",
       "adapter_id": "game.paper",
       "capability_name": "game.readiness.check",
-      "capability_version": "1",
+      "capability_version": "2",
       "input": {
         "environment_id": "staging",
         "game_release_id": "paper-test-1",
@@ -588,7 +588,7 @@
       "status": "pending",
       "adapter_id": "execution.fake",
       "capability_name": "execution.unit.inspect",
-      "capability_version": "1",
+      "capability_version": "2",
       "input": {
         "unit_ref": {
           "adapter_id": "execution.fake",
@@ -604,7 +604,7 @@
       "status": "pending",
       "adapter_id": "game.paper",
       "capability_name": "game.readiness.check",
-      "capability_version": "1",
+      "capability_version": "2",
       "input": {
         "environment_id": "staging",
         "game_release_id": "paper-test-1",
@@ -1003,7 +1003,7 @@
       "status": "pending",
       "adapter_id": "execution.fake",
       "capability_name": "execution.unit.inspect",
-      "capability_version": "1",
+      "capability_version": "2",
       "input": {
         "unit_ref": {
           "adapter_id": "execution.fake",
@@ -1019,7 +1019,7 @@
       "status": "pending",
       "adapter_id": "game.paper",
       "capability_name": "game.readiness.check",
-      "capability_version": "1",
+      "capability_version": "2",
       "input": {
         "environment_id": "staging",
         "game_release_id": "paper-test-1",

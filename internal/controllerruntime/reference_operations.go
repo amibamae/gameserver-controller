@@ -41,6 +41,10 @@ func registerReferenceOperations(definitions *workflow.Definitions, runtime *Run
 	if err != nil {
 		return err
 	}
+	recovery, err := newReferenceRecoverWorkflow(runtime, profiles)
+	if err != nil {
+		return err
+	}
 	guard := referenceDispatchGuard{profiles: profiles}
 	operations := []struct {
 		name       string
@@ -52,6 +56,7 @@ func registerReferenceOperations(definitions *workflow.Definitions, runtime *Run
 		{"server.backup", referenceBackupWorkflow{backup, guard}},
 		{"server.destroy", referenceDestroyWorkflow{destroy, guard}},
 		{"server.restore", referenceRestoreWorkflow{restore, guard}},
+		{"server.recover", referenceRecoverWorkflow{recovery, guard}},
 	}
 	for _, operation := range operations {
 		if err := definitions.Register(operation.name, operation.definition); err != nil {

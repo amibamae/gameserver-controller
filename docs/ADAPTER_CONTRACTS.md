@@ -62,6 +62,8 @@ Operators who need the everyday start/stop/save/drain flow and where each step i
 
 The game adapter defines installation and configuration, runtime needs, health and readiness, persistent paths, backup consistency, compatibility, and migration.
 
+An operation that starts a unit needs `execution.unit.inspect` and `game.readiness.check` at version 2, which report `runtime_id`. This covers `server.start`, `server.provision`, `server.recover`, a `server.backup` that resumes the server, and a `server.restore` with `start_after_restore`. The readiness result must name the started runtime and be observed no earlier than 30 seconds before the check was sent, so keep host clocks synchronized.
+
 Its proposed operations include release description, install and validation, start and graceful stop, save or flush, health and readiness checks, data-path description, backup validation, compatibility checks, and supported migrations.
 
 A running process may still be unready. Paper startup logs are one signal; the adapter also needs to check required health signals and plugins. It must distinguish starting, running but not ready, ready, degraded, stopped, and failed.

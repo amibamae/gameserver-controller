@@ -127,14 +127,14 @@ func restoreR3Descriptors(version string) map[string]adapter.Descriptor {
 			restoreR3Capability(version, "hosting.instance.inspect", "hosting:instance-inspect-input", "hosting:instance-inspect-output", false, nil),
 		}},
 		"execution.fake": {AdapterID: "execution.fake", Category: adapter.CategoryExecution, Capabilities: []adapter.Capability{
-			restoreR3Capability(version, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false, nil),
+			reportsRuntimeIdentity(restoreR3Capability(version, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false, nil)),
 			restoreR3Capability(version, "execution.unit.start", "execution:systemd-unit-start-input", "execution:systemd-unit-start-output", true, nil),
 		}},
 		"game.paper": {AdapterID: "game.paper", Category: adapter.CategoryGame, Capabilities: []adapter.Capability{
 			restoreR3Capability(version, "game.compatibility.check", "game:compatibility-check-input", "game:compatibility-check-output", false, nil),
 			restoreR3Capability(version, "game.restore", "game:restore-input", "game:restore-output", true, map[string]any{"stream_transfer_direction": "controller_to_adapter"}),
 			restoreR3Capability(version, "game.restore.inspect", "game:restore-inspect-input", "game:restore-output", false, nil),
-			restoreR3Capability(version, "game.readiness.check", "game:readiness-check-input", "game:readiness-check-output", false, readiness),
+			reportsRuntimeIdentity(restoreR3Capability(version, "game.readiness.check", "game:readiness-check-input", "game:readiness-check-output", false, readiness)),
 		}},
 	}
 }
@@ -285,10 +285,10 @@ func restoreR3ValidOutput(t *testing.T, fixture *restoreR3Fixture, stepID string
 	case restoreStartStep:
 		return restoreR3JSON(t, map[string]any{"unit_ref": json.RawMessage(restoreR3Unit), "outcome": "completed", "state": "running", "observed_at": now})
 	case restoreVerifyRuntimeStep:
-		return restoreR3JSON(t, map[string]any{"unit_ref": json.RawMessage(restoreR3Unit), "state": "running", "observed_at": now})
+		return restoreR3JSON(t, map[string]any{"unit_ref": json.RawMessage(restoreR3Unit), "state": "running", "observed_at": now, "runtime_id": startTestRuntimeID})
 	case restoreReadinessStep:
 		return restoreR3JSON(t, map[string]any{"server_id": "server-1", "environment_id": "staging", "instance_ref": json.RawMessage(restoreR3Instance),
-			"game_release_id": "paper-1", "observed_at": now,
+			"game_release_id": "paper-1", "observed_at": now, "runtime_id": startTestRuntimeID,
 			"check_results": []any{map[string]any{"check_id": "paper.ready", "check_version": "1", "result": "pass", "observed_at": now}}})
 	}
 	t.Fatalf("no valid output for %s", stepID)

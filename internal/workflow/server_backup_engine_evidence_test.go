@@ -77,7 +77,7 @@ type backupEngineEvidence struct {
 func newBackupEngineEvidence(t *testing.T, ctx context.Context, corrupt bool) *backupEngineEvidence {
 	t.Helper()
 	template, operation := newBackupPlanFixture(t, false)
-	f := &backupEngineEvidence{durable: openBackupEngineStore(t, operation.ProtocolVersion), backupID: backupEngineID, corrupt: corrupt}
+	f := &backupEngineEvidence{durable: openBackupEngineStore(t, filepath.Join(t.TempDir(), "controller.db"), operation.ProtocolVersion), backupID: backupEngineID, corrupt: corrupt}
 	f.openBackupEngine(t, template)
 	f.acceptBackup(t, ctx, operation, 82)
 	return f
@@ -111,9 +111,9 @@ func (f *backupEngineEvidence) openBackupEngine(t *testing.T, template *ServerBa
 	}
 }
 
-func openBackupEngineStore(t *testing.T, version string) *store.BoltStore {
+func openBackupEngineStore(t *testing.T, path, version string) *store.BoltStore {
 	t.Helper()
-	durable, err := store.OpenBolt(filepath.Join(t.TempDir(), "controller.db"))
+	durable, err := store.OpenBolt(path)
 	if err != nil {
 		t.Fatal(err)
 	}

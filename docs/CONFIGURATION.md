@@ -46,7 +46,7 @@ The optional `servers[].lifecycle.reference` block pins the choices the controll
 
 Use the protocol objects for `os`, `bootstrap`, and `artifact_checksum`, including exact artifact digests. Keep credentials in the configured secret-reference mechanism. The deployment pins and server adapter bindings come from the operator's configuration.
 
-Reference profiles use `join_mode: none`. For `server.define`, use the server's configured hosting and storage adapter IDs as `hosting_profile` and `storage_profile`. Use the same release channel and execution profile as `lifecycle.reference`.
+Reference profiles use `join_mode: none`, except with a [`recover` block](#reference-recovery), which needs `join_mode: proxy`. For `server.define`, use the server's configured hosting and storage adapter IDs as `hosting_profile` and `storage_profile`. Use the same release channel and execution profile as `lifecycle.reference`.
 
 A successful provision starts the game and records readiness. To start that server again, first use the normal graceful stop path. The controller checks the attached instance, installed release and execution unit against the retained typed provision result before it plans a stop or start. Keep that result while its instance remains attached.
 
@@ -114,7 +114,7 @@ The optional `servers[].lifecycle.reference.backup` block enables `server.backup
 - Each data set lists 1-128 relative paths below the game data root, with no empty, `.` or `..` segments. `maximum_bytes` bounds its capture stream. List 1-64 data sets and 1-64 validation checks. The data set IDs must match the game adapter's `game.data.describe` declaration for the release.
 - The game name and version come from the signed release manifest entry for `game_release_id`.
 - Backup submit and replay require both the `server.backup` and `storage.backup.write` scopes for the logical server ID and its environment. The controller selects the storage destination from the trusted server profile.
-- Backups are offline. A ready server is saved and stopped before capture. It is started again after the backup is validated unless the request sets `resume_after_backup: false`. If the restarted server fails its readiness checks, the backup operation fails and the server is left `degraded`. `server.stop` refuses a degraded server; while its game is running, run `server.backup` again without `resume_after_backup` to save, stop and capture it. If the game is not running or the instance is down, that backup fails without changing anything; the controller cannot start a degraded server, so bring the game back on its host first. A stopped server stays stopped.
+- Backups are offline. A ready server is saved and stopped before capture. It is started again after the backup is validated unless the request sets `resume_after_backup: false`. If the restarted server fails its readiness checks, the backup operation fails and the server is left `degraded`. While its game is running, `server.stop` saves and stops it, and `server.backup` without `resume_after_backup` also captures it. If the game is not running or the instance is down, both fail without changing anything; the controller cannot start a degraded server, so bring the game back on its host first. A stopped server stays stopped.
 
 Backup also needs `controller.backup_staging`, the controller-private directory where streams are staged and checked before a backup is recorded:
 
@@ -166,6 +166,42 @@ A relative `path` resolves against the configuration file's directory. Built-in 
 - The controller reads each backup object back with `storage.object.get` into private staging, using only the read-scoped storage references, and streams it to `game.restore`. With `wasabi.require_version_ids`, every backup object must carry a version ID.
 - The profile never claims the target data is empty, so every request sets `replace_existing_data: true` and names an `approval_id`. The approval is granted locally with `controller-setup approvals grant` for this exact plan: the server, its current instance and data generation, and the backup. Planning refuses a request without a matching approval before any adapter call. The controller checks the approval again immediately before `game.restore` and binds it to the operation, so no other operation can use it. If the approval was revoked or expired after planning, the operation moves to `needs_operator` with `core.safety.precondition_unmet` before any write.
 - The server must be stopped or failed. `start_after_restore: true` starts the unit and runs the provision readiness checks afterwards. Submit and replay need the `server.restore` scope for the logical server ID and its environment.
+
+### Reference recovery
+
+`server.recover` restarts an unhealthy game on its existing instance. It is off unless the reference profile has a `recover` block:
+
+```yaml
+    network:
+      join_mode: proxy
+      proxy: integration.velocity
+      # ...
+      backends: [{id: paper-main, port: 25565}]
+    lifecycle:
+      reference:
+        # ...
+        recover:
+          health_check_ids: [paper.tick-health]
+          grace_period_seconds: 30
+          max_attempts: 2
+          window: 6h
+          cooldown: 30m
+```
+
+- `health_check_ids` lists 1-64 unique checks that `game.health.check` must run. `grace_period_seconds` (1-600) is how long the unit may take to stop cleanly, and must be shorter than `controller.defaults.operation_timeout`.
+- `max_attempts` (1-10) limits the recoveries within `window` (at most `168h`). `cooldown` is the shortest time between two recoveries and cannot be longer than `window`.
+- The server must use `join_mode: proxy` with exactly one backend, and no other server may use that backend ID on the same proxy, even through another adapter with the same `proxy_instance_id` or a wake route. The game adapter must advertise `game.health.check`, the execution adapter `execution.unit.restart`, and the proxy adapter every capability its [network profile](#network-profile) needs. Startup fails if any of these is missing.
+- The controller restarts the game only if the health check reports it `unhealthy` or `degraded`, so a check that only warns is enough. It drains the proxy backend, asks for a confirmed save, restarts the unit once without force, checks readiness, and then registers the backend again. If it stops after the drain, the backend stays drained.
+- If the controller loses the reply to the drain, save, restart or registration, it does not send that step again. Unless it can prove the result, the operation moves to `needs_operator`, which keeps the server locked. If a check that follows the restart ends without a definite answer, for example because the controller stopped, the controller repeats that check, unless `controller.defaults.retry_limit` is used up (a limit of 0 allows no repeat). Then the operation moves to `needs_operator` and the backend stays drained. An adapter error fails the recovery without a repeat. A repeated readiness check must also be answered within 30 seconds of every observation in it, including each check result; a slower answer fails the recovery and the backend stays drained.
+- A normal controller stop during a check before the drain fails the operation and changes nothing. A controller crash there moves it to `needs_operator`, which keeps the server locked although nothing was changed.
+- A recovery that fails after the drain can leave the server `degraded` with a game that then becomes healthy. Recovery then refuses it because the game is healthy. The same happens if the proxy rejects the drain and the game then heals by itself. The game keeps running. To bring the server back, drain the backend at the proxy if it is still registered, run `server.stop` with `drain: false`, then `server.start`, and register the backend again. If the game rejects the save, that stop leaves the server `failed`, and no operation accepts a `failed` server that has `recover` enabled.
+- A recovery must finish within 15 minutes of its request, because the readiness assertion for the proxy expires then. The controller refuses to start the drain unless `grace_period_seconds` plus two minutes are left. Slow adapter calls after that can still run out of time, which leaves the backend drained.
+- `recover` cannot be combined with `backup` or `restore`, and therefore not with `allow_destroy`: those operations need the proxy drained first, which is not integrated yet. For the same reason `server.stop` is refused unless the request sets `drain: false`. Drain the backend at the proxy first. `server.start` does not register it again, so register it at the proxy afterwards.
+- The controller does not register the backend after `server.provision`. Register it with the proxy first: recovery is refused at the drain, before any save or restart, while the proxy does not know the backend.
+- Keep the clocks of the controller, game, execution and proxy hosts synchronized. The controller compares their observation times.
+- Submit and replay need the `server.recover` scope for the logical server ID and its environment. No approval is used.
+
+This path is tested offline only, with scripted game and execution adapters and a loopback proxy bridge. It is not part of the [1.0.0 profile](PROTOCOL_1_0_PROFILE.md) and has not run against a live server.
 
 ### Provision a destroyed server from its backup
 

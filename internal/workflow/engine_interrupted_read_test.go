@@ -89,3 +89,85 @@ func TestEngineStillFailsOtherInterruptedCalls(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { engineR5RunErrorCase(t, tc) })
 	}
 }
+
+// engineLastReadDefinition keeps interrupted reads and says whether one that
+// has used its last attempt fails the operation.
+type engineLastReadDefinition struct {
+	engineInterruptedReadDefinition
+	fail bool
+}
+
+func (d engineLastReadDefinition) FailInterruptedLastRead() bool { return d.fail }
+
+// TestEngineFailsAnInterruptedLastReadOnlyOnRequest stops the run during a
+// read on its first attempt. Only a definition that asks for it fails a read
+// that the attempt limit keeps from being repeated.
+func TestEngineFailsAnInterruptedLastReadOnlyOnRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		limit int
+		wrap  func(engineInterruptedReadDefinition) Definition
+		want  protocolstate.OperationStatus
+	}{
+		{"last attempt, no preference", 1, func(d engineInterruptedReadDefinition) Definition { return d }, protocolstate.OperationRunning},
+		{"last attempt, keep", 1, func(d engineInterruptedReadDefinition) Definition { return engineLastReadDefinition{d, false} }, protocolstate.OperationRunning},
+		{"last attempt, fail", 1, func(d engineInterruptedReadDefinition) Definition { return engineLastReadDefinition{d, true} }, protocolstate.OperationFailed},
+		{"attempt left, fail", 2, func(d engineInterruptedReadDefinition) Definition { return engineLastReadDefinition{d, true} }, protocolstate.OperationRunning},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := engineR5NewEnv(t, engineR5Options{})
+			engineR5Replace(t, env, tc.wrap(engineInterruptedReadDefinition{env.fixture.definition, true}))
+			engineFailingInvoke(true, context.Canceled)(t, env)
+			env.engine.maxStepAttempts = tc.limit
+			// A kept read also returns the run's own cancellation.
+			left, _ := env.engine.Advance(env.ctx, env.id)
+			if left.Record.Status != tc.want {
+				t.Errorf("operation = %s, want %s", left.Record.Status, tc.want)
+			}
+		})
+	}
+}
+
+// engineRefusingDefinition refuses every dispatch, after ending the run.
+type engineRefusingDefinition struct {
+	engineInterruptedReadDefinition
+	stop func()
+}
+
+func (d engineRefusingDefinition) BeforeAdapterDispatch(context.Context, store.OperationRecord, store.OperationStep) error {
+	d.stop()
+	return errors.New("refused")
+}
+
+// TestEngineLeavesAReadWhoseDispatchCheckWasCutShort pins that a last check
+// refused after the run ended keeps a read like a failed call does. The refusal
+// stands while the run is live, for a mutating call and for a step that the
+// definition does not keep.
+func TestEngineLeavesAReadWhoseDispatchCheckWasCutShort(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		stop, retry, mutating bool
+		want                  protocolstate.OperationStatus
+	}{
+		{"stopped read", true, true, false, protocolstate.OperationRunning},
+		{"live read", false, true, false, protocolstate.OperationFailed},
+		{"stopped mutating call", true, true, true, protocolstate.OperationFailed},
+		{"declined read", true, false, false, protocolstate.OperationFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := engineR5NewEnv(t, engineR5Options{mutating: tc.mutating})
+			stop := func() {}
+			if tc.stop {
+				stop = env.cancel
+			}
+			engineR5Replace(t, env, engineRefusingDefinition{engineInterruptedReadDefinition{env.fixture.definition, tc.retry}, stop})
+			left, err := env.engine.Advance(env.ctx, env.id)
+			if left.Record.Status != tc.want || errors.Is(err, context.Canceled) != (tc.want == protocolstate.OperationRunning) {
+				t.Errorf("operation = %s, %v; want %s", left.Record.Status, err, tc.want)
+			}
+			if code := errorCode(left.Record.Error); tc.want == protocolstate.OperationFailed && code != "core.workflow.dispatch_guard_failed" {
+				t.Errorf("failure code = %s", code)
+			}
+		})
+	}
+}
