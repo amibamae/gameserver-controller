@@ -206,7 +206,7 @@ func TestRecoverReadinessObservationAtItsBound(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			bound := recoverReadinessDispatch(store.OperationStep{Attempt: test.attempt, StartedAt: &started, CompletedAt: &completed})
+			bound := readinessDispatch(store.OperationStep{Attempt: test.attempt, StartedAt: &started, CompletedAt: &completed})
 			err = checkReadinessFollowsStart(output, startedRuntime{notBefore: bound.Add(-readinessClockSkew), runtimeID: recoverTestNewRuntime})
 			if (err == nil) != test.accepted {
 				t.Fatalf("observation accepted = %v (%v), want %v", err == nil, err, test.accepted)
