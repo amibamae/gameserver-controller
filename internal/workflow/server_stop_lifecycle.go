@@ -15,18 +15,19 @@ func (w *ServerStopWorkflow) ProjectLifecycle(operation store.OperationRecord, c
 	next := current.Record
 	saveStep := operationStep(operation, stopSaveGameStep)
 	switch current.Record.LifecycleState {
-	case protocolstate.ServerReady:
-		return w.handleLifecycleReady(next, operation, saveStep)
+	case protocolstate.ServerReady, protocolstate.ServerDegraded:
+		return w.handleLifecycleRunning(next, operation, saveStep)
 	case protocolstate.ServerStopping:
 		return w.handleLifecycleStopping(next, operation, saveStep)
 	}
 	return current.Record, false, nil
 }
 
-// handleLifecycleReady handles the ready state for server stop.
-func (w *ServerStopWorkflow) handleLifecycleReady(next store.LogicalServer, operation store.OperationRecord, saveStep store.OperationStep) (store.LogicalServer, bool, error) {
+// handleLifecycleRunning handles a server whose save was not sent yet. A stop
+// that fails here never makes a degraded server ready again.
+func (w *ServerStopWorkflow) handleLifecycleRunning(next store.LogicalServer, operation store.OperationRecord, saveStep store.OperationStep) (store.LogicalServer, bool, error) {
 	if operation.Status == protocolstate.OperationFailed {
-		if stopFoundServerHealthy(operation, next.InstanceRef) {
+		if next.LifecycleState == protocolstate.ServerDegraded || stopFoundServerHealthy(operation, next.InstanceRef) {
 			return next, false, nil
 		}
 		next.LifecycleState = protocolstate.ServerDegraded

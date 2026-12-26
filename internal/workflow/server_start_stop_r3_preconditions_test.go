@@ -183,14 +183,14 @@ func TestStartStopR3StartCheckPreconditions(t *testing.T) {
 func TestStartStopR3StopCheckPreconditions(t *testing.T) {
 	const mismatch = "operation target does not match the current logical-server instance"
 	const planBound = "server.stop plan is not bound to the current managed instance"
-	const inspectReady = "runtime inspection requires the ready server and successful provider inspection"
+	const inspectReady = "runtime inspection requires the ready or degraded server and successful provider inspection"
 	const inspectActive = "runtime inspection requires the exact provider instance to be active"
-	const saveReady = "game save requires a ready server and successful runtime inspection"
+	const saveReady = "game save requires a ready or degraded server and successful runtime inspection"
 	const saveActive = "game save requires the exact provider instance to remain active"
 	const saveRunning = "game save requires the exact execution unit to be running"
 	const stopSave = "graceful stop requires a confirmed game save and stopping lifecycle state"
 	const stopSame = "graceful stop must target the exact inspected execution unit"
-	ready, stopping := protocolstate.ServerReady, protocolstate.ServerStopping
+	ready, degraded, stopping := protocolstate.ServerReady, protocolstate.ServerDegraded, protocolstate.ServerStopping
 	cases := []startStopR3PreconditionCase{
 		{name: "wrong operation type", step: stopInspectInstanceStep, state: ready, change: startStopR3Op(func(o *store.OperationRecord) { o.OperationType = "server.start" }),
 			want: "server.stop operation and context are required"},
@@ -208,8 +208,14 @@ func TestStartStopR3StopCheckPreconditions(t *testing.T) {
 			change: startStopR3Step(stopInspectInstanceStep, startStopR3Input(`{}`)), want: planBound},
 		{name: "unsupported step", step: "other-step", state: ready, want: `unsupported server.stop step "other-step"`},
 		{name: "inspect ok", step: stopInspectInstanceStep, state: ready},
+		{name: "inspect degraded", step: stopInspectInstanceStep, state: degraded},
+		{name: "unit inspect degraded", step: stopInspectUnitStep, state: degraded},
+		{name: "save degraded", step: stopSaveGameStep, state: degraded},
+		{name: "save degraded with stopped unit", step: stopSaveGameStep, state: degraded,
+			change: startStopR3Step(stopInspectUnitStep, startStopR3Output(startStopR3UnitOutput(startTestUnit, "stopped"))), want: saveRunning},
+		{name: "stop while degraded", step: stopRuntimeStep, state: degraded, want: stopSave},
 		{name: "inspect while stopping", step: stopInspectInstanceStep, state: stopping,
-			want: "server must remain ready until the exact provider instance is inspected"},
+			want: "server must remain ready or degraded until the exact provider instance is inspected"},
 		{name: "unit inspect ok", step: stopInspectUnitStep, state: ready},
 		{name: "unit inspect while stopping", step: stopInspectUnitStep, state: stopping, want: inspectReady},
 		{name: "unit inspect without provider inspection", step: stopInspectUnitStep, state: ready,

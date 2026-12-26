@@ -373,6 +373,13 @@ func TestStartStopR3StopProjectLifecycle(t *testing.T) {
 		}, want: startStopR3Projection{state: protocolstate.ServerReady, desired: "stopped"}},
 		{name: "ready with dispatched save", state: protocolstate.ServerReady,
 			want: startStopR3Projection{state: protocolstate.ServerStopping, desired: "stopped", changed: true}},
+		{name: "degraded and failed", state: protocolstate.ServerDegraded, change: func(o *store.OperationRecord) { o.Status = protocolstate.OperationFailed },
+			want: startStopR3Projection{state: protocolstate.ServerDegraded, desired: "stopped"}},
+		{name: "degraded with pending save", state: protocolstate.ServerDegraded, change: func(o *store.OperationRecord) {
+			startStopR3SetStep(o, stopSaveGameStep, startStopR3Status(protocolstate.StepPending))
+		}, want: startStopR3Projection{state: protocolstate.ServerDegraded, desired: "stopped"}},
+		{name: "degraded with dispatched save", state: protocolstate.ServerDegraded,
+			want: startStopR3Projection{state: protocolstate.ServerStopping, desired: "stopped", changed: true}},
 		{name: "stopping and running", state: protocolstate.ServerStopping, want: startStopR3Projection{state: protocolstate.ServerStopping, desired: "stopped"}},
 		{name: "stopping and failed", state: protocolstate.ServerStopping, change: func(o *store.OperationRecord) { o.Status = protocolstate.OperationFailed },
 			want: startStopR3Projection{state: protocolstate.ServerFailed, desired: "stopped", changed: true}},

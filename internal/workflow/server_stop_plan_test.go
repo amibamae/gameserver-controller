@@ -177,7 +177,7 @@ func TestServerStopPlanBindsTheExactTargets(t *testing.T) {
 	}
 }
 
-func TestServerStopPlanRequiresAReadyServer(t *testing.T) {
+func TestServerStopPlanRefusesAStoppedServer(t *testing.T) {
 	fixture := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
 	stopped, err := fixture.engine.Run(context.Background(), fixture.operation.Record.OperationID)
 	if err != nil || stopped.Record.Status != protocolstate.OperationSucceeded {
@@ -186,7 +186,7 @@ func TestServerStopPlanRequiresAReadyServer(t *testing.T) {
 	operation := stopOperationRecord(fixture.base.schemas.ProtocolVersion(), json.RawMessage(`{}`))
 	operation.OperationID = "stop-operation-2"
 	if _, err := fixture.workflow.BuildPlan(context.Background(), operation); err == nil ||
-		err.Error() != "server.stop requires a ready logical server with a managed instance" {
+		err.Error() != "server.stop requires a ready or degraded logical server with a managed instance" {
 		t.Fatalf("BuildPlan for a stopped server = %v", err)
 	}
 }

@@ -74,15 +74,15 @@ func (w *ServerStopWorkflow) checkStopNeedsNoDrain(ctx context.Context, operatio
 }
 
 func checkStopInspectInstance(_ store.OperationRecord, server store.LogicalServer) error {
-	if server.LifecycleState != protocolstate.ServerReady {
-		return errors.New("server must remain ready until the exact provider instance is inspected")
+	if !stopPlanRule.startsFrom(server.LifecycleState) {
+		return errors.New("server must remain ready or degraded until the exact provider instance is inspected")
 	}
 	return nil
 }
 
 func checkStopInspectUnit(operation store.OperationRecord, server store.LogicalServer) error {
-	if server.LifecycleState != protocolstate.ServerReady || !stepSucceeded(operation, stopInspectInstanceStep) {
-		return errors.New("runtime inspection requires the ready server and successful provider inspection")
+	if !stopPlanRule.startsFrom(server.LifecycleState) || !stepSucceeded(operation, stopInspectInstanceStep) {
+		return errors.New("runtime inspection requires the ready or degraded server and successful provider inspection")
 	}
 	if !instanceObservedActive(operation, stopInspectInstanceStep, server.InstanceRef) {
 		return errors.New("runtime inspection requires the exact provider instance to be active")
@@ -91,8 +91,8 @@ func checkStopInspectUnit(operation store.OperationRecord, server store.LogicalS
 }
 
 func checkStopSaveGame(operation store.OperationRecord, server store.LogicalServer) error {
-	if server.LifecycleState != protocolstate.ServerReady || !stepSucceeded(operation, stopInspectUnitStep) {
-		return errors.New("game save requires a ready server and successful runtime inspection")
+	if !stopPlanRule.startsFrom(server.LifecycleState) || !stepSucceeded(operation, stopInspectUnitStep) {
+		return errors.New("game save requires a ready or degraded server and successful runtime inspection")
 	}
 	if !instanceObservedActive(operation, stopInspectInstanceStep, server.InstanceRef) {
 		return errors.New("game save requires the exact provider instance to remain active")
@@ -138,8 +138,10 @@ func stopPreconditionFailure(operation store.OperationRecord, stepID string) (st
 	return "", false
 }
 
-// stopInactiveTargetFailure proves that the provider instance, or for the
-// game save the execution unit, cannot serve the next stop step.
+// stopInactiveTargetFailure reports that the exact provider instance, or for the
+// game save the exact execution unit, was seen in any state but the one the next
+// step needs. The stop never repeats those inspections, so waiting could not
+// help, and only read-only steps run before this is checked.
 func stopInactiveTargetFailure(operation store.OperationRecord, stepID string) (string, bool) {
 	observation, observed := plannedInstanceObservation(operation, stopInspectInstanceStep)
 	if !observed {
@@ -149,7 +151,7 @@ func stopInactiveTargetFailure(operation store.OperationRecord, stepID string) (
 		if instanceDefinitivelyInactive(observation.State) {
 			return "The exact provider instance is not active; no game-save or runtime-stop call was issued.", true
 		}
-		return "", false
+		return "The exact provider instance was not confirmed active; no game-save or runtime-stop call was issued.", true
 	}
 	if stepID != stopSaveGameStep {
 		// Kept verbatim: an active instance before runtime inspection has
@@ -165,8 +167,10 @@ func stopUnitNotRunningFailure(operation store.OperationRecord) (string, bool) {
 		return "", false
 	}
 	switch runtime.State {
+	case "running":
+		return "", false
 	case "absent", "stopped", "failed":
 		return "The exact execution unit is not running; no game-save or stop call was issued.", true
 	}
-	return "", false
+	return "The exact execution unit was not confirmed running; no game-save or stop call was issued.", true
 }
