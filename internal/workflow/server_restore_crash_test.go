@@ -31,6 +31,8 @@ type restoreWorld struct {
 	fixture *restorePlanTestFixture
 	storage *stagedRestoreStorage
 	unit    string
+	// after, when set, is told each step whose call was answered.
+	after func(stepID string)
 	// oldInspection dates every restore inspection as early as a first attempt
 	// allows: a clock skew before that attempt was dispatched.
 	oldInspection bool
@@ -64,6 +66,9 @@ func (w *restoreWorld) Invoke(ctx context.Context, adapterID string, request ada
 	w.calls = append(w.calls, name)
 	if name == "execution.unit.start" {
 		w.unit = "running"
+	}
+	if w.after != nil {
+		w.after(request.Params.RequestContext.StepID)
 	}
 	return response, nil
 }
@@ -112,7 +117,15 @@ type interruptedRestore struct {
 
 func newInterruptedRestore(t *testing.T, start bool) *interruptedRestore {
 	t.Helper()
+	return newInterruptedRestoreWithout(t, start)
+}
+
+// newInterruptedRestoreWithout is a restore whose stored plan lacks some steps,
+// as one from before those steps existed does.
+func newInterruptedRestoreWithout(t *testing.T, start bool, missing ...string) *interruptedRestore {
+	t.Helper()
 	f := &interruptedRestore{restorePlanTestFixture: newRestorePlanTestFixture(t), id: interruptedRestoreID}
+	f.missingSteps = missing
 	operation, plan := f.defaultPlan(t)
 	f.verifyBackupStream(t, operation, plan)
 	seedKnownGeneration(t, f.operationStore, f.version, generationBefore)
@@ -350,6 +363,7 @@ type restoreReadPlan struct {
 
 var restoreReadPlans = []restoreReadPlan{
 	{"starting", true, append(slices.Clone(restoreReadsOfEveryPlan),
+		restoreReadCase{restoreVerifyStoppedStep, protocolstate.ServerRestoring, protocolstate.ServerFailed, "unknown", generationRestored},
 		restoreReadCase{restoreVerifyRuntimeStep, protocolstate.ServerStarting, protocolstate.ServerFailed, "unknown", generationRestored},
 		restoreReadCase{restoreReadinessStep, protocolstate.ServerValidating, protocolstate.ServerFailed, "unknown", generationRestored}), protocolstate.ServerReady},
 	{"stopped", false, restoreReadsOfEveryPlan, protocolstate.ServerStopped},
@@ -360,7 +374,10 @@ func eachRestoreRead(t *testing.T, check func(*testing.T, restoreReadPlan, resto
 	t.Helper()
 	for _, plan := range restoreReadPlans {
 		for _, read := range plan.reads {
-			t.Run(plan.name+"/"+read.step, func(t *testing.T) { check(t, plan, read) })
+			t.Run(plan.name+"/"+read.step, func(t *testing.T) {
+				t.Parallel()
+				check(t, plan, read)
+			})
 		}
 	}
 }
@@ -527,6 +544,7 @@ func TestRepeatedRestoreReadRequiresItsLifecycleState(t *testing.T) {
 		{restoreCompatibilityStep, beforeWrite, stoppedOrFailed},
 		{restoreInspectRuntimeStep, beforeWrite, stoppedOrFailed},
 		{restoreInspectStep, `repeated restore step "inspect-restore" requires the server to be restoring`, []protocolstate.ServerState{protocolstate.ServerRestoring}},
+		{restoreVerifyStoppedStep, `repeated restore step "verify-stopped" requires the server to be restoring`, []protocolstate.ServerState{protocolstate.ServerRestoring}},
 		{restoreVerifyRuntimeStep, `repeated restore step "verify-runtime" requires the server to be starting`, []protocolstate.ServerState{protocolstate.ServerStarting}},
 		{restoreReadinessStep, `repeated restore step "check-readiness" requires the server to be validating`, []protocolstate.ServerState{protocolstate.ServerValidating}},
 	} {

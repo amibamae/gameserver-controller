@@ -99,6 +99,7 @@ const (
 	restoreCompatibilityStep   = "check-restore-compatibility"
 	restoreApplyStep           = "restore-backup"
 	restoreInspectStep         = "inspect-restore"
+	restoreVerifyStoppedStep   = "verify-stopped"
 	restoreStartStep           = "start-runtime"
 	restoreVerifyRuntimeStep   = "verify-runtime"
 	restoreReadinessStep       = "check-readiness"
@@ -296,6 +297,7 @@ func restorePlanRequirements(server store.LogicalServer, start bool) []restoreSt
 		return requirements
 	}
 	return append(requirements,
+		restoreStepRequirement{restoreVerifyStoppedStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false},
 		restoreStepRequirement{restoreStartStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.start", "execution:systemd-unit-start-input", "execution:systemd-unit-start-output", true},
 		restoreStepRequirement{restoreVerifyRuntimeStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false},
 		restoreStepRequirement{restoreReadinessStep, server.GameAdapterID, adapter.CategoryGame, "game.readiness.check", "game:readiness-check-input", "game:readiness-check-output", false})
@@ -329,7 +331,7 @@ func restoreStepInput(stepID string, plan restorePlan) any {
 	switch stepID {
 	case restoreInspectInstanceStep:
 		return map[string]any{"instance_ref": server.InstanceRef}
-	case restoreInspectRuntimeStep, restoreVerifyRuntimeStep, restoreStartStep:
+	case restoreInspectRuntimeStep, restoreVerifyStoppedStep, restoreVerifyRuntimeStep, restoreStartStep:
 		return map[string]any{"unit_ref": profile.UnitRef}
 	case restoreCompatibilityStep:
 		return map[string]any{"source_manifest": plan.manifestRaw, "target_release": profile.GameReleaseDescription, "required_check_ids": profile.RequiredCompatibilityCheckIDs}
@@ -525,6 +527,7 @@ var restorePreconditionRules = map[string]restorePreconditionRule{
 	restoreCompatibilityStep:   checkRestoreCompatibility,
 	restoreApplyStep:           checkRestoreApply,
 	restoreInspectStep:         checkRestoreInspect,
+	restoreVerifyStoppedStep:   checkRestoreVerifyStopped,
 	restoreStartStep:           checkRestoreStart,
 	restoreVerifyRuntimeStep:   checkRestoreVerifyRuntime,
 	restoreReadinessStep:       checkRestoreReadiness,
@@ -749,6 +752,9 @@ func checkRestoreStart(_ context.Context, w *ServerRestoreWorkflow, check restor
 	}
 	if !check.parameters.StartAfterRestore || !restoreInspectionSucceeded(check.operation, w.schemas, check.parameters.BackupID, check.server) {
 		return errRestoreStartUnverified
+	}
+	if err := w.checkRestoreUnitDown(check); err != nil {
+		return err
 	}
 	if !w.restoreReadinessDeclared(check.server, check.profile) {
 		return errors.New("runtime start requires the current trusted readiness policy")
@@ -1424,14 +1430,17 @@ func (w *ServerRestoreWorkflow) projectRestoreDataGeneration(operation store.Ope
 	return next
 }
 
-// restoreProvenDataStatus is "known" for a proven restore unless the runtime
-// start was attempted and the operation did not succeed, so the runtime may
-// have changed the restored data.
+// restoreProvenDataStatus is "known" for a proven restore unless the operation
+// did not succeed and a runtime may have changed the restored data: one that it
+// tried to start, or one that it could not rule out before that.
 func restoreProvenDataStatus(operation store.OperationRecord) string {
-	if operation.Status == protocolstate.OperationSucceeded || !restoreRuntimeStartAttempted(operation) {
+	if operation.Status == protocolstate.OperationSucceeded {
 		return "known"
 	}
-	return "unknown"
+	if restoreRuntimeStartAttempted(operation) || restoreUnitNotRuledOut(operation) {
+		return "unknown"
+	}
+	return "known"
 }
 
 func restoreRuntimeStartAttempted(operation store.OperationRecord) bool {

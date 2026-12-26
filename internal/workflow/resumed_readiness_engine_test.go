@@ -242,7 +242,7 @@ func newEditedStartingRestore(t *testing.T, editPlan func([]store.OperationStep)
 	for _, check := range f.profile.RequiredReadinessChecks {
 		checks = append(checks, map[string]any{"check_id": check.CheckID, "check_version": check.CheckVersion, "result": "pass", "observed_at": now})
 	}
-	scriptCompleted(t, f.execution, "execution.unit.inspect", mustMarshal(t, unit("stopped")), mustMarshal(t, unit("running")))
+	scriptCompleted(t, f.execution, "execution.unit.inspect", mustMarshal(t, unit("stopped")), mustMarshal(t, unit("stopped")), mustMarshal(t, unit("running")))
 	scriptCompleted(t, f.execution, "execution.unit.start", mustMarshal(t, started))
 	scriptCompleted(t, f.gameScript, "game.readiness.check", mustMarshal(t, map[string]any{"server_id": startTestServerID, "environment_id": startTestEnvID,
 		"instance_ref": json.RawMessage(startTestInstance), "game_release_id": f.profile.GameReleaseID, "observed_at": now, "check_results": checks}))

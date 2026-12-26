@@ -228,6 +228,9 @@ func (*ServerRestoreWorkflow) HandlePreconditionFailure(ctx context.Context, ope
 	if step.StepID == restoreStartStep && startNeverIssued(step, cause) {
 		return preconditionUnmet(operation.OperationID, startWithoutRuntimeIdentity), nil
 	}
+	if refused, ok := refusedRestoreStart(operation.OperationID, step, cause); ok {
+		return refused, nil
+	}
 	if !liveContext(ctx) || !isRestoreApplyCall(operation, step) || !restorePlanUsesReadbacks(operation) {
 		return Resolution{State: ResolutionNeedsOperator}, nil
 	}

@@ -83,7 +83,9 @@ func TestServerRestoreR3PreconditionsPerStep(t *testing.T) {
 		dispatchNeedsCompatibility = "restore dispatch requires the exact backup to pass compatibility checks"
 		dispatchNeedsStopped       = "restore dispatch requires the runtime to remain stopped"
 		inspectNeedsRestore        = "restore inspection requires an exact completed restore call"
+		unitCheckNeedsRestore      = "the unit check after a restore requires a verified restore"
 		startNeedsRestore          = "runtime start requires an explicitly requested and verified restore"
+		startNeedsUnitDown         = "runtime start requires the exact unit to be seen stopped after the restore write"
 		verifyNeedsStart           = "runtime verification requires a completed start of the exact unit"
 		readinessNeedsRunning      = "readiness check requires the exact runtime to be confirmed running"
 	)
@@ -93,7 +95,8 @@ func TestServerRestoreR3PreconditionsPerStep(t *testing.T) {
 		restoreInspectRuntimeStep:  {runtimeNeedsInspections, runtimeNeedsInspections, "", "", runtimeExactProvider},
 		restoreApplyStep:           {dispatchNeedsCompatibility, dispatchNeedsCompatibility, dispatchNeedsStopped, "", "restore streams no longer match the immutable validated plan"},
 		restoreInspectStep:         {inspectNeedsRestore, inspectNeedsRestore, inspectNeedsRestore, "", inspectNeedsRestore},
-		restoreStartStep:           {startNeedsRestore, startNeedsRestore, startNeedsRestore, "", startNeedsRestore},
+		restoreVerifyStoppedStep:   {unitCheckNeedsRestore, unitCheckNeedsRestore, unitCheckNeedsRestore, "", unitCheckNeedsRestore},
+		restoreStartStep:           {startNeedsRestore, startNeedsRestore, startNeedsUnitDown, "", startNeedsRestore},
 		restoreVerifyRuntimeStep:   {verifyNeedsStart, verifyNeedsStart, verifyNeedsStart, "", ""},
 		restoreReadinessStep:       {readinessNeedsRunning, readinessNeedsRunning, readinessNeedsRunning, "", ""},
 	}
@@ -273,6 +276,9 @@ func TestServerRestoreR3PreconditionsStepRules(t *testing.T) {
 		{name: "inspect restore rejected", stepID: restoreInspectStep, prepare: func(t *testing.T, f *restoreR3Fixture) {
 			restoreR3SetOutputField(t, f, restoreApplyStep, "outcome", "rejected")
 		}, want: "restore inspection requires an exact completed restore call"},
+		{name: "unit check while stopped", stepID: restoreVerifyStoppedStep, prepare: func(_ *testing.T, f *restoreR3Fixture) {
+			f.server().LifecycleState = protocolstate.ServerStopped
+		}, want: "the unit check after a restore requires a verified restore"},
 		{name: "start not requested", stepID: restoreStartStep, prepare: func(_ *testing.T, f *restoreR3Fixture) {
 			f.operation.RequestSnapshot.Parameters = json.RawMessage(restoreR3Replace)
 		}, want: "runtime start requires an explicitly requested and verified restore"},

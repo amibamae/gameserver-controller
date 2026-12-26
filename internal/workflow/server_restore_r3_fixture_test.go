@@ -34,7 +34,7 @@ const (
 
 // restoreR3PlanOrder is the full planned order when start_after_restore is set.
 var restoreR3PlanOrder = []string{restoreInspectInstanceStep, restoreCompatibilityStep, restoreInspectRuntimeStep, restoreApplyStep,
-	restoreInspectStep, restoreStartStep, restoreVerifyRuntimeStep, restoreReadinessStep}
+	restoreInspectStep, restoreVerifyStoppedStep, restoreStartStep, restoreVerifyRuntimeStep, restoreReadinessStep}
 
 type restoreR3Repository struct {
 	store.LifecycleOperationStore
@@ -278,7 +278,7 @@ func restoreR3ValidOutput(t *testing.T, fixture *restoreR3Fixture, stepID string
 			"source_game_adapter_id": "game.paper", "source_game_version": "1.21.4", "target_game_adapter_id": "game.paper",
 			"target_release_id": "paper-1", "target_game_version": "1.21.4", "compatibility_status": "compatible", "observed_at": now,
 			"check_results": []any{map[string]any{"check_id": "world.compatibility", "check_version": "1", "result": "compatible", "observed_at": now}}})
-	case restoreInspectRuntimeStep:
+	case restoreInspectRuntimeStep, restoreVerifyStoppedStep:
 		return restoreR3JSON(t, map[string]any{"unit_ref": json.RawMessage(restoreR3Unit), "state": "stopped", "observed_at": now})
 	case restoreApplyStep, restoreInspectStep:
 		return restoreR3JSON(t, restoreR3GameOutput(t, fixture))

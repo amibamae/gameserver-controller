@@ -26,6 +26,7 @@ var restoreReads = map[string]restoreRead{
 	restoreCompatibilityStep:   {capability: "game.compatibility.check"},
 	restoreInspectRuntimeStep:  {capability: "execution.unit.inspect"},
 	restoreInspectStep:         {"game.restore.inspect", protocolstate.ServerRestoring},
+	restoreVerifyStoppedStep:   {"execution.unit.inspect", protocolstate.ServerRestoring},
 	restoreVerifyRuntimeStep:   {"execution.unit.inspect", protocolstate.ServerStarting},
 	restoreReadinessStep:       {"game.readiness.check", protocolstate.ServerValidating},
 }
@@ -109,8 +110,8 @@ func restoreInspectionChecksPass(operation store.OperationRecord, checks []resto
 	return restoreRequiredChecksPass(checks, restoreRequiredChecks(operation))
 }
 
-// restoreInspectionFollowsDispatch bounds an inspection of the restored data by
-// the attempt that made it. The step keeps the start of its first attempt, so
+// restoreInspectionFollowsDispatch bounds an inspection after the restore write
+// by the attempt that made it. The step keeps the start of its first attempt, so
 // a repeated one is bounded as a repeated readiness check is, with the same
 // limit: see readinessDispatch.
 func restoreInspectionFollowsDispatch(step store.OperationStep, observedAt string) bool {

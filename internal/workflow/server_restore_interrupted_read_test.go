@@ -63,9 +63,10 @@ func TestRestoreKeepsAReadThatAControllerStopCutShort(t *testing.T) {
 	}
 }
 
-// TestStopInARestoreWriteOrStartIsNotKept pins that a changing call that may
-// have taken effect is held, and that one which never left the controller
-// fails the restore without the server looking intact.
+// TestStopInARestoreWriteOrStartIsNotKept pins that a write that may have taken
+// effect is held, that a start that took effect is found by inspecting the unit,
+// and that a call which never left the controller fails the restore without the
+// server looking intact.
 func TestStopInARestoreWriteOrStartIsNotKept(t *testing.T) {
 	for _, change := range restoreChanges {
 		t.Run(change.step+"/before the call", func(t *testing.T) {
@@ -79,6 +80,10 @@ func TestStopInARestoreWriteOrStartIsNotKept(t *testing.T) {
 			f.check(t, change.step, stoppedState{protocolstate.OperationReconciling, protocolstate.StepOutcomeUnknown, 1, change.during, "unknown", interruptedRestoreID})
 			f.restart(t)
 			f.run(t)
+			if change.step == restoreStartStep {
+				f.checkStartFound(t, 1)
+				return
+			}
 			f.checkChangeHeld(t, change, true)
 		})
 	}

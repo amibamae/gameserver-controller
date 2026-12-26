@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,7 @@ type restorePlanTestFixture struct {
 	observedAt          string
 	compatibilityOutput json.RawMessage
 	editPlan            func([]store.OperationStep) // changes the accepted restore plan
+	missingSteps        []string                    // steps the accepted restore plan lacks
 }
 
 func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
@@ -212,8 +214,12 @@ func (f *restorePlanTestFixture) explicitStartPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan) != 8 || plan[5].StepID != restoreStartStep || plan[6].StepID != restoreVerifyRuntimeStep || plan[7].StepID != restoreReadinessStep {
-		t.Fatalf("explicit-start restore plan has unexpected steps: %#v", plan)
+	added := []string{}
+	for _, step := range plan[5:] {
+		added = append(added, step.StepID)
+	}
+	if want := []string{restoreVerifyStoppedStep, restoreStartStep, restoreVerifyRuntimeStep, restoreReadinessStep}; !slices.Equal(added, want) {
+		t.Fatalf("explicit-start restore adds steps %v, want %v", added, want)
 	}
 	if f.authorizer.calls != 2 {
 		t.Fatalf("two restore plans checked authorization %d times, want once per plan", f.authorizer.calls)
@@ -251,6 +257,7 @@ func (f *restorePlanTestFixture) acceptRestore(t *testing.T, parameters string) 
 	if f.editPlan != nil {
 		f.editPlan(e2e.Steps)
 	}
+	e2e.Steps = slices.DeleteFunc(e2e.Steps, func(step store.OperationStep) bool { return slices.Contains(f.missingSteps, step.StepID) })
 	_, _, err = f.operationStore.AcceptOperation(e2e, testProof(88), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)})
 	if err != nil {
 		t.Fatal(err)
