@@ -77,6 +77,8 @@ type recordingAdapter struct {
 	inner adapter.Implementation
 	log   *callLog
 	after func(capability string)
+	// failWhenDone returns the context error of a call whose context ended.
+	failWhenDone bool
 }
 
 func (r *recordingAdapter) Descriptor() adapter.Descriptor { return r.inner.Descriptor() }
@@ -91,6 +93,9 @@ func (r *recordingAdapter) Invoke(ctx context.Context, request adapter.InvokeReq
 	}
 	if r.after != nil {
 		r.after(request.Params.Capability)
+	}
+	if r.failWhenDone && ctx.Err() != nil {
+		return adapter.InvokeResponse{}, ctx.Err()
 	}
 	return response, err
 }

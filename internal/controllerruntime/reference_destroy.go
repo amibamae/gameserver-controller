@@ -62,6 +62,12 @@ func (p referenceProfile) checkRecordedDestroy(server store.LogicalServer, recor
 		"hosting.instance.destroy": instance,
 		"execution.unit.inspect":   {"unit_ref": p.destroy.UnitRef},
 	}
+	return checkEveryStepPinned(record, pins)
+}
+
+// checkEveryStepPinned requires each recorded step to use a capability in pins
+// and an input that carries that capability's pinned fields.
+func checkEveryStepPinned(record store.OperationRecord, pins map[string]map[string]any) error {
 	for _, step := range record.Steps {
 		fields, pinned := pins[step.CapabilityName]
 		if !pinned || !matchesReferenceStepPin(step.Input, fields) {

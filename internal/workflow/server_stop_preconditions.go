@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -21,21 +22,55 @@ var stopStepChecks = map[string]stopStepCheck{
 }
 
 func (w *ServerStopWorkflow) CheckPreconditions(ctx context.Context, operation store.OperationRecord, step store.OperationStep) error {
-	if ctx == nil || w == nil || operation.OperationType != "server.stop" || operation.ProtocolVersion != w.schemas.ProtocolVersion() {
-		return errors.New("server.stop operation and context are required")
-	}
-	server, err := loadPreconditionServer(ctx, w.servers, operation)
+	server, err := w.plannedStopServer(ctx, operation)
 	if err != nil {
 		return err
-	}
-	if !stepBindsRef(operationStep(operation, stopInspectInstanceStep).Input, "instance_ref", server.InstanceRef) {
-		return errors.New("server.stop plan is not bound to the current managed instance")
 	}
 	check, supported := stopStepChecks[step.StepID]
 	if !supported {
 		return fmt.Errorf("unsupported server.stop step %q", step.StepID)
 	}
+	if err := w.checkStopNeedsNoDrain(ctx, operation, server); err != nil {
+		return err
+	}
 	return check(operation, server)
+}
+
+// plannedStopServer returns the stored server when the stop's plan is still
+// bound to its current instance.
+func (w *ServerStopWorkflow) plannedStopServer(ctx context.Context, operation store.OperationRecord) (store.LogicalServer, error) {
+	if ctx == nil || w == nil || operation.OperationType != "server.stop" || operation.ProtocolVersion != w.schemas.ProtocolVersion() {
+		return store.LogicalServer{}, errors.New("server.stop operation and context are required")
+	}
+	server, err := loadPreconditionServer(ctx, w.servers, operation)
+	if err != nil {
+		return store.LogicalServer{}, err
+	}
+	if !stepBindsRef(operationStep(operation, stopInspectInstanceStep).Input, "instance_ref", server.InstanceRef) {
+		return store.LogicalServer{}, errors.New("server.stop plan is not bound to the current managed instance")
+	}
+	return server, nil
+}
+
+// checkStopNeedsNoDrain repeats the planning check, because the controller
+// may have restarted with this server behind a proxy after the stop was
+// accepted.
+func (w *ServerStopWorkflow) checkStopNeedsNoDrain(ctx context.Context, operation store.OperationRecord, server store.LogicalServer) error {
+	var parameters serverStopParameters
+	if err := json.Unmarshal(operation.RequestSnapshot.Parameters, &parameters); err != nil {
+		return errors.New("decode accepted server.stop parameters")
+	}
+	if !parameters.drainRequested() {
+		return nil
+	}
+	profile, err := resolveTrustedProfile(ctx, server, w.profiles.ResolveServerStop, validateStopProfile, "stop")
+	if err != nil {
+		return err
+	}
+	if profile.ProxyRouted {
+		return errStopDrainUnsupported
+	}
+	return nil
 }
 
 func checkStopInspectInstance(_ store.OperationRecord, server store.LogicalServer) error {
@@ -78,7 +113,10 @@ func checkStopRuntime(operation store.OperationRecord, server store.LogicalServe
 	return nil
 }
 
-func (w *ServerStopWorkflow) HandlePreconditionFailure(_ context.Context, operation store.OperationRecord, step store.OperationStep, _ error) (Resolution, error) {
+func (w *ServerStopWorkflow) HandlePreconditionFailure(_ context.Context, operation store.OperationRecord, step store.OperationStep, cause error) (Resolution, error) {
+	if errors.Is(cause, errStopDrainUnsupported) && step.StepID != stopRuntimeStep {
+		return preconditionUnmet(operation.OperationID, "The server is now behind a proxy whose drain is not integrated; no game save or stop call was issued."), nil
+	}
 	message, proven := stopPreconditionFailure(operation, step.StepID)
 	if !proven {
 		return Resolution{State: ResolutionNeedsOperator}, nil

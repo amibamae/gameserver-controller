@@ -30,6 +30,8 @@ type ReferenceLifecycle struct {
 	AllowDestroy bool `yaml:"allow_destroy,omitempty"`
 	// Restore, when set, enables server.restore with these check policies.
 	Restore *ReferenceRestore `yaml:"restore,omitempty"`
+	// Recover, when set, enables server.recover with this one trusted policy.
+	Recover *ReferenceRecover `yaml:"recover,omitempty"`
 }
 
 // ReferenceReadinessCheck identifies one required version of a game check.
@@ -52,6 +54,9 @@ func validateReferenceLifecycle(problems *[]string, label string, profile *Refer
 	validateReferenceBackup(problems, label+".backup", profile.Backup)
 	requireConfig(problems, !profile.AllowDestroy || profile.Backup != nil, label+".allow_destroy requires backup")
 	validateReferenceRestore(problems, label, profile)
+	validateReferenceRecover(problems, label+".recover", profile.Recover)
+	requireConfig(problems, profile.Recover == nil || profile.Backup == nil, label+".recover cannot be combined with backup until proxy drain is integrated")
+	requireConfig(problems, profile.Recover == nil || profile.Restore == nil, label+".recover cannot be combined with restore until proxy drain is integrated")
 }
 
 func validateReferenceDeploymentNames(problems *[]string, label string, profile *ReferenceLifecycle) {
