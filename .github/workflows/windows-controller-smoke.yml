@@ -74,4 +74,6 @@ jobs:
           $bash = Join-Path $gitRoot 'bin/bash.exe'
           if (-not (Test-Path -LiteralPath $bash)) { throw 'Git for Windows Bash is required for bootstrap tests' }
           $env:PATH = "$(Join-Path $gitRoot 'bin');$(Join-Path $gitRoot 'usr/bin');$env:PATH"
-          go test -count=1 ./...
+          # A slow ARM64 runner has needed over 10 minutes, Go's default limit,
+          # for internal/workflow alone.
+          go test -timeout 20m -count=1 ./...
