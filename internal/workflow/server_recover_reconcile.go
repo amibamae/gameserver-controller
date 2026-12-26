@@ -8,7 +8,8 @@ import (
 
 // Reconcile never replays a mutating recovery step. An uncertain restart or
 // registration is resolved only by a read-only inspection of the exact unit
-// or backend. An uncertain drain or save needs an operator.
+// or backend. A read after the restart is repeated. An uncertain drain or save
+// needs an operator.
 func (w *ServerRecoverWorkflow) Reconcile(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (Resolution, error) {
 	needsOperator := Resolution{State: ResolutionNeedsOperator, ExternalOperationRef: step.ExternalOperationRef}
 	if ctx == nil {
@@ -19,6 +20,8 @@ func (w *ServerRecoverWorkflow) Reconcile(ctx context.Context, operation store.O
 		return w.reconcileRestart(ctx, operation, step), nil
 	case recoverRegisterStep:
 		return w.reconcileRegister(ctx, operation, step), nil
+	case recoverVerifyRuntimeStep, recoverReadinessStep:
+		return Resolution{State: ResolutionSafeToRetry, ExternalOperationRef: step.ExternalOperationRef}, nil
 	}
 	return needsOperator, nil
 }

@@ -360,8 +360,8 @@ func (w referenceBackupWorkflow) HandlePreconditionFailure(ctx context.Context, 
 
 // supportsOperation reports whether this server's profile admits the
 // operation. Backup needs a configured backup profile, destroy needs
-// allow_destroy and restore needs a restore block; the other reference
-// operations need only the profile.
+// allow_destroy, and restore and recover each need their own block; the other
+// reference operations need only the profile.
 func (p referenceProfile) supportsOperation(operationType string) bool {
 	switch operationType {
 	case "server.backup":
@@ -370,6 +370,8 @@ func (p referenceProfile) supportsOperation(operationType string) bool {
 		return p.destroy != nil
 	case "server.restore":
 		return p.restore != nil
+	case "server.recover":
+		return p.recover != nil
 	default:
 		return true
 	}

@@ -83,7 +83,7 @@ type ServerRecoverConfig struct {
 }
 
 // ServerRecoverWorkflow is the trusted planner and durable definition of
-// server.recover. It is not registered by the controller runtime yet.
+// server.recover.
 type ServerRecoverWorkflow struct {
 	servers  store.LifecycleOperationStore
 	adapters adapterRuntime
@@ -101,6 +101,7 @@ var _ interface {
 	CompletionValidator
 	PreconditionFailureHandler
 	DispatchGuard
+	InterruptedReadRetrier
 } = (*ServerRecoverWorkflow)(nil)
 
 // NewServerRecoverWorkflow checks every dependency before the assertion TTL.
