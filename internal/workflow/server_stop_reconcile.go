@@ -13,8 +13,8 @@ func (w *ServerStopWorkflow) Reconcile(ctx context.Context, operation store.Oper
 	}
 	switch step.StepID {
 	case stopInspectInstanceStep, stopInspectUnitStep:
-		// Repeating an inspection changes nothing, and the save and the stop
-		// still check its new answer.
+		// Repeating an inspection changes nothing, and the save still checks
+		// its new answer.
 		return Resolution{State: ResolutionSafeToRetry, ExternalOperationRef: step.ExternalOperationRef}, nil
 	case stopSaveGameStep:
 		// The current game capability has no read-only save-status capability.

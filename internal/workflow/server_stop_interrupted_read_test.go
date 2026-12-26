@@ -137,18 +137,27 @@ func requireRepeatedOnce(t *testing.T, f serverStopFixture, stepID string) {
 	requireStopServerState(t, f, protocolstate.ServerStopped)
 }
 
-// requireStopFailure runs the stop again and checks that it fails with message
-// before the save, and releases a server it could not confirm as healthy.
+// requireStopFailure runs the stop again and checks how it failed.
 func requireStopFailure(t *testing.T, f serverStopFixture, message string) {
 	t.Helper()
-	done, err := stopTestEngine(t, f, f.base.store, 3).Run(context.Background(), f.operation.Record.OperationID)
-	if err != nil || done.Record.Status != protocolstate.OperationFailed {
-		t.Fatalf("next run = %s, %v; want failed", done.Record.Status, err)
+	if _, err := stopTestEngine(t, f, f.base.store, 3).Run(context.Background(), f.operation.Record.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	requireFailedStop(t, f, message)
+}
+
+// requireFailedStop checks that the stop failed with message before the save,
+// and released a server it could not confirm as healthy.
+func requireFailedStop(t *testing.T, f serverStopFixture, message string) {
+	t.Helper()
+	stored, err := f.base.store.GetOperation(f.operation.Record.OperationID)
+	if err != nil || stored.Record.Status != protocolstate.OperationFailed {
+		t.Fatalf("stop = %s, %v; want failed", stored.Record.Status, err)
 	}
 	var failure struct {
 		Message string `json:"message"`
 	}
-	if err := json.Unmarshal(done.Record.Error, &failure); err != nil || failure.Message != message {
+	if err := json.Unmarshal(stored.Record.Error, &failure); err != nil || failure.Message != message {
 		t.Errorf("failure message = %q, %v; want %q", failure.Message, err, message)
 	}
 	requireStopCalls(t, f, 0)
@@ -173,18 +182,42 @@ func TestServerStopRepeatsAnInspectionCutShort(t *testing.T) {
 	}
 }
 
-// TestServerStopRepeatsAnInspectionWithoutAnAnswer gets an unknown outcome for
-// the unit inspection, which is repeated like one that was cut short.
-func TestServerStopRepeatsAnInspectionWithoutAnAnswer(t *testing.T) {
-	f := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
-	now := time.Now().UTC()
-	running := json.RawMessage(`{"unit_ref":` + startTestUnit + `,"state":"running","observed_at":"` + now.Format(time.RFC3339Nano) + `"}`)
-	if err := f.base.execution.SetScript("execution.unit.inspect",
-		fakeadapter.Reply{Outcome: adapter.OutcomeUnknown, Output: running, ObservedAt: now},
-		fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: running, ObservedAt: now}); err != nil {
-		t.Fatal(err)
+// requireWaitingStop runs the stop until an accepted answer makes it wait for
+// the next scan.
+func requireWaitingStop(t *testing.T, f serverStopFixture) {
+	t.Helper()
+	waiting, err := stopTestEngine(t, f, f.base.store, 3).Run(context.Background(), f.operation.Record.OperationID)
+	if err != nil || waiting.Record.Status != protocolstate.OperationWaiting {
+		t.Fatalf("stop = %s, %v; want waiting", waiting.Record.Status, err)
 	}
-	requireRepeatedOnce(t, f, stopInspectUnitStep)
+	requireStopServerState(t, f, protocolstate.ServerReady)
+}
+
+// TestServerStopRepeatsAnInspectionWithoutAnAnswer gets an accepted or unknown
+// answer to an inspection, which is repeated like one that was cut short.
+func TestServerStopRepeatsAnInspectionWithoutAnAnswer(t *testing.T) {
+	for _, read := range stopInspections {
+		for _, outcome := range []adapter.Outcome{adapter.OutcomeAccepted, adapter.OutcomeUnknown} {
+			t.Run(read.step+"/"+string(outcome), func(t *testing.T) {
+				f := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
+				now := time.Now().UTC()
+				fake, output := f.base.hosting, `{"instance_ref":`+startTestInstance+`,"state":"active"`
+				if read.step == stopInspectUnitStep {
+					fake, output = f.base.execution, `{"unit_ref":`+startTestUnit+`,"state":"running"`
+				}
+				healthy := json.RawMessage(output + `,"observed_at":"` + now.Format(time.RFC3339Nano) + `"}`)
+				if err := fake.SetScript(read.capability,
+					fakeadapter.Reply{Outcome: outcome, Output: healthy, ObservedAt: now},
+					fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: healthy, ObservedAt: now}); err != nil {
+					t.Fatal(err)
+				}
+				if outcome == adapter.OutcomeAccepted {
+					requireWaitingStop(t, f)
+				}
+				requireRepeatedOnce(t, f, read.step)
+			})
+		}
+	}
 }
 
 // TestServerStopRepeatedInspectionRefusedBehindAProxy puts the server behind a
@@ -232,6 +265,32 @@ func TestServerStopRepeatedInspectionUsesTheNewAnswer(t *testing.T) {
 	}
 }
 
+// stopInspectionCallFailed is the failure of an inspection that got no reply.
+const stopInspectionCallFailed = "The adapter call failed before a side effect was confirmed."
+
+// TestServerStopFailsAnInspectionThatTimesOut gets no reply while the
+// controller keeps running. The inspection is not repeated.
+func TestServerStopFailsAnInspectionThatTimesOut(t *testing.T) {
+	for _, read := range stopInspections {
+		t.Run(read.step, func(t *testing.T) {
+			f := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
+			engine, calls := stopTestEngine(t, f, f.base.store, 3), 0
+			registry := engine.adapters
+			engine.adapters = engineR5Adapters{registry, func(ctx context.Context, adapterID string, request adapter.InvokeRequest) (adapter.InvokeResponse, error) {
+				if request.Params.Capability != read.capability {
+					return registry.Invoke(ctx, adapterID, request)
+				}
+				calls++
+				return adapter.InvokeResponse{}, &adapter.InvocationError{Cause: context.DeadlineExceeded}
+			}}
+			if _, err := engine.Run(context.Background(), f.operation.Record.OperationID); err != nil || calls != 1 {
+				t.Fatalf("run = %v after %d inspections, want one", err, calls)
+			}
+			requireFailedStop(t, f, stopInspectionCallFailed)
+		})
+	}
+}
+
 // TestServerStopFailsAnInspectionCutShortOnItsLastAttempt stops the controller
 // normally during the only allowed attempt. The stop fails and releases the
 // server, because a held stop cannot be resumed.
@@ -240,13 +299,7 @@ func TestServerStopFailsAnInspectionCutShortOnItsLastAttempt(t *testing.T) {
 		t.Run(read.step, func(t *testing.T) {
 			f := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
 			cutShortStop(t, f, read.capability, false, 1)
-			stored, err := f.base.store.GetOperation(f.operation.Record.OperationID)
-			if err != nil || stored.Record.Status != protocolstate.OperationFailed {
-				t.Fatalf("interrupted stop = %s, %v; want failed", stored.Record.Status, err)
-			}
-			requireStopCalls(t, f, 0)
-			requireStopLock(t, f, false)
-			requireStopServerState(t, f, protocolstate.ServerDegraded)
+			requireFailedStop(t, f, stopInspectionCallFailed)
 		})
 	}
 }

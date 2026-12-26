@@ -47,9 +47,11 @@ An unknown game-save result stays `needs_operator` because the protocol has no
 read-only save-status capability. An ambiguous graceful stop is reconciled by
 inspecting the exact unit; it is retried only when that inspection confirms the
 unit is still running. An inspection that a controller stop or crash cut
-short, or that got no definite answer, is repeated within the attempt limit,
-and the server keeps its state meanwhile. An inspection that already succeeded
-is not repeated, and the save and the stop are never repeated this way.
+short, or that was answered `accepted` or `outcome_unknown`, is repeated within
+the attempt limit, and the server keeps its state meanwhile. A timeout or adapter
+error while the controller is running fails the stop without a repeat, and a
+`ready` server becomes `degraded`. An inspection that already succeeded is not
+repeated, and the save and the stop are never repeated this way.
 Force-stop requests are rejected until exact-target approval validation is
 wired. Proxy drain is also incomplete: a configured
 network profile with the default drain request fails planning rather than

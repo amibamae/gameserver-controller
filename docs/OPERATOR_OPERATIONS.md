@@ -129,9 +129,13 @@ execution unit, and confirms termination.
   unless `controller.defaults.retry_limit` is used up (a limit of 0 allows no
   repeat). At the limit, a normal controller stop fails the operation: nothing
   was saved or stopped, a `ready` server becomes `degraded`, and you can send
-  `server.stop` again. A crash at the limit, or a last check without a definite
-  answer, moves the stop to `needs_operator`. The server then stays locked
-  although nothing was changed, and a held stop cannot be resumed.
+  `server.stop` again. A crash at the limit, or an adapter that answers the
+  last check with `accepted` or `outcome_unknown`, moves the stop to
+  `needs_operator`. The server then stays locked although nothing was changed,
+  and a held stop cannot be resumed.
+- **A check that times out or returns an error** while the controller is running
+  fails the stop without a repeat. Nothing was saved or stopped, and a `ready`
+  server becomes `degraded`.
 - **Postcondition (must hold before `succeeded`):** the runtime is confirmed
   stopped and the save/flush result is recorded; server state is `stopped`.
 - **It does not destroy anything.** A successful stop leaves the server
