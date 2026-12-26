@@ -230,7 +230,12 @@ func TestRestoreStartNeedsACurrentInspectionOfItsUnit(t *testing.T) {
 			end()
 			p.ctx = ended
 		}, ResolutionNeedsOperator, 0},
-		{"inspection planned on another adapter", func(p *restoreStartProbe) { p.step(restoreVerifyRuntimeStep).AdapterID = "execution.other" }, ResolutionNeedsOperator, 0},
+		{"inspection planned on another adapter", func(p *restoreStartProbe) {
+			other := p.adapters.descriptors["execution.fake"]
+			other.AdapterID = "execution.other"
+			p.adapters.descriptors[other.AdapterID] = other
+			p.step(restoreVerifyRuntimeStep).AdapterID = other.AdapterID
+		}, ResolutionNeedsOperator, 0},
 		{"another operation type", func(p *restoreStartProbe) { p.operation.OperationType = "server.start" }, ResolutionNeedsOperator, 0},
 		{"another capability", func(p *restoreStartProbe) { p.step(restoreStartStep).CapabilityName = "execution.unit.restart" }, ResolutionNeedsOperator, 0},
 		{"no workflow", func(p *restoreStartProbe) { p.workflow = nil }, ResolutionNeedsOperator, 0},
