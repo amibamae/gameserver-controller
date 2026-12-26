@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
+	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
@@ -51,6 +53,38 @@ func TestProvisionKeepsOnlyReadsAfterTheCreate(t *testing.T) {
 	}
 	if w.RetryInterruptedRead(store.OperationRecord{OperationType: "server.provision"}, store.OperationStep{StepID: provisionWaitStep}) {
 		t.Error("a provision without a create step is kept")
+	}
+}
+
+// TestProvisionStoppedBeforeACallKeepsOnlyReadsAfterTheCreate pins the moment
+// between a step's claim and its call. The end of the run then refuses every
+// step, which is kept only for a read of the created VM. A change and any
+// step before the create still fail the operation.
+func TestProvisionStoppedBeforeACallKeepsOnlyReadsAfterTheCreate(t *testing.T) {
+	ended, stop := context.WithCancel(t.Context())
+	stop()
+	w, engine := &ServerProvisionWorkflow{}, &Engine{maxStepAttempts: 3}
+	kept := func(create protocolstate.StepStatus, id string, mutating bool) bool {
+		record, step := provisionWithCreate(create), store.OperationStep{StepID: id, Attempt: 1}
+		if _, _, refusal := prepareDispatch(ended, record, step, w, time.Now().Add(time.Minute)); refusal != refusedByDispatchGuard {
+			t.Errorf("%s with a %s create was refused with %v, want the dispatch guard", id, create, refusal)
+		}
+		return engine.leaveInterruptedRead(ended, record, step, w, adapter.Capability{Mutating: mutating})
+	}
+	for _, id := range append([]string{restoreReadbackStepID(0)}, provisionReadSteps...) {
+		if kept(protocolstate.StepPending, id, false) {
+			t.Errorf("%s before the create is kept, want it failed", id)
+		}
+	}
+	for _, id := range []string{provisionWaitStep, provisionBootstrapInspect, provisionRestoreInspectStep, provisionInspectUnitStep, provisionReadinessStep} {
+		if !kept(protocolstate.StepSucceeded, id, false) {
+			t.Errorf("%s after the create is not kept, want kept", id)
+		}
+	}
+	for _, id := range provisionWritingSteps {
+		if kept(protocolstate.StepSucceeded, id, true) {
+			t.Errorf("%s is kept, want only reads kept", id)
+		}
 	}
 }
 
