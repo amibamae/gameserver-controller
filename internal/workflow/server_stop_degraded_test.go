@@ -105,6 +105,10 @@ func TestServerStopLeavesAnUnusableDegradedServerDegraded(t *testing.T) {
 	for _, test := range []struct{ name, instance, unit, want string }{
 		{"instance down", "stopped", "running", "The exact provider instance is not active; no game-save or runtime-stop call was issued."},
 		{"game process dead", "active", "failed", "The exact execution unit is not running; no game-save or stop call was issued."},
+		{"instance unknown", "unknown", "running", "The exact provider instance was not confirmed active; no game-save or runtime-stop call was issued."},
+		{"game process starting", "active", "starting", "The exact execution unit was not confirmed running; no game-save or stop call was issued."},
+		{"game process stopping", "active", "stopping", "The exact execution unit was not confirmed running; no game-save or stop call was issued."},
+		{"game process unknown", "active", "unknown", "The exact execution unit was not confirmed running; no game-save or stop call was issued."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newServerStopFixture(t, adapter.OutcomeCompleted, adapter.OutcomeCompleted)
@@ -136,4 +140,40 @@ func stopSaveCalls(f serverStopFixture) int {
 		}
 	}
 	return saves
+}
+
+// TestServerStopNeverStopsADegradedServerWithoutASave gives a degraded server a
+// save that is rejected or has no clear answer. Its unit must keep running.
+func TestServerStopNeverStopsADegradedServerWithoutASave(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		outcome   adapter.Outcome
+		operation protocolstate.OperationStatus
+		server    protocolstate.ServerState
+	}{
+		{"rejected", adapter.OutcomeCompleted, protocolstate.OperationFailed, protocolstate.ServerFailed},
+		{"unknown", adapter.OutcomeUnknown, protocolstate.OperationNeedsOperator, protocolstate.ServerStopping},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newServerStopFixture(t, test.outcome, adapter.OutcomeCompleted)
+			degradeStopServer(t, f)
+			scriptStopInstance(t, f, "active")
+			if test.outcome == adapter.OutcomeCompleted {
+				output := strings.Replace(startStopR3SaveOutput(startTestServerID, startTestInstance, startTestRelease, "rejected"), `"outcome"`, `"reason_code":"save_disabled","outcome"`, 1)
+				if err := f.base.game.SetScript("game.save.request",
+					fakeadapter.Reply{Outcome: test.outcome, Output: json.RawMessage(output), ObservedAt: time.Now().UTC()}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if finished := runDegradedStop(t, f, "stop-unsaved", 32); finished.Status != test.operation {
+				t.Fatalf("stop = %s, %s; want %s", finished.Status, finished.Error, test.operation)
+			}
+			requireStopServerState(t, f, test.server)
+			for _, call := range f.base.execution.Calls() {
+				if call.Params.Capability == "execution.unit.graceful_stop" {
+					t.Fatal("the unit was stopped without a confirmed save")
+				}
+			}
+		})
+	}
 }
