@@ -298,6 +298,7 @@ func TestServerRecoverRegisterObservationTimes(t *testing.T) {
 		{"older than this inspection", afterDispatch(time.Minute), afterDispatch(30*time.Second - 1), "routable", operator},
 		{"observed now", afterDispatch(time.Second), afterDispatch(time.Second), "routable", protocolstate.OperationSucceeded},
 		{"observed in the future", afterDispatch(time.Second), afterDispatch(time.Second + 1), "routable", operator},
+		{"not routable in the future", afterDispatch(time.Second), afterDispatch(time.Second + 1), "not_routable", operator},
 		{"routable just before expiry", fromExpiry(-1), fromExpiry(-1), "routable", protocolstate.OperationSucceeded},
 		{"routable exactly at expiry", fromExpiry(0), fromExpiry(0), "routable", operator},
 		{"routable before expiry but read after it", fromExpiry(1), fromExpiry(-1), "routable", operator},
@@ -342,8 +343,8 @@ func (f *recoverFixture) lagEvidence(t *testing.T, lag time.Duration) {
 // needs an operator; completing the step would fail the whole operation.
 func TestServerRecoverRegisterChecksCompletionBeforeSuccess(t *testing.T) {
 	f := newRegisterFixture(t, acceptedRegistration(), recoverInspectDeclaration())
-	// The unit, game and proxy clocks lag the controller by 20s, within the skew
-	// allowance. The evidence stays in order, but the readiness evidence expires
+	// Everything observed before the registration lags the controller by 20s,
+	// within the skew allowance. The evidence stays in order, but the readiness evidence expires
 	// before the assertion.
 	f.lagEvidence(t, 20*time.Second)
 	engine := f.runRegister(t)
