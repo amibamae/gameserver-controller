@@ -73,17 +73,21 @@ func (w *ServerRecoverWorkflow) BuildSuccessResult(ctx context.Context, operatio
 	}.document(operation, stored.Record))
 }
 
-// recoverFailureSummary says how far recovery got. A failure before the drain
-// changed nothing. The backend is called drained only when the proxy's last
-// answer about it says so.
-func recoverFailureSummary(operation store.OperationRecord, drained bool) string {
+// recoverFailureSummary says how far recovery got. A failure before the drain,
+// or a drain that definitely had no effect, changed nothing. The backend is
+// called drained only when the proxy's last answer about it says so.
+func recoverFailureSummary(operation store.OperationRecord, mutated bool) string {
 	switch {
-	case !drained:
+	case recoverDrainRejected(operation):
+		return "Server recovery stopped because the proxy rejected the backend drain; this recovery changed nothing, and no game save or restart was issued."
+	case !mutated:
 		return "Server recovery stopped before any mutation; the backend, game and runtime were left unchanged."
 	case recoverRegisterConfirmed(operation):
 		return "The proxy confirmed the backend registered, but server recovery was not proven; check the backend and the server before relying on them."
 	case operationStep(operation, recoverRegisterStep).Attempt > 0 && !recoverBackendDrained(operation, recoverRegisterStep):
 		return "Server recovery did not complete, and the proxy did not confirm the backend registration it was sent; check whether the proxy routes players to the backend."
+	// The engine sends every such drain to an operator today, so this only
+	// keeps the default below from claiming an unconfirmed drain.
 	case !recoverDrainConfirmed(operation):
 		return "Server recovery did not complete, and the proxy did not confirm the backend drained; check whether the proxy still routes players to it."
 	default:
@@ -93,13 +97,15 @@ func recoverFailureSummary(operation store.OperationRecord, drained bool) string
 
 // BuildFailureResult records how far recovery got.
 func (w *ServerRecoverWorkflow) BuildFailureResult(_ context.Context, operation store.OperationRecord, step store.OperationStep, failure json.RawMessage) (json.RawMessage, error) {
-	drained := operationStep(operation, recoverDrainStep).Attempt > 0
+	// The engine marks the failing step failed before it asks for this result,
+	// so no drain is still running here.
+	mutated := recoverDrainMayHaveEffect(operation)
 	result := lifecycleResult{
-		operationType: "server.recover", summary: recoverFailureSummary(operation, drained),
+		operationType: "server.recover", summary: recoverFailureSummary(operation, mutated),
 		failed: failedStepSummaries(step, failure),
 		unresolved: unresolvedLifecycleConditions(operation, step, "server.recover",
 			"The adapter calls completed, but the drain, save, restart, readiness and registration postconditions were not all satisfied."),
-		partial: drained,
+		partial: mutated,
 	}
 	if len(operation.Target.InstanceRef) > 0 {
 		result.affected = []any{operation.Target.InstanceRef}
