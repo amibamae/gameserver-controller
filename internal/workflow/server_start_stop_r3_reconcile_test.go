@@ -187,7 +187,8 @@ func TestStartStopR3StopReconcile(t *testing.T) {
 	cases := []startStopR3ReconcileCase{
 		{name: "nil context", nilCtx: true, want: ResolutionNeedsOperator, stepChange: external},
 		{name: "save step", step: stopSaveGameStep, stepChange: external, want: ResolutionNeedsOperator, wantRef: true},
-		{name: "inspect step", step: stopInspectUnitStep, stepChange: external, want: ResolutionNeedsOperator, wantRef: true},
+		{name: "instance inspect step", step: stopInspectInstanceStep, stepChange: external, want: ResolutionSafeToRetry, wantRef: true},
+		{name: "unit inspect step", step: stopInspectUnitStep, stepChange: external, want: ResolutionSafeToRetry, wantRef: true},
 		{name: "unit inspect missing", change: startStopR3RemoveStep(stopInspectUnitStep), want: ResolutionNeedsOperator, wantRef: true},
 		{name: "unit inspect capability differs", change: inspect(func(s *store.OperationStep) { s.CapabilityName = "execution.unit.start" }), want: ResolutionNeedsOperator, wantRef: true},
 		{name: "unit inspect adapter differs", change: inspect(func(s *store.OperationStep) { s.AdapterID = "execution.other" }), want: ResolutionNeedsOperator, wantRef: true},

@@ -46,8 +46,11 @@ plus a stopped result for the exact execution unit. The lifecycle moves through
 An unknown game-save result stays `needs_operator` because the protocol has no
 read-only save-status capability. An ambiguous graceful stop is reconciled by
 inspecting the exact unit; it is retried only when that inspection confirms the
-unit is still running. Force-stop requests are rejected until exact-target
-approval validation is wired. Proxy drain is also incomplete: a configured
+unit is still running. An inspection that a controller stop or crash cut
+short is repeated by the next run, within the attempt limit, and the server
+stays `ready` meanwhile; the save and the stop are never repeated this way.
+Force-stop requests are rejected until exact-target approval validation is
+wired. Proxy drain is also incomplete: a configured
 network profile with the default drain request fails planning rather than
 stopping without a confirmed drain. The fake tests contact no proxy, server,
 or provider.
@@ -94,8 +97,10 @@ steps once the provider create has succeeded and repeats them on restart, so a
 stop while the new VM boots does not leave the VM in a failed operation. Each
 repeat uses one step attempt, so with `retry_limit: 0`, or after more stops
 than the limit allows, the operation instead suspends for an operator with
-`core.operation.retry_limit`, still holding the VM. A mutating call is never
-kept this way.
+`core.operation.retry_limit`, still holding the VM. `server.stop` keeps its
+two inspections in the same way, so with `retry_limit: 0` a controller stop
+during one of them leaves the stop waiting for an operator. A mutating call is
+never kept this way.
 
 A panic in an adapter call or an operation run is contained to that operation;
 other operations keep running. A panicking adapter call is an ordinary failed
