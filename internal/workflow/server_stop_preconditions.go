@@ -74,15 +74,15 @@ func (w *ServerStopWorkflow) checkStopNeedsNoDrain(ctx context.Context, operatio
 }
 
 func checkStopInspectInstance(_ store.OperationRecord, server store.LogicalServer) error {
-	if server.LifecycleState != protocolstate.ServerReady {
-		return errors.New("server must remain ready until the exact provider instance is inspected")
+	if !stopPlanRule.startsFrom(server.LifecycleState) {
+		return errors.New("server must remain ready or degraded until the exact provider instance is inspected")
 	}
 	return nil
 }
 
 func checkStopInspectUnit(operation store.OperationRecord, server store.LogicalServer) error {
-	if server.LifecycleState != protocolstate.ServerReady || !stepSucceeded(operation, stopInspectInstanceStep) {
-		return errors.New("runtime inspection requires the ready server and successful provider inspection")
+	if !stopPlanRule.startsFrom(server.LifecycleState) || !stepSucceeded(operation, stopInspectInstanceStep) {
+		return errors.New("runtime inspection requires the ready or degraded server and successful provider inspection")
 	}
 	if !instanceObservedActive(operation, stopInspectInstanceStep, server.InstanceRef) {
 		return errors.New("runtime inspection requires the exact provider instance to be active")
@@ -91,8 +91,8 @@ func checkStopInspectUnit(operation store.OperationRecord, server store.LogicalS
 }
 
 func checkStopSaveGame(operation store.OperationRecord, server store.LogicalServer) error {
-	if server.LifecycleState != protocolstate.ServerReady || !stepSucceeded(operation, stopInspectUnitStep) {
-		return errors.New("game save requires a ready server and successful runtime inspection")
+	if !stopPlanRule.startsFrom(server.LifecycleState) || !stepSucceeded(operation, stopInspectUnitStep) {
+		return errors.New("game save requires a ready or degraded server and successful runtime inspection")
 	}
 	if !instanceObservedActive(operation, stopInspectInstanceStep, server.InstanceRef) {
 		return errors.New("game save requires the exact provider instance to remain active")

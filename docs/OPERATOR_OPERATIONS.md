@@ -116,7 +116,12 @@ execution unit, and confirms termination.
   controller refuses a stop that asks for one, which is the default. Drain the
   backend at the proxy first (section 6), then send `drain=false`. `server.start` does
   not register the backend again, so register it at the proxy afterwards.
-- **Prerequisite:** the server has a running or recorded execution unit.
+- **Prerequisite:** the server is `ready` or `degraded`, its instance is active
+  and its execution unit is running. Otherwise the stop fails before the save.
+- **A `degraded` server:** if its game is unhealthy, prefer `server.recover`
+  where it is enabled. Once a stop has asked for the save, a rejected save
+  leaves the server `failed`, which only `server.restore` and `server.destroy`
+  accept. A save with no clear answer needs an operator.
 - **Postcondition (must hold before `succeeded`):** the runtime is confirmed
   stopped and the save/flush result is recorded; server state is `stopped`.
 - **It does not destroy anything.** A successful stop leaves the server

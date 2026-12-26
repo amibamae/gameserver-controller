@@ -182,7 +182,7 @@ func TestStartStopR3StartBuildPlanRefusals(t *testing.T) {
 		{name: "unknown server", change: startStopR3Op(func(o *store.OperationRecord) { o.Target.ServerID = "missing" }), want: "load logical server for start plan: operation not found"},
 		{name: "ready server", change: startStopR3Server(func(s *store.LogicalServer) { s.LifecycleState = protocolstate.ServerReady }), want: stateRequired},
 		{name: "starting server", change: startStopR3Server(func(s *store.LogicalServer) { s.LifecycleState = protocolstate.ServerStarting }), want: stateRequired},
-		{name: "degraded server", change: startStopR3Server(func(s *store.LogicalServer) { s.LifecycleState = protocolstate.ServerDegraded }), want: stateRequired},
+		{name: "degraded server without instance", change: startStopR3Server(func(s *store.LogicalServer) { s.LifecycleState, s.InstanceRef = protocolstate.ServerDegraded, nil }), want: stateRequired},
 		{name: "failed server", change: startStopR3Server(func(s *store.LogicalServer) { s.LifecycleState = protocolstate.ServerFailed }), want: stateRequired},
 		{name: "stopped server without instance", change: startStopR3Server(func(s *store.LogicalServer) { s.InstanceRef = nil }), want: stateRequired},
 		{name: "target instance mismatch", change: startStopR3Op(func(o *store.OperationRecord) { o.Target.InstanceRef = json.RawMessage(startStopR3OtherInstance) }),
@@ -292,7 +292,7 @@ func TestStartStopR3StartBuildPlanRefusals(t *testing.T) {
 // server.stop planning rule, in the order the rules are checked.
 func TestStartStopR3StopBuildPlanRefusals(t *testing.T) {
 	const operationRequired = "server.stop operation and loaded protocol version are required"
-	const stateRequired = "server.stop requires a ready logical server with a managed instance"
+	const stateRequired = "server.stop requires a ready or degraded logical server with a managed instance"
 	const unitBinding = "trusted stop profile unit reference does not bind the configured execution adapter and environment"
 	const grace = "graceful_timeout_ms must be between 1 and 3600000 for the systemd stop adapter"
 	const drain = "configured proxy drain requires a trusted proxy profile and adapter integration"
@@ -314,7 +314,7 @@ func TestStartStopR3StopBuildPlanRefusals(t *testing.T) {
 		{name: "grace checked before server", params: `{"graceful_timeout_ms":0}`, change: startStopR3Op(func(o *store.OperationRecord) { o.Target.ServerID = "missing" }), want: grace},
 		{name: "unknown server", change: startStopR3Op(func(o *store.OperationRecord) { o.Target.ServerID = "missing" }), want: "load logical server for stop plan: operation not found"},
 		{name: "stopped server", change: startStopR3Server(func(s *store.LogicalServer) { s.LifecycleState = protocolstate.ServerStopped }), want: stateRequired},
-		{name: "degraded server", change: startStopR3Server(func(s *store.LogicalServer) { s.LifecycleState = protocolstate.ServerDegraded }), want: stateRequired},
+		{name: "degraded server without instance", change: startStopR3Server(func(s *store.LogicalServer) { s.LifecycleState, s.InstanceRef = protocolstate.ServerDegraded, nil }), want: stateRequired},
 		{name: "stopping server", change: startStopR3Server(func(s *store.LogicalServer) { s.LifecycleState = protocolstate.ServerStopping }), want: stateRequired},
 		{name: "ready server without instance", change: startStopR3Server(func(s *store.LogicalServer) { s.InstanceRef = nil }), want: stateRequired},
 		{name: "target instance mismatch", change: startStopR3Op(func(o *store.OperationRecord) { o.Target.InstanceRef = json.RawMessage(startStopR3OtherInstance) }),
