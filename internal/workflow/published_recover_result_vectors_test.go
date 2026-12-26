@@ -276,13 +276,14 @@ func TestServerRecoverFailureSummaryDoesNotClaimAnUnconfirmedDrain(t *testing.T)
 		name, capability string
 		reply            func() fakeadapter.Reply
 		want             string
+		partial          string
 	}{
 		{"drain rejected", "integration.proxy.backend.drain", func() fakeadapter.Reply { return recoverProxyReply("rejected", "registered", "routable") },
-			`"Server recovery did not complete, and the proxy did not confirm the backend drained; check whether the proxy still routes players to it."`},
+			`"Server recovery stopped because the proxy rejected the backend drain; it changed nothing, and no game save or restart was issued."`, "false"},
 		{"drain rejected but reported draining", "integration.proxy.backend.drain", func() fakeadapter.Reply { return recoverProxyReply("rejected", "draining", "not_routable") },
-			`"Server recovery did not complete, and the proxy did not confirm the backend drained; check whether the proxy still routes players to it."`},
+			`"Server recovery stopped because the proxy rejected the backend drain; it changed nothing, and no game save or restart was issued."`, "false"},
 		{"registration rejected", "integration.proxy.backend.register", func() fakeadapter.Reply { return recoverProxyReply("rejected", "registered", "routable") },
-			`"Server recovery did not complete, and the proxy did not confirm the backend registration it was sent; check whether the proxy routes players to the backend."`},
+			`"Server recovery did not complete, and the proxy did not confirm the backend registration it was sent; check whether the proxy routes players to the backend."`, "true"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newRecoverFixture(t)
@@ -293,6 +294,9 @@ func TestServerRecoverFailureSummaryDoesNotClaimAnUnconfirmedDrain(t *testing.T)
 			}
 			if got := string(stepField(settled.Record.Result, "outcome_summary")); got != test.want {
 				t.Fatalf("failure summary = %s", got)
+			}
+			if got := string(stepField(settled.Record.Result, "partial")); got != test.partial {
+				t.Fatalf("partial = %s, want %s", got, test.partial)
 			}
 		})
 	}

@@ -300,4 +300,8 @@ func TestServerRecoverRefusedDispatchLeavesServerDegraded(t *testing.T) {
 		t.Fatalf("drain calls = %d, want 0", got)
 	}
 	requireStatesSince(t, f, before, []protocolstate.ServerState{protocolstate.ServerDegraded})
+	summary, partial := string(stepField(settled.Record.Result, "outcome_summary")), string(stepField(settled.Record.Result, "partial"))
+	if summary != `"Server recovery stopped before any mutation; the backend, game and runtime were left unchanged."` || partial != "false" {
+		t.Fatalf("summary/partial = %s/%s, want nothing changed", summary, partial)
+	}
 }
