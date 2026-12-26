@@ -21,6 +21,7 @@ const (
 	ReasonInvalidIdleShutdown  = "idle_shutdown_invalid"
 	ReasonInvalidScalingPolicy = "scaling_policy_invalid"
 	ReasonRequestFailed        = "shutdown_request_failed"
+	ReasonShutdownPlanned      = "shutdown_planned"
 )
 
 // evidenceCheck returns a Reason* constant when the server's evidence is not

@@ -146,6 +146,7 @@ func (p Policy) InWindow(createdAt, now time.Time) bool {
 		return true
 	}
 	start, end := p.Window(createdAt, now)
+	// Window is [start, end) - inclusive of start, exclusive of end.
 	return !now.Before(start) && now.Before(end)
 }
 
@@ -179,10 +180,11 @@ func (p Policy) ScaleDown(createdAt, now, idleSince time.Time, idleShutdown time
 	if !p.BillingAware {
 		return Decision{Allowed: true, Reason: "billing_window_not_required"}
 	}
-	if p.InWindow(createdAt, now) {
+	// Window is [start, end) - inclusive of start, exclusive of end.
+	start, end := p.Window(createdAt, now)
+	if !now.Before(start) && now.Before(end) {
 		return Decision{Allowed: true, Reason: "in_decision_window"}
 	}
-	start, _ := p.Window(createdAt, now)
 	return Decision{NotBefore: start, Reason: "waiting_for_decision_window"}
 }
 
