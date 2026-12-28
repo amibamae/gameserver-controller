@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Boot a disposable FreeBSD guest
-        uses: cross-platform-actions/action@30cde56b87a128507bebea9531205087890ee360 # v1.8.0
+        uses: cross-platform-actions/action@db61eca8a6cb4d8310b1822dc596b86eac820d4e # v1.9.0
         with:
           operating_system: freebsd
           architecture: x86-64
@@ -95,7 +95,7 @@ jobs:
           tar -czf .freebsd-runtime/tests.tgz -C .freebsd-runtime bin packages
           rm -r -- .freebsd-runtime/bin .freebsd-runtime/packages
       - name: Boot a disposable FreeBSD ARM64 guest
-        uses: cross-platform-actions/action@30cde56b87a128507bebea9531205087890ee360 # v1.8.0
+        uses: cross-platform-actions/action@db61eca8a6cb4d8310b1822dc596b86eac820d4e # v1.9.0
         with:
           operating_system: freebsd
           architecture: arm64
