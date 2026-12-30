@@ -7,22 +7,22 @@ Agents working in this repository claim tasks and reserve files through the coor
 On the owner's workstation every agent shares one state directory:
 
 ```
-C:\Users\water\.opencode\coordination\state
+~/.opencode/coordination/state
 ```
 
 Point the CLI at it in every shell before running a command:
 
 ```powershell
-$env:GSC_COORDINATION_DIR = 'C:\Users\water\.opencode\coordination\state'
+$env:GSC_COORDINATION_DIR = Join-Path $HOME '.opencode\coordination\state'
 ```
 
 ```bash
-export GSC_COORDINATION_DIR='C:/Users/water/.opencode/coordination/state'
+export GSC_COORDINATION_DIR="$HOME/.opencode/coordination/state"
 ```
 
 Never run the CLI there without `GSC_COORDINATION_DIR` (or `--dir`). Without it, the CLI falls back to `COORDINATION/` in the clone's main worktree. On that machine the main worktree is a checkout where other agents have uncommitted work, and the fallback would edit tracked files in it.
 
-A prebuilt binary is at `C:\Users\water\.opencode\coordination\bin\gsc-coordination.exe`. Anywhere else, use `go run ./cmd/coordination` from your worktree. The `COORDINATION/` directory in this repository is the committed copy of the registry, not the live state.
+A prebuilt binary is at `Join-Path $HOME '.opencode\coordination\bin\gsc-coordination.exe'`. Anywhere else, use `go run ./cmd/coordination` from your worktree. The `COORDINATION/` directory in this repository is the committed copy of the registry, not the live state.
 
 ## Workflow
 

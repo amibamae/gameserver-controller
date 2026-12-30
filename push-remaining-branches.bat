@@ -1,6 +1,6 @@
 @echo off
-pushd "%CD%"
-cd "C:/Users/water/gameserver-controller"
+REM Work in the checkout containing this script, not the caller's directory.
+pushd "%~dp0" || exit /b 1
 
 REM Get all local branches (not on remote)
 for /f "delims=" %b in ('git branch --format="%(refname:short)" ^| findstr -v "origin/"') do (
