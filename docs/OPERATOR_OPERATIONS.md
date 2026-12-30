@@ -116,7 +116,26 @@ execution unit, and confirms termination.
   controller refuses a stop that asks for one, which is the default. Drain the
   backend at the proxy first (section 6), then send `drain=false`. `server.start` does
   not register the backend again, so register it at the proxy afterwards.
-- **Prerequisite:** the server has a running or recorded execution unit.
+- **Prerequisite:** the server is `ready` or `degraded`, its instance is active
+  and its execution unit is running. Otherwise the stop fails before the save.
+- **A `degraded` server:** if its game is unhealthy, prefer `server.recover`
+  where it is enabled. Once a stop has asked for the save, a rejected save
+  leaves the server `failed`, which only `server.restore` and `server.destroy`
+  accept. A server with `recover` enabled cannot use either one, so no operation
+  accepts it then. The game keeps running after a rejected save. A save with no
+  clear answer needs an operator.
+- **Interrupted before the save:** if the controller stops or crashes while a
+  check before the save is unanswered, it repeats that check after it restarts,
+  unless `controller.defaults.retry_limit` is used up (a limit of 0 allows no
+  repeat). At the limit, a normal controller stop fails the operation: nothing
+  was saved or stopped, a `ready` server becomes `degraded`, and you can send
+  `server.stop` again. A crash at the limit, or an adapter that answers the
+  last check with `accepted` or `outcome_unknown`, moves the stop to
+  `needs_operator`. The server then stays locked although nothing was changed,
+  and a held stop cannot be resumed.
+- **A check that times out or returns an error** while the controller is running
+  fails the stop without a repeat. Nothing was saved or stopped, and a `ready`
+  server becomes `degraded`.
 - **Postcondition (must hold before `succeeded`):** the runtime is confirmed
   stopped and the save/flush result is recorded; server state is `stopped`.
 - **It does not destroy anything.** A successful stop leaves the server

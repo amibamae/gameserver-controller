@@ -11,7 +11,9 @@ import (
 	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
-var stopPlanRule = newRuntimePlanRule("stop", protocolstate.ServerReady)
+// A degraded server stops like a ready one: the plan still proves that its
+// instance and unit run, and still needs a confirmed save before the stop.
+var stopPlanRule = newRuntimePlanRule("stop", protocolstate.ServerReady, protocolstate.ServerDegraded)
 
 // BuildPlan pins the exact instance, runtime unit, release, and capabilities
 // before the first dispatch. The first implementation supports graceful stop;
