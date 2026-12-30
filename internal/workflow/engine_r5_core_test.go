@@ -15,7 +15,7 @@ import (
 
 const (
 	engineR5MissingDependency = "operation store, adapter registry, schemas, workflow definitions, and resume authorizer are required"
-	engineR5InvalidLimits     = "protocol version, step timeout (1ns..24h), and maximum step attempts (1..10) are required"
+	engineR5InvalidLimits     = "protocol version, step timeout (1ns..24h), and maximum step attempts (1..11) are required"
 )
 
 func TestEngineR5NewEngineChecksDependenciesThenLimits(t *testing.T) {
@@ -58,8 +58,8 @@ func TestEngineR5NewEngineChecksDependenciesThenLimits(t *testing.T) {
 		{name: "timeout over a day", args: valid(func(a *arguments) { a.timeout = 24*time.Hour + time.Nanosecond }), want: engineR5InvalidLimits},
 		{name: "zero attempts", args: valid(func(a *arguments) { a.attempts = 0 }), want: engineR5InvalidLimits},
 		{name: "one attempt", args: valid(func(a *arguments) { a.attempts = 1 })},
-		{name: "ten attempts", args: valid(func(a *arguments) { a.attempts = 10 })},
-		{name: "eleven attempts", args: valid(func(a *arguments) { a.attempts = 11 }), want: engineR5InvalidLimits},
+		{name: "eleven attempts", args: valid(func(a *arguments) { a.attempts = 11 })},
+		{name: "twelve attempts", args: valid(func(a *arguments) { a.attempts = 12 }), want: engineR5InvalidLimits},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := tc.args
@@ -71,8 +71,10 @@ func TestEngineR5NewEngineChecksDependenciesThenLimits(t *testing.T) {
 				}
 				return
 			}
-			if engine.stepTimeout != a.timeout || engine.maxStepAttempts != a.attempts || engine.activeOperations == nil ||
-				engine.store != a.store || engine.definitions != a.defs {
+			if engine.stepTimeout != a.timeout || engine.maxStepAttempts != a.attempts || engine.activeOperations == nil {
+				t.Fatalf("engine not configured from its arguments: %+v", engine)
+			}
+			if engine.store != a.store || engine.definitions != a.defs {
 				t.Fatalf("engine not configured from its arguments: %+v", engine)
 			}
 		})
