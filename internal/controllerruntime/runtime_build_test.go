@@ -275,7 +275,7 @@ func TestRuntimeR6BuildFailuresReleaseEverythingBuilt(t *testing.T) {
 				limit := 20
 				value.Controller.Defaults.RetryLimit = &limit
 			},
-			want:  "protocol version, step timeout (1ns..24h), and maximum step attempts (1..10) are required",
+			want:  "protocol version, step timeout (1ns..24h), and maximum step attempts (1..11) are required",
 			exits: "execution.local\n",
 		},
 		"idempotency keys without credential directory": {
@@ -305,6 +305,28 @@ func TestRuntimeR6BuildFailuresReleaseEverythingBuilt(t *testing.T) {
 			runtimeR6AssertStoreReleased(t, f)
 			if exits := runtimeR6Exits(t, f); exits != test.exits {
 				t.Fatalf("stopped processes = %q, want %q", exits, test.exits)
+			}
+		})
+	}
+}
+
+// TestBuildAcceptsEveryConfiguredRetryLimit builds a controller with the
+// smallest and the largest retry limit that the configuration accepts.
+func TestBuildAcceptsEveryConfiguredRetryLimit(t *testing.T) {
+	for _, limit := range []string{"0", "10"} {
+		t.Run(limit, func(t *testing.T) {
+			f := newFixture(t)
+			text := runtimeR6ConfigText(f, runtimeR6ExitLog(f))
+			changed := strings.Replace(text, "retry_limit: 2", "retry_limit: "+limit, 1)
+			if changed == text {
+				t.Fatal("the fixture no longer sets retry_limit: 2")
+			}
+			runtime, err := f.build(t, f.load(t, changed), f.credentials)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := runtime.Close(); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
