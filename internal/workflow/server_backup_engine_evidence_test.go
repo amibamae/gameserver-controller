@@ -27,6 +27,10 @@ const (
 	backupEngineGeneration = "backup-engine-generation"
 	backupEngineID         = "backup-engine-evidence"
 	backupEngineVersionID  = "stored-v7"
+
+	// backupEngineLimit only stops a test that hangs. It is far more than a test
+	// needs, because a slow runner has needed over 20 seconds.
+	backupEngineLimit = 2 * time.Minute
 )
 
 // TestServerBackupEnginePersistsVerifiedOfflineEvidence drives a real backup
@@ -41,7 +45,7 @@ func TestServerBackupEnginePersistsVerifiedOfflineEvidence(t *testing.T) {
 		{name: "same-size corrupt readback", corrupt: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), backupEngineLimit)
 			defer cancel()
 			f := newBackupEngineEvidence(t, ctx, test.corrupt)
 			completed, err := f.engine.Run(ctx, backupEngineID)

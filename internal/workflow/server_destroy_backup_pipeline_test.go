@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/fakeadapter"
@@ -59,7 +58,7 @@ func TestServerDestroyRefusesBackupWithCorruptWorkflowReadback(t *testing.T) {
 
 func runBackupForDestroy(t *testing.T, corrupt bool) serverStartFixture {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), backupEngineLimit)
 	defer cancel()
 	evidence := newBackupEngineEvidence(t, ctx, corrupt)
 	completed, err := evidence.engine.Run(ctx, backupEngineID)
@@ -80,7 +79,7 @@ func runBackupForDestroy(t *testing.T, corrupt bool) serverStartFixture {
 // A successful last adapter call is not a committed backup. Change one
 // staged byte after validation and require completion to check it again.
 func TestBackupRechecksStagedBytesBeforeCompletion(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), backupEngineLimit)
 	defer cancel()
 	f := newBackupEngineEvidence(t, ctx, false)
 	advanceBackupThroughFinalInspection(t, ctx, f)

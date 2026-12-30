@@ -94,7 +94,7 @@ func TestStagedRestoreRetriesInterruptedStorageRead(t *testing.T) {
 
 func interruptRestoreRead(t *testing.T, fixture *restorePlanTestFixture, storage *stagedRestoreStorage, operationID string) store.OperationStep {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), backupEngineLimit)
 	defer cancel()
 	staged := make(chan struct{})
 	reply := make(chan struct{})
