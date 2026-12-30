@@ -135,6 +135,7 @@ func TestServerDestroyPreconditionsBeforeProviderDestruction(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := newServerDestroyFixture(t)
 			operation := destroyOperationAfter(fixture, test.done)
 			step := operation.Steps[test.step]
