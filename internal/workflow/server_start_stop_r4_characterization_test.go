@@ -180,7 +180,7 @@ func TestStartStopR4StopPlanRuleOrder(t *testing.T) {
 		{name: "state before target instance", change: func(f *startStopR3Fixture, o *store.OperationRecord) {
 			f.server().LifecycleState = protocolstate.ServerStopped
 			o.Target.InstanceRef = json.RawMessage(startStopR3OtherInstance)
-		}, want: "server.stop requires a ready logical server with a managed instance"},
+		}, want: "server.stop requires a ready or degraded logical server with a managed instance"},
 		{name: "drain before profile", change: func(f *startStopR3Fixture, _ *store.OperationRecord) {
 			f.server().NetworkProfile = "proxy"
 			f.profiles.stopErr = errors.New("no profile")
@@ -252,7 +252,7 @@ func TestStartStopR4PreconditionRuleOrder(t *testing.T) {
 				startStopR3Step(stopInspectInstanceStep, startStopR3Input(`{"instance_ref":`+startStopR3OtherInstance+`}`))),
 			want: store.ErrLogicalServerTargetMismatch.Error()},
 		{name: "unit inspect state before inactive instance", step: stopInspectUnitStep, state: stopping, change: stopInactive,
-			want: "runtime inspection requires the ready server and successful provider inspection"},
+			want: "runtime inspection requires the ready or degraded server and successful provider inspection"},
 		{name: "save inactive instance before unit state", step: stopSaveGameStep, state: ready,
 			change: both(stopInactive, startStopR3Step(stopInspectUnitStep, startStopR3Output(startStopR3UnitOutput(startTestUnit, "stopped")))),
 			want:   "game save requires the exact provider instance to remain active"},
