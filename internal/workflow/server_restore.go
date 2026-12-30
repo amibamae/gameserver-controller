@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -283,8 +284,9 @@ func (w *ServerRestoreWorkflow) resolveRestorePlanProfile(ctx context.Context, s
 	return profile, nil
 }
 
-// restorePlanRequirements lists the planned steps in order; the runtime is
-// started only when the request asks for it.
+// restorePlanRequirements lists the planned steps in order. The runtime is
+// started only when the request asks for it. The unit is then checked right after
+// the write, before the restored data is inspected.
 func restorePlanRequirements(server store.LogicalServer, start bool) []restoreStepRequirement {
 	requirements := []restoreStepRequirement{
 		{restoreInspectInstanceStep, adapterIDFromRef(server.InstanceRef), adapter.CategoryHosting, "hosting.instance.inspect", "hosting:instance-inspect-input", "hosting:instance-inspect-output", false},
@@ -296,8 +298,9 @@ func restorePlanRequirements(server store.LogicalServer, start bool) []restoreSt
 	if !start {
 		return requirements
 	}
+	requirements = slices.Insert(requirements, len(requirements)-1,
+		restoreStepRequirement{restoreVerifyStoppedStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false})
 	return append(requirements,
-		restoreStepRequirement{restoreVerifyStoppedStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false},
 		restoreStepRequirement{restoreStartStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.start", "execution:systemd-unit-start-input", "execution:systemd-unit-start-output", true},
 		restoreStepRequirement{restoreVerifyRuntimeStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false},
 		restoreStepRequirement{restoreReadinessStep, server.GameAdapterID, adapter.CategoryGame, "game.readiness.check", "game:readiness-check-input", "game:readiness-check-output", false})
@@ -743,7 +746,7 @@ func checkRestoreInspect(_ context.Context, w *ServerRestoreWorkflow, check rest
 	if !stepSucceeded(check.operation, restoreApplyStep) || !restoreApplySucceeded(check.operation, w.schemas, check.parameters.BackupID, check.server) {
 		return errors.New("restore inspection requires an exact completed restore call")
 	}
-	return nil
+	return checkRestoreUnitDown(check.operation)
 }
 
 func checkRestoreStart(_ context.Context, w *ServerRestoreWorkflow, check restorePrecondition) error {
@@ -753,8 +756,12 @@ func checkRestoreStart(_ context.Context, w *ServerRestoreWorkflow, check restor
 	if !check.parameters.StartAfterRestore || !restoreInspectionSucceeded(check.operation, w.schemas, check.parameters.BackupID, check.server) {
 		return errRestoreStartUnverified
 	}
-	if err := w.checkRestoreUnitDown(check); err != nil {
-		return err
+	if checkRestoreUnitDown(check.operation) != nil {
+		return errRestoreStartUnverified
+	}
+	// The controller may have been down for long since the plan was made.
+	if !stepBindsRef(check.step.Input, "unit_ref", check.profile.UnitRef) {
+		return errRestoreUnitChanged
 	}
 	if !w.restoreReadinessDeclared(check.server, check.profile) {
 		return errors.New("runtime start requires the current trusted readiness policy")
@@ -1430,17 +1437,14 @@ func (w *ServerRestoreWorkflow) projectRestoreDataGeneration(operation store.Ope
 	return next
 }
 
-// restoreProvenDataStatus is "known" for a proven restore unless the operation
-// did not succeed and a runtime may have changed the restored data: one that it
-// tried to start, or one that it could not rule out before that.
+// restoreProvenDataStatus is "known" for a proven restore unless the runtime
+// start was attempted and the operation did not succeed, so the runtime may
+// have changed the restored data.
 func restoreProvenDataStatus(operation store.OperationRecord) string {
-	if operation.Status == protocolstate.OperationSucceeded {
+	if operation.Status == protocolstate.OperationSucceeded || !restoreRuntimeStartAttempted(operation) {
 		return "known"
 	}
-	if restoreRuntimeStartAttempted(operation) || restoreUnitNotRuledOut(operation) {
-		return "unknown"
-	}
-	return "known"
+	return "unknown"
 }
 
 func restoreRuntimeStartAttempted(operation store.OperationRecord) bool {

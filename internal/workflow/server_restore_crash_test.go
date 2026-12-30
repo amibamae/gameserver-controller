@@ -31,6 +31,12 @@ type restoreWorld struct {
 	fixture *restorePlanTestFixture
 	storage *stagedRestoreStorage
 	unit    string
+	// disk is the world on the server and memory the one that its running process
+	// holds. A process loads the disk when it starts and saves it when it stops.
+	disk, memory string
+	// accepts makes the restore write answer that it only began. Its outcome is
+	// then found by inspecting it.
+	accepts bool
 	// after, when set, is told each step whose call was answered.
 	after func(stepID string)
 	// oldInspection dates every restore inspection as early as a first attempt
@@ -56,7 +62,7 @@ func (w *restoreWorld) Invoke(ctx context.Context, adapterID string, request ada
 	if err != nil {
 		return adapter.InvokeResponse{}, err
 	}
-	if err := fakes[adapterID].SetScript(name, fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: output, ObservedAt: now}); err != nil {
+	if err := fakes[adapterID].SetScript(name, w.answer(name, output, now)); err != nil {
 		return adapter.InvokeResponse{}, err
 	}
 	response, err := w.adapterRuntime.Invoke(ctx, adapterID, request)
@@ -64,14 +70,42 @@ func (w *restoreWorld) Invoke(ctx context.Context, adapterID string, request ada
 		return response, err
 	}
 	w.calls = append(w.calls, name)
-	if name == "execution.unit.start" {
-		w.unit = "running"
-	}
+	w.act(name)
 	if w.after != nil {
 		w.after(request.Params.RequestContext.StepID)
 	}
 	return response, nil
 }
+
+func (w *restoreWorld) answer(name string, output json.RawMessage, now time.Time) fakeadapter.Reply {
+	if name == "game.restore" && w.accepts {
+		return fakeadapter.Reply{Outcome: adapter.OutcomeAccepted, Output: output, ObservedAt: now, ExternalOperationRef: json.RawMessage(restoreR3Execution)}
+	}
+	return fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: output, ObservedAt: now}
+}
+
+// act does what an answered call does to the server.
+func (w *restoreWorld) act(name string) {
+	switch name {
+	case "execution.unit.start":
+		w.startUnit()
+	case "game.restore":
+		w.disk = restoredWorld
+	}
+}
+
+const (
+	oldWorld      = "old world"
+	restoredWorld = "restored world"
+)
+
+func (w *restoreWorld) startUnit() {
+	if w.unit != "running" {
+		w.unit, w.memory = "running", w.disk
+	}
+}
+
+func (w *restoreWorld) stopUnit() { w.unit, w.disk = "stopped", w.memory }
 
 func (w *restoreWorld) reply(capability string, input map[string]any, now string) map[string]any {
 	switch capability {
@@ -129,7 +163,7 @@ func newInterruptedRestoreWithout(t *testing.T, start bool, missing ...string) *
 	operation, plan := f.defaultPlan(t)
 	f.verifyBackupStream(t, operation, plan)
 	seedKnownGeneration(t, f.operationStore, f.version, generationBefore)
-	f.world = &restoreWorld{adapterRuntime: f.registry, fixture: f.restorePlanTestFixture, storage: registerStagedRestoreStorage(t, f.restorePlanTestFixture), unit: "stopped"}
+	f.world = &restoreWorld{adapterRuntime: f.registry, fixture: f.restorePlanTestFixture, storage: registerStagedRestoreStorage(t, f.restorePlanTestFixture), unit: "stopped", disk: oldWorld}
 	configured, err := f.workflow.WithStagedReadbacks(brokerR3New(t, 1))
 	if err != nil {
 		t.Fatal(err)
@@ -363,7 +397,7 @@ type restoreReadPlan struct {
 
 var restoreReadPlans = []restoreReadPlan{
 	{"starting", true, append(slices.Clone(restoreReadsOfEveryPlan),
-		restoreReadCase{restoreVerifyStoppedStep, protocolstate.ServerRestoring, protocolstate.ServerFailed, "unknown", generationRestored},
+		restoreReadCase{restoreVerifyStoppedStep, protocolstate.ServerRestoring, protocolstate.ServerFailed, "unknown", ""},
 		restoreReadCase{restoreVerifyRuntimeStep, protocolstate.ServerStarting, protocolstate.ServerFailed, "unknown", generationRestored},
 		restoreReadCase{restoreReadinessStep, protocolstate.ServerValidating, protocolstate.ServerFailed, "unknown", generationRestored}), protocolstate.ServerReady},
 	{"stopped", false, restoreReadsOfEveryPlan, protocolstate.ServerStopped},

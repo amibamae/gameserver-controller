@@ -34,7 +34,7 @@ const (
 
 // restoreR3PlanOrder is the full planned order when start_after_restore is set.
 var restoreR3PlanOrder = []string{restoreInspectInstanceStep, restoreCompatibilityStep, restoreInspectRuntimeStep, restoreApplyStep,
-	restoreInspectStep, restoreVerifyStoppedStep, restoreStartStep, restoreVerifyRuntimeStep, restoreReadinessStep}
+	restoreVerifyStoppedStep, restoreInspectStep, restoreStartStep, restoreVerifyRuntimeStep, restoreReadinessStep}
 
 type restoreR3Repository struct {
 	store.LifecycleOperationStore
@@ -253,7 +253,7 @@ func restoreR3Succeed(fixture *restoreR3Fixture, stepID string, output json.RawM
 	step := fixture.step(stepID)
 	step.Status = protocolstate.StepSucceeded
 	step.Attempt = 1
-	step.StartedAt = &started
+	step.StartedAt, step.CompletedAt = &started, &started
 	step.Output = output
 }
 

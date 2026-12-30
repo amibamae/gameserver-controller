@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
 	"github.com/amibamae/gameserver-controller/internal/store"
@@ -89,43 +88,6 @@ func TestRestoreProvenTransitionsCarryTheRestoredGeneration(t *testing.T) {
 			if next.LifecycleState != tc.wantState || next.DataGenerationID != restoredGeneration || next.DataGenerationStatus != tc.wantStatus {
 				t.Fatalf("projected state=%s generation=%q/%s; want %s %q/%s", next.LifecycleState, next.DataGenerationID, next.DataGenerationStatus,
 					tc.wantState, restoredGeneration, tc.wantStatus)
-			}
-		})
-	}
-}
-
-// A restore that fails before it starts the runtime holds known data only if its
-// own check saw the unit stopped after the write. Otherwise a runtime from
-// before the write may change the restored data.
-func TestRestoreFailureBeforeTheStartNeedsTheUnitSeenDown(t *testing.T) {
-	proven := provenStoppedRestore(t)
-	observed := time.Now().UTC()
-	output := func(state string) json.RawMessage {
-		return json.RawMessage(fmt.Sprintf(`{"unit_ref":%s,"state":%q,"observed_at":%q}`, startTestUnit, state, observed.Format(time.RFC3339Nano)))
-	}
-	unit := json.RawMessage(fmt.Sprintf(`{"unit_ref":%s}`, startTestUnit))
-	for name, tc := range map[string]struct {
-		check store.OperationStep
-		want  string
-	}{
-		"seen stopped": {store.OperationStep{Status: protocolstate.StepSucceeded, Attempt: 1, Output: output("stopped")}, "known"},
-		"seen absent":  {store.OperationStep{Status: protocolstate.StepSucceeded, Attempt: 1, Output: output("absent")}, "known"},
-		"seen running": {store.OperationStep{Status: protocolstate.StepSucceeded, Attempt: 1, Output: output("running")}, "unknown"},
-		"check failed": {store.OperationStep{Status: protocolstate.StepFailed, Attempt: 1}, "unknown"},
-		"not checked":  {store.OperationStep{Status: protocolstate.StepPending}, "unknown"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			operation := proven.copyOperation()
-			operation.Status = protocolstate.OperationFailed
-			operation.RequestSnapshot.Parameters = json.RawMessage(startedRestoreParams)
-			tc.check.StepID, tc.check.StartedAt, tc.check.Input = restoreVerifyStoppedStep, &observed, unit
-			operation.Steps = append(operation.Steps, tc.check, store.OperationStep{StepID: restoreStartStep, Status: protocolstate.StepPending, Input: unit})
-			next, changed, err := proven.project(operation, protocolstate.ServerRestoring)
-			if err != nil || !changed || next.LifecycleState != protocolstate.ServerFailed {
-				t.Fatalf("projected state=%s changed=%v err=%v; want failed", next.LifecycleState, changed, err)
-			}
-			if next.DataGenerationID != restoredGeneration || next.DataGenerationStatus != tc.want {
-				t.Fatalf("projected generation=%q/%s; want %q/%s", next.DataGenerationID, next.DataGenerationStatus, restoredGeneration, tc.want)
 			}
 		})
 	}

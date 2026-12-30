@@ -222,13 +222,14 @@ func (w *ServerRestoreWorkflow) checkRestoreStagedSources(ctx context.Context, o
 }
 
 // HandlePreconditionFailure releases the server lock when no write was
-// attempted and the recorded read or stopped observation cannot be reused, or
-// when the restored runtime was never started and its plan cannot prove it.
+// attempted and the recorded read or stopped observation cannot be reused, when
+// the unit was not confirmed down after the write, or when the restored runtime
+// was never started and its plan cannot prove it or names another unit.
 func (*ServerRestoreWorkflow) HandlePreconditionFailure(ctx context.Context, operation store.OperationRecord, step store.OperationStep, cause error) (Resolution, error) {
 	if step.StepID == restoreStartStep && startNeverIssued(step, cause) {
 		return preconditionUnmet(operation.OperationID, startWithoutRuntimeIdentity), nil
 	}
-	if refused, ok := refusedRestoreStart(operation.OperationID, step, cause); ok {
+	if refused, ok := refusedAfterRestoreWrite(operation.OperationID, step, cause); ok {
 		return refused, nil
 	}
 	if !liveContext(ctx) || !isRestoreApplyCall(operation, step) || !restorePlanUsesReadbacks(operation) {

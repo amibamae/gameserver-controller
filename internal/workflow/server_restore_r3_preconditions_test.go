@@ -83,9 +83,9 @@ func TestServerRestoreR3PreconditionsPerStep(t *testing.T) {
 		dispatchNeedsCompatibility = "restore dispatch requires the exact backup to pass compatibility checks"
 		dispatchNeedsStopped       = "restore dispatch requires the runtime to remain stopped"
 		inspectNeedsRestore        = "restore inspection requires an exact completed restore call"
-		unitCheckNeedsRestore      = "the unit check after a restore requires a verified restore"
+		unitCheckNeedsRestore      = "the unit check after a restore requires an exact completed restore call"
+		inspectNeedsUnitDown       = "the exact unit was not seen stopped after the restore write"
 		startNeedsRestore          = "runtime start requires an explicitly requested and verified restore"
-		startNeedsUnitDown         = "runtime start requires the exact unit to be seen stopped after the restore write"
 		verifyNeedsStart           = "runtime verification requires a completed start of the exact unit"
 		readinessNeedsRunning      = "readiness check requires the exact runtime to be confirmed running"
 	)
@@ -94,9 +94,9 @@ func TestServerRestoreR3PreconditionsPerStep(t *testing.T) {
 		restoreCompatibilityStep:   {compatibilityNeedsProvider, compatibilityExactProvider, compatibilityExactProvider, "", compatibilityExactProvider},
 		restoreInspectRuntimeStep:  {runtimeNeedsInspections, runtimeNeedsInspections, "", "", runtimeExactProvider},
 		restoreApplyStep:           {dispatchNeedsCompatibility, dispatchNeedsCompatibility, dispatchNeedsStopped, "", "restore streams no longer match the immutable validated plan"},
-		restoreInspectStep:         {inspectNeedsRestore, inspectNeedsRestore, inspectNeedsRestore, "", inspectNeedsRestore},
 		restoreVerifyStoppedStep:   {unitCheckNeedsRestore, unitCheckNeedsRestore, unitCheckNeedsRestore, "", unitCheckNeedsRestore},
-		restoreStartStep:           {startNeedsRestore, startNeedsRestore, startNeedsUnitDown, "", startNeedsRestore},
+		restoreInspectStep:         {inspectNeedsRestore, inspectNeedsRestore, inspectNeedsUnitDown, "", inspectNeedsRestore},
+		restoreStartStep:           {startNeedsRestore, startNeedsRestore, startNeedsRestore, "", startNeedsRestore},
 		restoreVerifyRuntimeStep:   {verifyNeedsStart, verifyNeedsStart, verifyNeedsStart, "", ""},
 		restoreReadinessStep:       {readinessNeedsRunning, readinessNeedsRunning, readinessNeedsRunning, "", ""},
 	}
@@ -278,7 +278,10 @@ func TestServerRestoreR3PreconditionsStepRules(t *testing.T) {
 		}, want: "restore inspection requires an exact completed restore call"},
 		{name: "unit check while stopped", stepID: restoreVerifyStoppedStep, prepare: func(_ *testing.T, f *restoreR3Fixture) {
 			f.server().LifecycleState = protocolstate.ServerStopped
-		}, want: "the unit check after a restore requires a verified restore"},
+		}, want: "the unit check after a restore requires an exact completed restore call"},
+		{name: "unit check of a rejected restore", stepID: restoreVerifyStoppedStep, prepare: func(t *testing.T, f *restoreR3Fixture) {
+			restoreR3SetOutputField(t, f, restoreApplyStep, "outcome", "rejected")
+		}, want: "the unit check after a restore requires an exact completed restore call"},
 		{name: "start not requested", stepID: restoreStartStep, prepare: func(_ *testing.T, f *restoreR3Fixture) {
 			f.operation.RequestSnapshot.Parameters = json.RawMessage(restoreR3Replace)
 		}, want: "runtime start requires an explicitly requested and verified restore"},
@@ -287,6 +290,16 @@ func TestServerRestoreR3PreconditionsStepRules(t *testing.T) {
 		}, want: "runtime start requires an explicitly requested and verified restore"},
 		{name: "start inspection failed check", stepID: restoreStartStep, prepare: func(t *testing.T, f *restoreR3Fixture) {
 			restoreR3SetOutputField(t, f, restoreInspectStep, "validation_checks", []any{map[string]any{"check_id": "world.other", "result": "pass", "observed_at": restoreR3Now()}})
+		}, want: "runtime start requires an explicitly requested and verified restore"},
+		{name: "start of a unit not seen down", stepID: restoreStartStep, prepare: func(t *testing.T, f *restoreR3Fixture) {
+			restoreR3SetOutputField(t, f, restoreVerifyStoppedStep, "state", "running")
+		}, want: "runtime start requires an explicitly requested and verified restore"},
+		{name: "start of a unit the profile no longer names", stepID: restoreStartStep, prepare: func(_ *testing.T, f *restoreR3Fixture) {
+			f.profiles.profile.UnitRef = json.RawMessage(restoreR3OtherUnit)
+		}, want: "a runtime start requires the exact unit of the trusted restore profile"},
+		{name: "start of another unit without a verified restore", stepID: restoreStartStep, prepare: func(t *testing.T, f *restoreR3Fixture) {
+			f.profiles.profile.UnitRef = json.RawMessage(restoreR3OtherUnit)
+			restoreR3SetOutputField(t, f, restoreInspectStep, "outcome", "rejected")
 		}, want: "runtime start requires an explicitly requested and verified restore"},
 		{name: "start readiness undeclared", stepID: restoreStartStep, prepare: func(_ *testing.T, f *restoreR3Fixture) {
 			game := f.adapters.descriptors["game.paper"]

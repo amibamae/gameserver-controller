@@ -214,12 +214,12 @@ func (f *restorePlanTestFixture) explicitStartPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	added := []string{}
-	for _, step := range plan[5:] {
-		added = append(added, step.StepID)
+	afterWrite := []string{}
+	for _, step := range plan[4:] {
+		afterWrite = append(afterWrite, step.StepID)
 	}
-	if want := []string{restoreVerifyStoppedStep, restoreStartStep, restoreVerifyRuntimeStep, restoreReadinessStep}; !slices.Equal(added, want) {
-		t.Fatalf("explicit-start restore adds steps %v, want %v", added, want)
+	if want := []string{restoreVerifyStoppedStep, restoreInspectStep, restoreStartStep, restoreVerifyRuntimeStep, restoreReadinessStep}; !slices.Equal(afterWrite, want) {
+		t.Fatalf("explicit-start restore plans %v after its write, want %v", afterWrite, want)
 	}
 	if f.authorizer.calls != 2 {
 		t.Fatalf("two restore plans checked authorization %d times, want once per plan", f.authorizer.calls)

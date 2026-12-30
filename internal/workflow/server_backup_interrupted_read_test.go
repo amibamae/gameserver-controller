@@ -372,7 +372,14 @@ func (f *crashedBackup) expireOperation(t *testing.T) {
 	if err := f.durable.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := bolt.Open(f.path, 0o600, &bolt.Options{Timeout: time.Second})
+	past := time.Now().UTC().Add(-time.Minute)
+	editStoredOperation(t, f.path, resumedBackupID, func(record *store.OperationRecord) { record.Deadline = &past })
+}
+
+// editStoredOperation changes a stored operation in the closed database at path.
+func editStoredOperation(t *testing.T, path, id string, edit func(*store.OperationRecord)) {
+	t.Helper()
+	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,16 +389,15 @@ func (f *crashedBackup) expireOperation(t *testing.T) {
 			Revision json.RawMessage       `json:"revision"`
 			Record   store.OperationRecord `json:"record"`
 		}
-		if err := json.Unmarshal(operations.Get([]byte(resumedBackupID)), &stored); err != nil {
+		if err := json.Unmarshal(operations.Get([]byte(id)), &stored); err != nil {
 			return err
 		}
-		past := time.Now().UTC().Add(-time.Minute)
-		stored.Record.Deadline = &past
+		edit(&stored.Record)
 		encoded, err := json.Marshal(stored)
 		if err != nil {
 			return err
 		}
-		return operations.Put([]byte(resumedBackupID), encoded)
+		return operations.Put([]byte(id), encoded)
 	})
 	if err := errors.Join(err, db.Close()); err != nil {
 		t.Fatal(err)
