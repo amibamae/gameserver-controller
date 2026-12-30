@@ -233,8 +233,8 @@ is `failed` and unlocked:
 
 | Error code | Meaning | What to do |
 |---|---|---|
-| `core.restore.runtime_not_stopped` | The unit was not seen stopped after the write. The data is unknown. | Stop the unit on its host. `server.stop` does not accept a `failed` server. Then restore again. |
-| `core.restore.runtime_check_late` | The unit was seen stopped, but not within 60 seconds. The usual cause is that the controller was down. The data is unknown. | Restore again. |
+| `core.restore.runtime_not_stopped` | The unit was not seen stopped after the write. The data is unknown. | Stop the unit on its host. `server.stop` does not accept a `failed` server. Then restore again. If the unit was already stopped, check the clocks of the controller and the host: a clock that was set back can cause this. |
+| `core.restore.runtime_check_late` | The unit was seen stopped, but not within 60 seconds. The usual cause is that the controller was down. An inspection that takes that long has the same result. The data is unknown. | Restore again. |
 | `core.restore.runtime_unit_changed` | The configuration names another unit than the restore planned to start. The restored data was verified. | Correct the configured unit if it is wrong. Then restore again. |
 
 Each new restore needs a new approval, because the first restore used its own.
@@ -244,8 +244,10 @@ It writes nothing until the unit is seen stopped.
   before the check is not noticed. Do not start or stop the unit by hand while a
   restore runs.
 - **Restores from before this check:** a restore that was accepted by an older
-  controller has no unit check. If the controller crashes after its write, it
-  moves to `needs_operator`, as before.
+  controller has no unit check. A crash during a step after its write moves it to
+  `needs_operator`, as before. If the controller was down between two steps
+  instead, the restore continues and can succeed although an old process saved
+  its world meanwhile. Check the world yourself after such an outage.
 - **Before a rollback:** let running restores finish before you install an older
   controller. It does not know the check, moves such a restore to
   `needs_operator` and keeps the server locked. A held restore cannot be resumed.
