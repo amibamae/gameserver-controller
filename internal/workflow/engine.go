@@ -52,7 +52,7 @@ func NewEngine(operationStore store.OperationStore, adapters adapterRuntime, sch
 		return nil, errors.New("operation store, adapter registry, schemas, workflow definitions, and resume authorizer are required")
 	}
 	if !engine.limitsValid() {
-		return nil, errors.New("protocol version, step timeout (1ns..24h), and maximum step attempts (1..10) are required")
+		return nil, errors.New("protocol version, step timeout (1ns..24h), and maximum step attempts (1..11) are required")
 	}
 	return engine, nil
 }
@@ -66,7 +66,7 @@ func (e *Engine) missingDependency() bool {
 }
 
 // limitsValid reports whether a protocol version is loaded, the step timeout
-// is within 1ns..24h and the attempt limit within 1..10.
+// is within 1ns..24h and the attempt limit within 1..11.
 func (e *Engine) limitsValid() bool {
 	if e.schemas.ProtocolVersion() == "" {
 		return false
@@ -78,8 +78,10 @@ func stepTimeoutInRange(timeout time.Duration) bool {
 	return timeout > 0 && timeout <= 24*time.Hour
 }
 
+// stepAttemptsInRange allows the first attempt and up to 10 retries, the
+// largest controller.defaults.retry_limit.
 func stepAttemptsInRange(attempts int) bool {
-	return attempts >= 1 && attempts <= 10
+	return attempts >= 1 && attempts <= 11
 }
 
 // Advance advances one durable workflow boundary. An uncertain step is
