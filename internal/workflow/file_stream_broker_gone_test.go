@@ -6,7 +6,6 @@ import (
 	"os"
 	"runtime"
 	"testing"
-	"time"
 )
 
 // readbackEvidence is a completed readback whose record and bytes are staged.
@@ -40,7 +39,9 @@ func TestBrokerReportsOnlyAbsentEvidenceAsGone(t *testing.T) {
 		gone       bool
 		change     func(*testing.T, *readbackEvidence)
 	}{
-		{"expired", brokerR3ErrNoEvidence, true, func(_ *testing.T, r *readbackEvidence) { r.broker.artifactLifetime = time.Nanosecond }},
+		{"expired", brokerR3ErrNoEvidence, true, func(t *testing.T, r *readbackEvidence) {
+			brokerR3Backdate(t, r.broker.operationDirectory(r.operation.OperationID), 2*r.broker.artifactLifetime)
+		}},
 		{"record absent", brokerR3ErrNoEvidence, true, func(t *testing.T, r *readbackEvidence) { removeStaged(t, r.metaPath) }},
 		{"bytes absent", brokerR3ErrStagedBytes, true, func(t *testing.T, r *readbackEvidence) { removeStaged(t, r.dataPath) }},
 		{"record damaged", brokerR3ErrNoEvidence, false, func(t *testing.T, r *readbackEvidence) { brokerR3Write(t, r.metaPath, []byte("{")) }},

@@ -407,15 +407,25 @@ func brokerR3WantContent(t *testing.T, path, want string) {
 func brokerR3PlantOperationDir(t *testing.T, broker *FileServerBackupTransferBroker, operationID string, age time.Duration) string {
 	t.Helper()
 	dir := broker.operationDirectory(operationID)
-	file := filepath.Join(dir, "leftover")
-	brokerR3Write(t, file, []byte("x"))
-	stamp := time.Now().Add(-age)
-	for _, path := range []string{file, dir} {
-		if err := os.Chtimes(path, stamp, stamp); err != nil {
-			t.Fatal(err)
-		}
-	}
+	brokerR3Write(t, filepath.Join(dir, "leftover"), []byte("x"))
+	brokerR3Backdate(t, dir, age)
 	return dir
+}
+
+// brokerR3Backdate sets the modification time of dir and of everything in it
+// to age ago. The broker expires an operation by the newest of those times.
+func brokerR3Backdate(t *testing.T, dir string, age time.Duration) {
+	t.Helper()
+	stamp := time.Now().Add(-age)
+	err := filepath.WalkDir(dir, func(path string, _ os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		return os.Chtimes(path, stamp, stamp)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func brokerR3ReadRecord(t *testing.T, metaPath string) stagedStreamRecord {
