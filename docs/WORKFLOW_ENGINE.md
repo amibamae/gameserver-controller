@@ -106,8 +106,9 @@ keep their read-only steps and `server.stop` its two inspections, but all three
 also implement `InterruptedLastReadFailer`: a normal controller stop during the
 last allowed attempt fails the operation, which releases the server. A crash
 during that attempt still suspends it for an operator. A restore that fails this
-way after its write leaves the server `failed` with unknown data. A mutating
-call is never kept this way.
+way after its write leaves the server `failed` with unknown data. A stored
+restore plan without the unit check after the write repeats nothing after that
+write. A mutating call is never kept this way.
 
 A panic in an adapter call or an operation run is contained to that operation;
 other operations keep running. A panicking adapter call is an ordinary failed
