@@ -385,6 +385,7 @@ var restoreReadsOfEveryPlan = []restoreReadCase{
 	{restoreCompatibilityStep, protocolstate.ServerStopped, protocolstate.ServerStopped, "known", generationBefore},
 	{restoreReadbackStepID(0), protocolstate.ServerStopped, protocolstate.ServerStopped, "known", generationBefore},
 	{restoreInspectRuntimeStep, protocolstate.ServerStopped, protocolstate.ServerStopped, "known", generationBefore},
+	{restoreVerifyStoppedStep, protocolstate.ServerRestoring, protocolstate.ServerFailed, "unknown", ""},
 	{restoreInspectStep, protocolstate.ServerRestoring, protocolstate.ServerFailed, "unknown", ""},
 }
 
@@ -397,7 +398,6 @@ type restoreReadPlan struct {
 
 var restoreReadPlans = []restoreReadPlan{
 	{"starting", true, append(slices.Clone(restoreReadsOfEveryPlan),
-		restoreReadCase{restoreVerifyStoppedStep, protocolstate.ServerRestoring, protocolstate.ServerFailed, "unknown", ""},
 		restoreReadCase{restoreVerifyRuntimeStep, protocolstate.ServerStarting, protocolstate.ServerFailed, "unknown", generationRestored},
 		restoreReadCase{restoreReadinessStep, protocolstate.ServerValidating, protocolstate.ServerFailed, "unknown", generationRestored}), protocolstate.ServerReady},
 	{"stopped", false, restoreReadsOfEveryPlan, protocolstate.ServerStopped},
@@ -445,7 +445,7 @@ func TestRestoreOfAFailedServerContinuesAfterACrash(t *testing.T) {
 			f.acceptAgain(t, "restore-again", 91)
 			f.crash(t, read.step, true)
 			during := protocolstate.ServerFailed
-			if read.step == restoreInspectStep {
+			if read.during == protocolstate.ServerRestoring {
 				during = protocolstate.ServerRestoring
 			}
 			f.check(t, read.step, stoppedState{protocolstate.OperationRunning, protocolstate.StepRunning, 1, during, "unknown", f.id})

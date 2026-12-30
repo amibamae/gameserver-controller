@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -284,22 +283,21 @@ func (w *ServerRestoreWorkflow) resolveRestorePlanProfile(ctx context.Context, s
 	return profile, nil
 }
 
-// restorePlanRequirements lists the planned steps in order. The runtime is
-// started only when the request asks for it. The unit is then checked right after
-// the write, before the restored data is inspected.
+// restorePlanRequirements lists the planned steps in order. Every restore checks
+// the unit right after the write, before the restored data is inspected. The
+// runtime is started only when the request asks for it.
 func restorePlanRequirements(server store.LogicalServer, start bool) []restoreStepRequirement {
 	requirements := []restoreStepRequirement{
 		{restoreInspectInstanceStep, adapterIDFromRef(server.InstanceRef), adapter.CategoryHosting, "hosting.instance.inspect", "hosting:instance-inspect-input", "hosting:instance-inspect-output", false},
 		{restoreCompatibilityStep, server.GameAdapterID, adapter.CategoryGame, "game.compatibility.check", "game:compatibility-check-input", "game:compatibility-check-output", false},
 		{restoreInspectRuntimeStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false},
 		{restoreApplyStep, server.GameAdapterID, adapter.CategoryGame, "game.restore", "game:restore-input", "game:restore-output", true},
+		{restoreVerifyStoppedStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false},
 		{restoreInspectStep, server.GameAdapterID, adapter.CategoryGame, "game.restore.inspect", "game:restore-inspect-input", "game:restore-output", false},
 	}
 	if !start {
 		return requirements
 	}
-	requirements = slices.Insert(requirements, len(requirements)-1,
-		restoreStepRequirement{restoreVerifyStoppedStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false})
 	return append(requirements,
 		restoreStepRequirement{restoreStartStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.start", "execution:systemd-unit-start-input", "execution:systemd-unit-start-output", true},
 		restoreStepRequirement{restoreVerifyRuntimeStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false},
@@ -1081,12 +1079,11 @@ func validateRestoreExecutionRef(schemas schemaRuntime, raw json.RawMessage, ada
 	return ok && ref.AdapterID == adapterID && ref.EnvironmentID == environmentID && ref.ResourceKind == "restore-execution"
 }
 
-// Reconcile can retry any read. A restore write requires proof from the exact
-// execution it started before it can continue. A runtime start is settled by an
-// inspection of the exact unit.
+// Reconcile can retry a read: see repeatableRestoreRead. A restore write requires
+// proof from the exact execution it started before it can continue. A runtime
+// start is settled by an inspection of the exact unit.
 func (w *ServerRestoreWorkflow) Reconcile(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (Resolution, error) {
-	_, read := restoreReadStep(step)
-	if read && liveContext(ctx) && w != nil && operation.OperationType == "server.restore" {
+	if repeatableRestoreRead(operation, step) && liveContext(ctx) && w != nil && operation.OperationType == "server.restore" {
 		return Resolution{State: ResolutionSafeToRetry}, nil
 	}
 	if isRestoreStartCall(operation, step) {

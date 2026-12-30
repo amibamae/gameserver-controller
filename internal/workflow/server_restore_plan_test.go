@@ -158,7 +158,7 @@ func (f *restorePlanTestFixture) defaultPlan(t *testing.T) (store.OperationRecor
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{restoreInspectInstanceStep, restoreCompatibilityStep, restoreInspectRuntimeStep, restoreApplyStep, restoreInspectStep}
+	want := []string{restoreInspectInstanceStep, restoreCompatibilityStep, restoreInspectRuntimeStep, restoreApplyStep, restoreVerifyStoppedStep, restoreInspectStep}
 	if len(plan) != len(want) {
 		t.Fatalf("default restore plan has %d steps, want %d", len(plan), len(want))
 	}
@@ -280,7 +280,9 @@ func (f *restorePlanTestFixture) scriptRestore(t *testing.T, e2e store.Operation
 		t.Fatal(err)
 	}
 	unitOutput := json.RawMessage(fmt.Sprintf(`{"unit_ref":%s,"state":"stopped","observed_at":%q}`, startTestUnit, f.observedAt))
-	if err := f.execution.SetScript("execution.unit.inspect", fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: unitOutput, ObservedAt: time.Now().UTC()}); err != nil {
+	// The unit is inspected before and after the write.
+	unitReply := fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: unitOutput, ObservedAt: time.Now().UTC()}
+	if err := f.execution.SetScript("execution.unit.inspect", unitReply, unitReply); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.gameScript.SetScript("game.compatibility.check", fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: f.compatibilityOutput, ObservedAt: time.Now().UTC()}); err != nil {
@@ -336,7 +338,7 @@ func (f *restorePlanTestFixture) reportIncompleteRestore(t *testing.T, completed
 
 func (f *restorePlanTestFixture) assertStoppedRestore(t *testing.T, completed store.StoredOperation) {
 	t.Helper()
-	if completed.Record.Status != protocolstate.OperationSucceeded || len(completed.Record.Steps) != 5 {
+	if completed.Record.Status != protocolstate.OperationSucceeded || len(completed.Record.Steps) != 6 {
 		f.reportIncompleteRestore(t, completed)
 	}
 	for _, step := range completed.Record.Steps {

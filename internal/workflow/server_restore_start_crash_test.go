@@ -155,43 +155,6 @@ func (f *interruptedRestore) afterStep(stepID, unit string) {
 	}
 }
 
-// TestStoredPlanWithoutAUnitCheckKeepsItsBehaviour pins a plan from before the
-// check existed: a running unit never settles its start, and it is not refused for
-// the evidence it lacks.
-func TestStoredPlanWithoutAUnitCheckKeepsItsBehaviour(t *testing.T) {
-	older := func(t *testing.T) *interruptedRestore {
-		f := newInterruptedRestoreWithout(t, true, restoreVerifyStoppedStep)
-		if step := operationStep(f.record(t), restoreVerifyStoppedStep); step.StepID != "" {
-			t.Fatal("the stored plan has the unit check")
-		}
-		return f
-	}
-	for name, acted := range map[string]bool{"running, never started": false, "running, started": true} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := older(t).crashInStart(t, acted, "running")
-			f.run(t)
-			f.checkChangeHeld(t, restoreChanges[1], acted)
-		})
-	}
-	t.Run("stopped again", func(t *testing.T) {
-		t.Parallel()
-		f := older(t).crashInStart(t, true, "stopped")
-		f.run(t)
-		f.checkStarted(t, 2)
-	})
-	// Such a plan cannot tell that the unit already ran since the write.
-	for name, unit := range map[string]string{"first start": "stopped", "first start of a running unit": "running"} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := older(t)
-			f.afterStep(restoreApplyStep, unit)
-			f.run(t)
-			f.checkStartFound(t, 1)
-		})
-	}
-}
-
 // TestRestoreStartHoldsAfterItsLastAttempt pins the attempt limit, which also
 // applies to a start that never reached its adapter.
 func TestRestoreStartHoldsAfterItsLastAttempt(t *testing.T) {

@@ -214,6 +214,22 @@
       ]
     },
     {
+      "step_id": "verify-stopped",
+      "step_type": "execution.unit.inspect",
+      "status": "pending",
+      "adapter_id": "execution.fake",
+      "capability_name": "execution.unit.inspect",
+      "capability_version": "2",
+      "input": {
+        "unit_ref": {
+          "adapter_id": "execution.fake",
+          "environment_id": "staging",
+          "resource_kind": "systemd-unit",
+          "external_id": "paper"
+        }
+      }
+    },
+    {
       "step_id": "inspect-restore",
       "step_type": "game.restore.inspect",
       "status": "pending",
@@ -456,6 +472,22 @@
           "source_pointer": ""
         }
       ]
+    },
+    {
+      "step_id": "verify-stopped",
+      "step_type": "execution.unit.inspect",
+      "status": "pending",
+      "adapter_id": "execution.fake",
+      "capability_name": "execution.unit.inspect",
+      "capability_version": "2",
+      "input": {
+        "unit_ref": {
+          "adapter_id": "execution.fake",
+          "environment_id": "staging",
+          "resource_kind": "systemd-unit",
+          "external_id": "paper"
+        }
+      }
     },
     {
       "step_id": "inspect-restore",
@@ -1020,6 +1052,22 @@
       ]
     },
     {
+      "step_id": "verify-stopped",
+      "step_type": "execution.unit.inspect",
+      "status": "pending",
+      "adapter_id": "execution.fake",
+      "capability_name": "execution.unit.inspect",
+      "capability_version": "2",
+      "input": {
+        "unit_ref": {
+          "adapter_id": "execution.fake",
+          "environment_id": "staging",
+          "resource_kind": "systemd-unit",
+          "external_id": "paper"
+        }
+      }
+    },
+    {
       "step_id": "inspect-restore",
       "step_type": "game.restore.inspect",
       "status": "pending",
@@ -1262,6 +1310,22 @@
           "source_pointer": ""
         }
       ]
+    },
+    {
+      "step_id": "verify-stopped",
+      "step_type": "execution.unit.inspect",
+      "status": "pending",
+      "adapter_id": "execution.fake",
+      "capability_name": "execution.unit.inspect",
+      "capability_version": "2",
+      "input": {
+        "unit_ref": {
+          "adapter_id": "execution.fake",
+          "environment_id": "staging",
+          "resource_kind": "systemd-unit",
+          "external_id": "paper"
+        }
+      }
     },
     {
       "step_id": "inspect-restore",

@@ -41,6 +41,16 @@ func restoreReadStep(step store.OperationStep) (restoreRead, bool) {
 	return read, planned && step.CapabilityName == read.capability
 }
 
+// repeatableRestoreRead reports whether a read without a recorded reply may be
+// sent again. Repeating it changes nothing, but the outage that cut it short
+// gives a process from before the restore write time to save its old world over
+// the restored one. Only a plan that checks the unit after the write notices
+// that. In any other plan nothing after the write is repeated.
+func repeatableRestoreRead(operation store.OperationRecord, step store.OperationStep) bool {
+	read, ok := restoreReadStep(step)
+	return ok && (read.repeatedIn == "" || restorePlanChecksUnit(operation))
+}
+
 // checkRepeatedRestoreRead requires the server to be where the first attempt
 // of a read left it. The store keeps an unclaimed step at attempt zero, so a
 // later attempt gets here only after Reconcile allowed the repeat.
@@ -122,9 +132,8 @@ func restoreInspectionFollowsDispatch(step store.OperationStep, observedAt strin
 // RetryInterruptedRead keeps a read that a controller stop cut short, so the
 // restarted controller repeats it, as it does after a crash, instead of
 // failing the restore.
-func (*ServerRestoreWorkflow) RetryInterruptedRead(_ store.OperationRecord, step store.OperationStep) bool {
-	_, read := restoreReadStep(step)
-	return read
+func (*ServerRestoreWorkflow) RetryInterruptedRead(operation store.OperationRecord, step store.OperationStep) bool {
+	return repeatableRestoreRead(operation, step)
 }
 
 // FailInterruptedLastRead is true because no operator can resume a held
