@@ -113,7 +113,7 @@ All GitHub Actions used in [.github/workflows/](.github/workflows/) are MIT lice
 
 - **GitHub Actions** (all MIT, Copyright (c) 2018 GitHub, Inc. and contributors): [`actions/checkout@v7` and `@v4`](https://github.com/actions/checkout), [`actions/setup-go@v7` and `@v5`](https://github.com/actions/setup-go), [`actions/setup-java@v6`](https://github.com/actions/setup-java). Text: [licenses/github-actions-LICENSE](licenses/github-actions-LICENSE).
 
-- **Cross-platform GitHub Action** (MIT): [cross-platform-actions/action v1.8.0](https://github.com/cross-platform-actions/action/tree/30cde56b87a128507bebea9531205087890ee360) boots disposable FreeBSD guests for optional CI runtime tests. [Upstream license and copyright](https://github.com/cross-platform-actions/action/blob/30cde56b87a128507bebea9531205087890ee360/license). Not bundled with controller releases.
+- **Cross-platform GitHub Action** (MIT): [cross-platform-actions/action v1.9.0](https://github.com/cross-platform-actions/action/tree/db61eca8a6cb4d8310b1822dc596b86eac820d4e) boots disposable FreeBSD guests for optional CI runtime tests. [Upstream license and copyright](https://github.com/cross-platform-actions/action/blob/db61eca8a6cb4d8310b1822dc596b86eac820d4e/license). Not bundled with controller releases.
 
 ### Runner command-line tools
 
