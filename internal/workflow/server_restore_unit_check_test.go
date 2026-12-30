@@ -54,8 +54,12 @@ func (f *interruptedRestore) startBeforeWrite() {
 func (f *interruptedRestore) runThrough(t *testing.T, stepID string) {
 	t.Helper()
 	for operationStep(f.record(t), stepID).Status != protocolstate.StepSucceeded {
-		if _, err := f.engine.Advance(t.Context(), f.id); err != nil {
+		advanced, err := f.engine.Advance(t.Context(), f.id)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if status := advanced.Record.Status; runSettled(status) {
+			t.Fatalf("the restore is %s before %s succeeded", status, stepID)
 		}
 	}
 }
