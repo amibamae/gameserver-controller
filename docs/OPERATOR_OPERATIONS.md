@@ -220,7 +220,37 @@ The full set of proxy-bridge routes (`GET/PUT/DELETE /v1/backends/...`,
 | Stop new players, keep the world running | Hit the proxy bridge drain route | `POST /v1/backends/{backend_id}/drain` | backend `draining` |
 | Check any operation's outcome | Poll the operation | `GET /v1/operations/{operation_id}` | terminal status |
 
-## 8. Cross-references
+## 8. Restore: the unit check
+
+A restore replaces the world. A game process that ran during the write still
+holds the old world and saves it when it stops. So every `server.restore`
+inspects the execution unit right after the write. This also applies when
+`start_after_restore` is `false`. The unit must be seen stopped or absent, and
+the controller must record that within 60 seconds after the write finished.
+
+If the check does not pass, the restore fails, no start is sent, and the server
+is `failed` and unlocked:
+
+| Error code | Meaning | What to do |
+|---|---|---|
+| `core.restore.runtime_not_stopped` | The unit was not seen stopped after the write. The data is unknown. | Stop the unit on its host. `server.stop` does not accept a `failed` server. Then restore again. |
+| `core.restore.runtime_check_late` | The unit was seen stopped, but not within 60 seconds. The usual cause is that the controller was down. The data is unknown. | Restore again. |
+| `core.restore.runtime_unit_changed` | The configuration names another unit than the restore planned to start. The restored data was verified. | Correct the configured unit if it is wrong. Then restore again. |
+
+Each new restore needs a new approval, because the first restore used its own.
+It writes nothing until the unit is seen stopped.
+
+- **What the check does not show:** a process that saves its old world and stops
+  before the check is not noticed. Do not start or stop the unit by hand while a
+  restore runs.
+- **Restores from before this check:** a restore that was accepted by an older
+  controller has no unit check. If the controller crashes after its write, it
+  moves to `needs_operator`, as before.
+- **Before a rollback:** let running restores finish before you install an older
+  controller. It does not know the check, moves such a restore to
+  `needs_operator` and keeps the server locked. A held restore cannot be resumed.
+
+## 9. Cross-references
 
 - Operation types, parameters, and postconditions:
   [operation catalog](../protocol/operation-catalog.md).
