@@ -68,11 +68,11 @@ func interrupted(t *testing.T, c powerCase, interrupt func(*fixture, powerCase))
 	f := newFixture(t, testCredentials{}, map[string][]reply{
 		statusPath: {c.before}, c.send: {ok(`{"data":"` + c.upid + `"}`)}, c.task: {taskReply(c.upid, "101", "running", "")},
 	})
-	f.adapter.config.TaskWait, f.adapter.config.PollInterval = 50*time.Millisecond, time.Second
+	f.lookOnce()
 	interrupt(f, c)
 	_, _ = f.invoke(c.capability) // Each interruption has its own answer; the restart is under test.
 	f.restart(t)
-	f.adapter.config.TaskWait, f.adapter.config.PollInterval = 50*time.Millisecond, time.Second
+	f.lookOnce()
 	return f
 }
 
@@ -99,12 +99,14 @@ func (f *fixture) outcome(t *testing.T, capability string) adapter.Outcome {
 // point after the request was saved. The new process finds the task, follows
 // it, and never sends the request again.
 func TestRestartFollowsTheRequestInsteadOfRepeatingIt(t *testing.T) {
+	t.Parallel()
 	for name, c := range powerCases {
 		for point, stage := range interruptions {
 			if stage.sent == 0 {
 				continue
 			}
 			t.Run(name+"/"+point, func(t *testing.T) {
+				t.Parallel()
 				f := interrupted(t, c, stage.interrupt)
 				if sent := f.sent(c.send); sent != stage.sent {
 					t.Fatalf("requests before the restart = %d, want %d", sent, stage.sent)
@@ -149,9 +151,11 @@ func (f *fixture) checkSaved(t *testing.T, state store.InstancePowerState, reaso
 // TestTimeAloneNeverReleasesARequest: while Proxmox does not answer about the
 // task, neither time nor another restart allows a second request.
 func TestTimeAloneNeverReleasesARequest(t *testing.T) {
+	t.Parallel()
 	for name, c := range powerCases {
 		for point, stage := range interruptions {
 			t.Run(name+"/"+point, func(t *testing.T) {
+				t.Parallel()
 				checkNeverReleased(t, interrupted(t, c, stage.interrupt), c)
 			})
 		}
@@ -178,8 +182,10 @@ func checkNeverReleased(t *testing.T, f *fixture, c powerCase) {
 // TestRequestThatNeverArrivedIsSentAfterTheHold: Proxmox's task list shows no
 // task for the hold, seen by one process. A restart starts the hold again.
 func TestRequestThatNeverArrivedIsSentAfterTheHold(t *testing.T) {
+	t.Parallel()
 	for name, c := range powerCases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := interrupted(t, c, interruptions["saved but not sent"].interrupt)
 			step := func(wait time.Duration, sent int) {
 				t.Helper()
@@ -192,7 +198,7 @@ func TestRequestThatNeverArrivedIsSentAfterTheHold(t *testing.T) {
 			step(0, 0)
 			step(unresolvedHold-time.Second, 0)
 			f.restart(t)
-			f.adapter.config.TaskWait, f.adapter.config.PollInterval = 50*time.Millisecond, time.Second
+			f.lookOnce()
 			step(time.Hour, 0)
 			step(unresolvedHold-time.Second, 0)
 			step(time.Second, 1)
@@ -290,11 +296,12 @@ func TestUnreadableTaskIsLookedUpInTheList(t *testing.T) {
 // TestRequestThatTookEffectIsNotHeld: the guest was seen running while its
 // start task still ran, and stopped again before the task ended.
 func TestRequestThatTookEffectIsNotHeld(t *testing.T) {
+	t.Parallel()
 	runs := taskReply(startUPID, "101", "running", "")
 	f := newFixture(t, testCredentials{}, map[string][]reply{
 		statusPath: {stopped, running, stopped}, startPath: {startSent}, startTask: {runs},
 	})
-	f.adapter.config.TaskWait, f.adapter.config.PollInterval = 50*time.Millisecond, time.Second
+	f.lookOnce()
 	if got := f.outcome(t, capabilityStart); got != adapter.OutcomeCompleted {
 		t.Fatalf("outcome = %s, want completed", got)
 	}
