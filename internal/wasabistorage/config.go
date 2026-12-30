@@ -69,16 +69,36 @@ func systemdReference(reference string) bool {
 	return strings.HasPrefix(reference, credential.SystemdReferenceScheme)
 }
 
+// endpointHost reports an S3-compatible host that passes safety checks.
+// Accepts both Wasabi (wasabisys.com) and Backblaze B2 endpoints (*.backblazeb2.com).
+func endpointHost(hostname string) bool {
+	host := strings.TrimSuffix(strings.ToLower(hostname), ".")
+	// Reject IPs
+	if net.ParseIP(host) != nil {
+		return false
+	}
+	// Accept Wasabi hosts (path-style S3: s3.wasabisys.com or s3.region.wasabisys.com)
+	if host == "wasabisys.com" || strings.HasSuffix(host, ".wasabisys.com") {
+		return true
+	}
+	// Accept Backblaze B2 hosts (*.backblazeb2.com - strict matching required)
+	// Must start with s3. and end with .backblazeb2.com (no other subdomains before it)
+	if strings.HasPrefix(host, "s3.") && strings.HasSuffix(host, ".backblazeb2.com") {
+		return true
+	}
+	return false
+}
+
 func validateEndpoint(raw string) error {
 	endpoint, err := url.Parse(raw)
 	if err != nil || !plainHTTPSURL(endpoint) {
-		return errors.New("Wasabi endpoint must be an HTTPS URL without user information, query, or fragment")
+		return errors.New("S3 storage endpoint must be an HTTPS URL without user information, query, or fragment")
 	}
-	if !wasabiHost(endpoint.Hostname()) {
-		return errors.New("Wasabi endpoint host must be within wasabisys.com")
+	if !endpointHost(endpoint.Hostname()) {
+		return errors.New("S3 storage endpoint host must be a valid Wasabi (wasabisys.com) or Backblaze B2 (*.backblazeb2.com) domain")
 	}
 	if !defaultHTTPSPort(endpoint.Port()) {
-		return errors.New("Wasabi endpoint must use HTTPS port 443")
+		return errors.New("S3 storage endpoint must use HTTPS port 443")
 	}
 	return nil
 }
@@ -95,12 +115,6 @@ func bareLocation(endpoint *url.URL) bool {
 
 func rootPath(path string) bool {
 	return path == "" || path == "/"
-}
-
-// wasabiHost reports a DNS name, not an IP address, at or below wasabisys.com.
-func wasabiHost(hostname string) bool {
-	host := strings.TrimSuffix(strings.ToLower(hostname), ".")
-	return net.ParseIP(host) == nil && (host == "wasabisys.com" || strings.HasSuffix(host, ".wasabisys.com"))
 }
 
 func defaultHTTPSPort(port string) bool {
