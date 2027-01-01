@@ -4,6 +4,19 @@
 
 ## Archive index
 
+Batch [`archive/batch-2026-12-29-01`](https://github.com/amibamae/gameserver-controller/commit/07eb088a68bb35fc55a12588f27a7b70328da3e7) preserves the two original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/07eb088a68bb35fc55a12588f27a7b70328da3e7/ARCHIVE.md). Both pull requests were closed without merging on 2026-12-29 at the owner's request, after the tag was verified to preserve both tips. The remote branches are kept.
+
+| Original branch | Preserved tip | Disposition and follow-up |
+| --- | --- | --- |
+| `opencode/build/synthetic-testing-rebuild` | [`3fd10eff0a`](https://github.com/amibamae/gameserver-controller/commit/3fd10eff0a506d487253617faa0ed675cbad17c2) | Closed [#760](https://github.com/amibamae/gameserver-controller/pull/760). Its snapshot files are identical to main. Its scheduler change is superseded by [#719](https://github.com/amibamae/gameserver-controller/pull/719): for a server that ignores billing it reports a shutdown request that was never made. Its demo scripts call a `controller-setup` option that does not exist; `TestRestoredSnapshotServesWithLaterRevocationReapplied` covers the restore path. Nothing to port. Do not merge. |
+| `opencode/build/synthetic-testing-demo-main` | [`10f86123cd`](https://github.com/amibamae/gameserver-controller/commit/10f86123cd3c132a40e0498ac6694d2c78bd2e97) | Closed [#767](https://github.com/amibamae/gameserver-controller/pull/767). Its Paper adapter reports installed, ready and healthy without checking anything, and its `0.21.0-draft` schemas conflict with the `game.*` capabilities of Protocol 1.0.0. No code to port. A production Paper game adapter is still missing on main; build it against the existing capabilities as its own task. Do not merge. |
+
+### December 25 tag
+
+The tag `archive/batch-2026-12-25-01` does not preserve the 15 tips that its message lists: it points to one ordinary commit, and none of those tips is reachable from it. Fourteen of them are preserved by the December 18 and December 22 batches below. The last, [`e4763a4faf`](https://github.com/amibamae/gameserver-controller/commit/e4763a4faf7fad80f3a87edba9406d742c5f77ce), was merged through [#759](https://github.com/amibamae/gameserver-controller/pull/759) and is in no archive batch. Do not rely on that tag, and do not move it.
+
+### December 22 batch
+
 Batch [`archive/batch-2026-12-22-01`](https://github.com/amibamae/gameserver-controller/commit/d6f64b4858f6048185142a5eccd05d83d556e977) preserves the four original tips below as direct parents. [Batch manifest](https://github.com/amibamae/gameserver-controller/blob/d6f64b4858f6048185142a5eccd05d83d556e977/ARCHIVE.md). The four remote branches were removed on 2026-12-22 with the owner's authorization, after the tag was verified to preserve every tip.
 
 | Original branch | Preserved tip | Disposition and follow-up |
