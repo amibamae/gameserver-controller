@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 )
@@ -67,8 +66,7 @@ func TestPublishedPowerVectors(t *testing.T) {
 				vector := loadPowerVector(t, path, action)
 				f := newFixture(t, testCredentials{}, vector.script(t, routes))
 				if vector.Input.HostingOutput.Outcome == adapter.OutcomeAccepted {
-					// One look at the running task is enough.
-					f.adapter.config.TaskWait, f.adapter.config.PollInterval = time.Second, time.Minute
+					f.lookOnce()
 				}
 				want, retryCalls := vector.want(t, routes)
 				f.checkPower(t, action, routes.capability, want)

@@ -180,11 +180,11 @@ func TestUnreadableGuestKeepsTheRequestPending(t *testing.T) {
 // sends a second request, and that the hold counts from the last time the
 // task was seen running.
 func TestRunningTaskIsResumed(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, testCredentials{}, map[string][]reply{
 		statusPath: {stopped}, startPath: {startSent}, startTask: {taskReply(startUPID, "101", "running", "")},
 	})
-	f.adapter.config.TaskWait = 200 * time.Millisecond
-	f.adapter.config.PollInterval = time.Second
+	f.lookOnce()
 	accepted := wantPower{outcome: "accepted", state: "stopped", upid: startUPID, diagnostic: taskStillRuns}
 	accepted.calls = []string{statusPath, tasksPath, startPath, startTask, statusPath}
 	f.checkPower(t, "start", capabilityStart, accepted)
@@ -258,6 +258,7 @@ func TestRunningTaskBlocksTheOppositeAction(t *testing.T) {
 // TestFinishedTaskWithoutEffectIsNotRepeated pins that a finished task does
 // not free the guest for a second request: its effect may still follow.
 func TestFinishedTaskWithoutEffectIsNotRepeated(t *testing.T) {
+	t.Parallel()
 	const notReached = "the guest did not reach the requested state"
 	forbidden := reply{http.StatusForbidden, ""}
 	tests := map[string]struct {
@@ -274,11 +275,11 @@ func TestFinishedTaskWithoutEffectIsNotRepeated(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, testCredentials{}, map[string][]reply{
 				statusPath: {stopped, tt.after}, startPath: {startSent}, startTask: {tt.task},
 			})
-			f.adapter.config.TaskWait = 200 * time.Millisecond
-			f.adapter.config.PollInterval = time.Second
+			f.lookOnce()
 			look := []string{startTask, statusPath}
 			if tt.listed {
 				look = []string{startTask, tasksPath, statusPath}

@@ -160,6 +160,13 @@ func testConfig() Config {
 	}
 }
 
+// lookOnce makes each call that waits for a task read it once: the wait ends
+// before the next poll. That one read must fit in the wait even on a busy
+// computer. If it does not, the adapter asks the task list instead.
+func (f *fixture) lookOnce() {
+	f.adapter.config.TaskWait, f.adapter.config.PollInterval = time.Second, time.Minute
+}
+
 func inputFor(id string) string {
 	encoded, err := json.Marshal(map[string]externalRef{"instance_ref": {testAdapterID, testEnv, "instance", id}})
 	if err != nil {
