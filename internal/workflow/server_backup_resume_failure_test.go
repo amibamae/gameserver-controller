@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
@@ -179,7 +178,7 @@ func newResumedBackupFixture(t *testing.T, healthy bool) resumedBackupFixture {
 // newLiveBackupFixture has a ready server and no backup yet.
 func newLiveBackupFixture(t *testing.T, healthy bool) resumedBackupFixture {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), backupEngineLimit)
 	t.Cleanup(cancel)
 	template, operation := newBackupPlanFixture(t, true)
 	path := filepath.Join(t.TempDir(), "controller.db")
