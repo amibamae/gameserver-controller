@@ -148,8 +148,8 @@ lifecycle_rules:
   idle_shutdown: "15m"          # Minimum idle time before considering shutdown
   scaling:
     billing_increment: "1h"     # Billable hour increment (cloud provider default)
-    decision_window_start: "58m"  # Check if shutdown should happen (min 58)
-    decision_window_end: "59m"   # Confirm idle state (min 59)
+    decision_window_start: "53m"  # Earliest shutdown decision (inclusive)
+    decision_window_end: "55m"   # Decision cutoff and earliest execution
 ```
 
 The `decision_window_start` and `decision_window_end` ensure a server is truly idle before shutting down. The window defaults to 1 minute (58-59 minutes past the hour) for billing purposes.
@@ -246,8 +246,8 @@ lifecycle:
   idle_shutdown: "15m"
   scaling:
     billing_increment: "1h"
-    decision_window_start: "58m"
-    decision_window_end: "59m"
+    decision_window_start: "53m"
+    decision_window_end: "55m"
 ```
 
 - `idle_shutdown`: Minimum time a server can be idle before shutdown consideration
@@ -293,8 +293,8 @@ servers:
       idle_shutdown: "15m"
       scaling:
         billing_increment: "1h"
-        decision_window_start: "58m"
-        decision_window_end: "59m"
+        decision_window_start: "53m"
+        decision_window_end: "55m"
     hosting: hosting.vultr-prod
     storage: storage.wasabi-staging
     game:

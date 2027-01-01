@@ -6,8 +6,8 @@
 // (one hour) from creation until it is destroyed. Destroying a server early
 // in an hour saves nothing, and creating a new one later starts a new
 // charge. So while a server is running, scaling decisions happen only in a
-// short window near the end of each paid increment, by default minutes 58
-// to 59 of every hour the server has run. Servers so cheap that holding
+// short window near the end of each paid increment, by default minutes 53
+// to 55 of every hour the server has run. Servers so cheap that holding
 // them does not matter can opt out and scale at any time.
 package scalingpolicy
 
@@ -28,7 +28,7 @@ type Settings struct {
 	BillingIncrement string `yaml:"billing_increment" json:"billing_increment"`
 	// DecisionWindowStart and DecisionWindowEnd bound the window, measured
 	// from the start of each billing increment, in which a running server
-	// may be scaled. Defaults 58m and 59m.
+	// may be scaled. Defaults 53m (inclusive) and 55m (exclusive).
 	DecisionWindowStart string `yaml:"decision_window_start" json:"decision_window_start"`
 	DecisionWindowEnd   string `yaml:"decision_window_end" json:"decision_window_end"`
 	// HourlyCost is the server's price per hour in the provider account's
@@ -49,11 +49,11 @@ type Policy struct {
 	BillingAware bool
 }
 
-// Defaults: one-hour billing, decisions in minutes 58 to 59.
+// Defaults: one-hour billing, decisions from minute 53 up to minute 55.
 const (
 	DefaultBillingIncrement = time.Hour
-	DefaultWindowStart      = 58 * time.Minute
-	DefaultWindowEnd        = 59 * time.Minute
+	DefaultWindowStart      = 53 * time.Minute
+	DefaultWindowEnd        = 55 * time.Minute
 )
 
 var costPattern = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,6})?$`)
