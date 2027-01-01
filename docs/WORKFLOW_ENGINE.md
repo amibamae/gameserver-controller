@@ -101,12 +101,14 @@ stop while the new VM boots does not leave the VM in a failed operation. Each
 repeat uses one step attempt, so with `retry_limit: 0`, or after more stops
 than the limit allows, the operation instead suspends for an operator with
 `core.operation.retry_limit`, still holding the VM. `server.recover` keeps its
-checks after the restart in the same way. `server.backup` keeps its read-only
-steps and `server.stop` its two inspections, but both also implement
-`InterruptedLastReadFailer`: a normal controller stop during the last allowed
-attempt fails the operation, which releases the server. A crash during that
-attempt still suspends it for an operator. A mutating call is never kept this
-way.
+checks after the restart in the same way. `server.backup` and `server.restore`
+keep their read-only steps and `server.stop` its two inspections, but all three
+also implement `InterruptedLastReadFailer`: a normal controller stop during the
+last allowed attempt fails the operation, which releases the server. A crash
+during that attempt still suspends it for an operator. A restore that fails this
+way after its write leaves the server `failed` with unknown data. A stored
+restore plan without the unit check after the write repeats nothing after that
+write. A mutating call is never kept this way.
 
 A panic in an adapter call or an operation run is contained to that operation;
 other operations keep running. A panicking adapter call is an ordinary failed

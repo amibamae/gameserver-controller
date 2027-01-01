@@ -99,6 +99,7 @@ const (
 	restoreCompatibilityStep   = "check-restore-compatibility"
 	restoreApplyStep           = "restore-backup"
 	restoreInspectStep         = "inspect-restore"
+	restoreVerifyStoppedStep   = "verify-stopped"
 	restoreStartStep           = "start-runtime"
 	restoreVerifyRuntimeStep   = "verify-runtime"
 	restoreReadinessStep       = "check-readiness"
@@ -282,14 +283,16 @@ func (w *ServerRestoreWorkflow) resolveRestorePlanProfile(ctx context.Context, s
 	return profile, nil
 }
 
-// restorePlanRequirements lists the planned steps in order; the runtime is
-// started only when the request asks for it.
+// restorePlanRequirements lists the planned steps in order. Every restore checks
+// the unit right after the write, before the restored data is inspected. The
+// runtime is started only when the request asks for it.
 func restorePlanRequirements(server store.LogicalServer, start bool) []restoreStepRequirement {
 	requirements := []restoreStepRequirement{
 		{restoreInspectInstanceStep, adapterIDFromRef(server.InstanceRef), adapter.CategoryHosting, "hosting.instance.inspect", "hosting:instance-inspect-input", "hosting:instance-inspect-output", false},
 		{restoreCompatibilityStep, server.GameAdapterID, adapter.CategoryGame, "game.compatibility.check", "game:compatibility-check-input", "game:compatibility-check-output", false},
 		{restoreInspectRuntimeStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false},
 		{restoreApplyStep, server.GameAdapterID, adapter.CategoryGame, "game.restore", "game:restore-input", "game:restore-output", true},
+		{restoreVerifyStoppedStep, server.ExecutionAdapterID, adapter.CategoryExecution, "execution.unit.inspect", "execution:systemd-unit-inspect-input", "execution:systemd-unit-inspect-output", false},
 		{restoreInspectStep, server.GameAdapterID, adapter.CategoryGame, "game.restore.inspect", "game:restore-inspect-input", "game:restore-output", false},
 	}
 	if !start {
@@ -329,7 +332,7 @@ func restoreStepInput(stepID string, plan restorePlan) any {
 	switch stepID {
 	case restoreInspectInstanceStep:
 		return map[string]any{"instance_ref": server.InstanceRef}
-	case restoreInspectRuntimeStep, restoreVerifyRuntimeStep, restoreStartStep:
+	case restoreInspectRuntimeStep, restoreVerifyStoppedStep, restoreVerifyRuntimeStep, restoreStartStep:
 		return map[string]any{"unit_ref": profile.UnitRef}
 	case restoreCompatibilityStep:
 		return map[string]any{"source_manifest": plan.manifestRaw, "target_release": profile.GameReleaseDescription, "required_check_ids": profile.RequiredCompatibilityCheckIDs}
@@ -525,6 +528,7 @@ var restorePreconditionRules = map[string]restorePreconditionRule{
 	restoreCompatibilityStep:   checkRestoreCompatibility,
 	restoreApplyStep:           checkRestoreApply,
 	restoreInspectStep:         checkRestoreInspect,
+	restoreVerifyStoppedStep:   checkRestoreVerifyStopped,
 	restoreStartStep:           checkRestoreStart,
 	restoreVerifyRuntimeStep:   checkRestoreVerifyRuntime,
 	restoreReadinessStep:       checkRestoreReadiness,
@@ -533,6 +537,9 @@ var restorePreconditionRules = map[string]restorePreconditionRule{
 func (w *ServerRestoreWorkflow) CheckPreconditions(ctx context.Context, operation store.OperationRecord, step store.OperationStep) error {
 	check, err := w.loadRestorePrecondition(ctx, operation, step)
 	if err != nil {
+		return err
+	}
+	if err := checkRepeatedRestoreRead(step, check.server.LifecycleState); err != nil {
 		return err
 	}
 	if isRestoreReadback(step) {
@@ -737,13 +744,22 @@ func checkRestoreInspect(_ context.Context, w *ServerRestoreWorkflow, check rest
 	if !stepSucceeded(check.operation, restoreApplyStep) || !restoreApplySucceeded(check.operation, w.schemas, check.parameters.BackupID, check.server) {
 		return errors.New("restore inspection requires an exact completed restore call")
 	}
-	return nil
+	return checkRestoreUnitDown(check.operation)
 }
 
 func checkRestoreStart(_ context.Context, w *ServerRestoreWorkflow, check restorePrecondition) error {
-	if !check.parameters.StartAfterRestore || check.server.LifecycleState != protocolstate.ServerRestoring ||
-		!restoreInspectionSucceeded(check.operation, w.schemas, check.parameters.BackupID, check.server) {
-		return errors.New("runtime start requires an explicitly requested and verified restore")
+	if err := checkRestoreStartAttempt(check); err != nil {
+		return err
+	}
+	if !check.parameters.StartAfterRestore || !restoreInspectionSucceeded(check.operation, w.schemas, check.parameters.BackupID, check.server) {
+		return errRestoreStartUnverified
+	}
+	if checkRestoreUnitDown(check.operation) != nil {
+		return errRestoreStartUnverified
+	}
+	// The controller may have been down for long since the plan was made.
+	if !stepBindsRef(check.step.Input, "unit_ref", check.profile.UnitRef) {
+		return errRestoreUnitChanged
 	}
 	if !w.restoreReadinessDeclared(check.server, check.profile) {
 		return errors.New("runtime start requires the current trusted readiness policy")
@@ -928,32 +944,6 @@ func restoreApplySucceeded(operation store.OperationRecord, schemas schemaRuntim
 	return true
 }
 
-func restoreInspectionSucceeded(operation store.OperationRecord, schemas schemaRuntime, backupID string, server store.LogicalServer) bool {
-	step := operationStep(operation, restoreInspectStep)
-	if step.Status != protocolstate.StepSucceeded || schemas.ValidateJSON("urn:gameserver-controller:"+schemas.ProtocolVersion()+":game:restore-output", step.Output) != nil {
-		return false
-	}
-	var output restoreGameResult
-	apply := operationStep(operation, restoreApplyStep)
-	var applied restoreGameResult
-	if json.Unmarshal(step.Output, &output) != nil || output.BackupID != backupID || output.EnvironmentID != server.EnvironmentID || output.Outcome != "restored" ||
-		output.TargetGenerationID != restoreDataGeneration(operation.OperationID) || !restoreTargetMatches(stepField(apply.Input, "target"), server) ||
-		!equalJSON(stepField(apply.Input, "target"), output.Target) ||
-		!equalJSON(output.RestoreExecutionRef, stepField(apply.Output, "restore_execution_ref")) ||
-		json.Unmarshal(apply.Output, &applied) != nil || output.SourceGenerationID == "" || output.SourceGenerationID != applied.SourceGenerationID {
-		return false
-	}
-	if !observationIsFreshForStep(output.ObservedAt, step) || !restoreValidationChecksCurrentAt(output.ValidationChecks, output.ObservedAt, maxReadinessAssertionTTL) {
-		return false
-	}
-	for _, item := range output.ValidationChecks {
-		if item.Result != "pass" {
-			return false
-		}
-	}
-	return restoreRequiredChecksPass(output.ValidationChecks, restoreRequiredChecks(operation))
-}
-
 func restoreRequiredChecks(operation store.OperationRecord) []string {
 	var input struct {
 		Required []string `json:"required_check_ids"`
@@ -1089,11 +1079,15 @@ func validateRestoreExecutionRef(schemas schemaRuntime, raw json.RawMessage, ada
 	return ok && ref.AdapterID == adapterID && ref.EnvironmentID == environmentID && ref.ResourceKind == "restore-execution"
 }
 
-// Reconcile can retry a read-only fetch. A restore write requires proof
-// from the exact execution it started before it can continue.
+// Reconcile can retry a read: see repeatableRestoreRead. A restore write requires
+// proof from the exact execution it started before it can continue. A runtime
+// start is settled by an inspection of the exact unit.
 func (w *ServerRestoreWorkflow) Reconcile(ctx context.Context, operation store.OperationRecord, step store.OperationStep) (Resolution, error) {
-	if liveContext(ctx) && w != nil && operation.OperationType == "server.restore" && isRestoreReadback(step) {
+	if repeatableRestoreRead(operation, step) && liveContext(ctx) && w != nil && operation.OperationType == "server.restore" {
 		return Resolution{State: ResolutionSafeToRetry}, nil
+	}
+	if isRestoreStartCall(operation, step) {
+		return w.reconcileRestoreStart(ctx, operation, step), nil
 	}
 	return w.reconcileRestoreExecution(ctx, operation, step), nil
 }

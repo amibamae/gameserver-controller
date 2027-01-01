@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/amibamae/gameserver-controller/internal/adapter"
 	"github.com/amibamae/gameserver-controller/internal/protocolstate"
+	"github.com/amibamae/gameserver-controller/internal/store"
 )
 
 // These tests call ServerRestoreWorkflow.Reconcile directly on a restore call
@@ -317,5 +320,65 @@ func TestServerRestoreR3ReconcileNeedsOperator(t *testing.T) {
 				t.Fatalf("adapter calls = %d; want %d", len(reconcile.fixture.adapters.calls), test.wantCalls)
 			}
 		})
+	}
+}
+
+// TestServerRestoreR3ReconcileRepeatsOnlyReads pins which planned steps a
+// restarted controller repeats without asking an adapter. Only the unit start
+// is inspected first; this fixture's inspection fails, so it is not repeated.
+func TestServerRestoreR3ReconcileRepeatsOnlyReads(t *testing.T) {
+	fixture := newPlannedRestoreR3Fixture(t, restoreR3ReplaceStart)
+	readback := store.OperationStep{StepID: restoreReadbackStepID(0), CapabilityName: "storage.object.get"}
+	for _, step := range append(slices.Clone(fixture.operation.Steps), readback) {
+		read := step.StepID != restoreApplyStep && step.StepID != restoreStartStep
+		if got := fixture.workflow.RetryInterruptedRead(fixture.operation, step); got != read {
+			t.Errorf("RetryInterruptedRead %s = %t, want %t", step.StepID, got, read)
+		}
+		otherCall := step
+		otherCall.CapabilityName = "game.restore"
+		if fixture.workflow.RetryInterruptedRead(fixture.operation, otherCall) {
+			t.Errorf("RetryInterruptedRead %s calling game.restore = true", step.StepID)
+		}
+		checkRestoreRepeat(t, fixture.workflow, fixture.operation, step, read)
+		checkRestoreRepeat(t, fixture.workflow, fixture.operation, otherCall, false)
+	}
+	restoreResolutionCase{nil, context.Background(), fixture.operation, readback}.check(t, ResolutionNeedsOperator)
+	calls := fixture.adapters.calls
+	if len(calls) != 1 || calls[0].Params.Capability != "execution.unit.inspect" || calls[0].Params.RequestContext.StepID != restoreStartStep {
+		t.Errorf("reconciliation called adapters with %+v, want only the inspection of the started unit", calls)
+	}
+}
+
+// checkRestoreRepeat requires step to be repeated only when it is a read, in a
+// live run of a restore.
+func checkRestoreRepeat(t *testing.T, workflow *ServerRestoreWorkflow, operation store.OperationRecord, step store.OperationStep, read bool) {
+	t.Helper()
+	want := ResolutionNeedsOperator
+	if read {
+		want = ResolutionSafeToRetry
+	}
+	restoreResolutionCase{workflow, context.Background(), operation, step}.check(t, want)
+	ended, end := context.WithCancel(context.Background())
+	end()
+	restoreResolutionCase{workflow, ended, operation, step}.check(t, ResolutionNeedsOperator)
+	operation.OperationType = "server.provision"
+	restoreResolutionCase{workflow, context.Background(), operation, step}.check(t, ResolutionNeedsOperator)
+}
+
+type restoreResolutionCase struct {
+	workflow  *ServerRestoreWorkflow
+	ctx       context.Context
+	operation store.OperationRecord
+	step      store.OperationStep
+}
+
+func (tc restoreResolutionCase) check(t *testing.T, want ResolutionState) {
+	t.Helper()
+	resolution, err := tc.workflow.Reconcile(tc.ctx, tc.operation, tc.step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(resolution, Resolution{State: want}) {
+		t.Errorf("%s calling %s in %s = %+v, want %s", tc.step.StepID, tc.step.CapabilityName, tc.operation.OperationType, resolution, want)
 	}
 }

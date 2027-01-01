@@ -242,7 +242,7 @@ func newEditedStartingRestore(t *testing.T, editPlan func([]store.OperationStep)
 	for _, check := range f.profile.RequiredReadinessChecks {
 		checks = append(checks, map[string]any{"check_id": check.CheckID, "check_version": check.CheckVersion, "result": "pass", "observed_at": now})
 	}
-	scriptCompleted(t, f.execution, "execution.unit.inspect", mustMarshal(t, unit("stopped")), mustMarshal(t, unit("running")))
+	scriptCompleted(t, f.execution, "execution.unit.inspect", mustMarshal(t, unit("stopped")), mustMarshal(t, unit("stopped")), mustMarshal(t, unit("running")))
 	scriptCompleted(t, f.execution, "execution.unit.start", mustMarshal(t, started))
 	scriptCompleted(t, f.gameScript, "game.readiness.check", mustMarshal(t, map[string]any{"server_id": startTestServerID, "environment_id": startTestEnvID,
 		"instance_ref": json.RawMessage(startTestInstance), "game_release_id": f.profile.GameReleaseID, "observed_at": now, "check_results": checks}))
@@ -342,7 +342,6 @@ type crashCase struct {
 	acted, restarted bool
 	previous         bool
 	attempts         int
-	held             protocolstate.ServerState
 }
 
 func (tc crashCase) build(t *testing.T, workflow startingWorkflow) startingRun {
@@ -368,7 +367,7 @@ func checkAttempts(t *testing.T, run startingRun, tc crashCase) {
 // counts is the last one, also when the unit restarted by itself meanwhile.
 func TestReadinessAfterACrashProvesTheRunningRuntime(t *testing.T) {
 	workflows := startingWorkflows()
-	provision, backup := workflows[0], workflows[1]
+	provision, backup, restore := workflows[0], workflows[1], workflows[2]
 	for _, tc := range []struct {
 		workflow startingWorkflow
 		crashCase
@@ -381,6 +380,8 @@ func TestReadinessAfterACrashProvesTheRunningRuntime(t *testing.T) {
 		{backup, crashCase{name: "inspection of a restarted unit, readiness of the first", step: backupVerifyRuntimeStep, acted: true, restarted: true, previous: true, attempts: 2}},
 		{backup, crashCase{name: "start that took effect", step: backupStartRuntimeStep, acted: true, attempts: 1}},
 		{backup, crashCase{name: "start that took effect, readiness of the previous runtime", step: backupStartRuntimeStep, acted: true, previous: true, attempts: 1}},
+		{restore, crashCase{name: "readiness", step: restoreReadinessStep, attempts: 2}},
+		{restore, crashCase{name: "readiness of the previous runtime", step: restoreReadinessStep, previous: true, attempts: 2}},
 	} {
 		t.Run(tc.workflow.name+"/"+tc.name, func(t *testing.T) {
 			run := tc.build(t, tc.workflow)
@@ -388,29 +389,6 @@ func TestReadinessAfterACrashProvesTheRunningRuntime(t *testing.T) {
 				tc.workflow.checkRefused(t, run)
 			} else {
 				tc.workflow.checkReady(t, run)
-			}
-			checkAttempts(t, run, tc.crashCase)
-		})
-	}
-}
-
-// TestCrashThatHoldsTheOperationNeverReachesReadinessTwice pins the call that
-// is not repeated: the operation waits for an operator, so the readiness
-// evidence of a restore is always that of a first attempt. A backup does
-// continue; server_backup_crash_test.go covers it.
-func TestCrashThatHoldsTheOperationNeverReachesReadinessTwice(t *testing.T) {
-	restore := startingWorkflows()[2]
-	for _, tc := range []struct {
-		workflow startingWorkflow
-		crashCase
-	}{
-		{restore, crashCase{name: "readiness", step: restoreReadinessStep, attempts: 1, held: protocolstate.ServerValidating}},
-	} {
-		t.Run(tc.workflow.name+"/"+tc.name, func(t *testing.T) {
-			run := tc.build(t, tc.workflow)
-			held, server := run.run(t), run.server(t)
-			if held.Status != protocolstate.OperationNeedsOperator || server.LifecycleState != tc.held {
-				t.Fatalf("operation %s, server %s; want needs_operator and %s: %s", held.Status, server.LifecycleState, tc.held, held.Error)
 			}
 			checkAttempts(t, run, tc.crashCase)
 		})

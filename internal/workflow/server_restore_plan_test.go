@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,7 @@ type restorePlanTestFixture struct {
 	observedAt          string
 	compatibilityOutput json.RawMessage
 	editPlan            func([]store.OperationStep) // changes the accepted restore plan
+	missingSteps        []string                    // steps the accepted restore plan lacks
 }
 
 func newRestorePlanTestFixture(t *testing.T) *restorePlanTestFixture {
@@ -156,7 +158,7 @@ func (f *restorePlanTestFixture) defaultPlan(t *testing.T) (store.OperationRecor
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{restoreInspectInstanceStep, restoreCompatibilityStep, restoreInspectRuntimeStep, restoreApplyStep, restoreInspectStep}
+	want := []string{restoreInspectInstanceStep, restoreCompatibilityStep, restoreInspectRuntimeStep, restoreApplyStep, restoreVerifyStoppedStep, restoreInspectStep}
 	if len(plan) != len(want) {
 		t.Fatalf("default restore plan has %d steps, want %d", len(plan), len(want))
 	}
@@ -212,8 +214,12 @@ func (f *restorePlanTestFixture) explicitStartPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan) != 8 || plan[5].StepID != restoreStartStep || plan[6].StepID != restoreVerifyRuntimeStep || plan[7].StepID != restoreReadinessStep {
-		t.Fatalf("explicit-start restore plan has unexpected steps: %#v", plan)
+	afterWrite := []string{}
+	for _, step := range plan[4:] {
+		afterWrite = append(afterWrite, step.StepID)
+	}
+	if want := []string{restoreVerifyStoppedStep, restoreInspectStep, restoreStartStep, restoreVerifyRuntimeStep, restoreReadinessStep}; !slices.Equal(afterWrite, want) {
+		t.Fatalf("explicit-start restore plans %v after its write, want %v", afterWrite, want)
 	}
 	if f.authorizer.calls != 2 {
 		t.Fatalf("two restore plans checked authorization %d times, want once per plan", f.authorizer.calls)
@@ -251,6 +257,7 @@ func (f *restorePlanTestFixture) acceptRestore(t *testing.T, parameters string) 
 	if f.editPlan != nil {
 		f.editPlan(e2e.Steps)
 	}
+	e2e.Steps = slices.DeleteFunc(e2e.Steps, func(step store.OperationStep) bool { return slices.Contains(f.missingSteps, step.StepID) })
 	_, _, err = f.operationStore.AcceptOperation(e2e, testProof(88), []string{store.LogicalServerLockScope(startTestEnvID, startTestServerID)})
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +280,9 @@ func (f *restorePlanTestFixture) scriptRestore(t *testing.T, e2e store.Operation
 		t.Fatal(err)
 	}
 	unitOutput := json.RawMessage(fmt.Sprintf(`{"unit_ref":%s,"state":"stopped","observed_at":%q}`, startTestUnit, f.observedAt))
-	if err := f.execution.SetScript("execution.unit.inspect", fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: unitOutput, ObservedAt: time.Now().UTC()}); err != nil {
+	// The unit is inspected before and after the write.
+	unitReply := fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: unitOutput, ObservedAt: time.Now().UTC()}
+	if err := f.execution.SetScript("execution.unit.inspect", unitReply, unitReply); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.gameScript.SetScript("game.compatibility.check", fakeadapter.Reply{Outcome: adapter.OutcomeCompleted, Output: f.compatibilityOutput, ObservedAt: time.Now().UTC()}); err != nil {
@@ -329,7 +338,7 @@ func (f *restorePlanTestFixture) reportIncompleteRestore(t *testing.T, completed
 
 func (f *restorePlanTestFixture) assertStoppedRestore(t *testing.T, completed store.StoredOperation) {
 	t.Helper()
-	if completed.Record.Status != protocolstate.OperationSucceeded || len(completed.Record.Steps) != 5 {
+	if completed.Record.Status != protocolstate.OperationSucceeded || len(completed.Record.Steps) != 6 {
 		f.reportIncompleteRestore(t, completed)
 	}
 	for _, step := range completed.Record.Steps {
